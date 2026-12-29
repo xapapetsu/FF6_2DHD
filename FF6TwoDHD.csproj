@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>FF6TwoDHD</AssemblyName>
+    <RootNamespace>FF6TwoDHD</RootNamespace>
+    <LangVersion>10</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GameDir Condition="'$(GameDir)'==''">$(FF6_GAME)</GameDir>
+    <!-- Build only against files the game folder already has: no NuGet downloads. -->
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <NoWarn>$(NoWarn);MSB3277;CS1701;CS1702</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(GameDir)\dotnet\System*.dll;$(GameDir)\dotnet\netstandard.dll;$(GameDir)\dotnet\mscorlib.dll" Exclude="$(GameDir)\dotnet\*Native*.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\core\BepInEx*.dll;$(GameDir)\BepInEx\core\0Harmony.dll;$(GameDir)\BepInEx\core\Il2CppInterop.Runtime.dll;$(GameDir)\BepInEx\core\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />
+  </ItemGroup>
+</Project>

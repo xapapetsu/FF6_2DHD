@@ -1,0 +1,87 @@
+# FF6 2D-HD
+
+> [!IMPORTANT]
+> ## This mod is made with AI
+> **The code, 3D models, textures, lighting and documentation in this repository are created with Claude Opus 5.6, an AI model by Anthropic.**
+> A person directs the work: xapapetsu decides what gets built and how it should look, and judges the results.
+> If you prefer to avoid work made with AI, please know this before you download or use anything here.
+
+An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster**. It replaces the flat maps with real 3D scenery, lamps, shadows, fog and lens blur, and keeps the original pixel characters.
+
+**This is an early work in progress. There is no ready-made download yet.**
+
+![The south gate of Narshe](docs/narshe_south_gate.jpg)
+| The crossing | The west side | The high bridge |
+|---|---|---|
+| ![The crossing](docs/narshe_crossing.jpg) | ![The west side](docs/narshe_west_side.jpg) | ![The high bridge](docs/narshe_high_bridge.jpg) |
+
+*Narshe as the mod's renderer draws it. The town is empty here because the characters are the game's own art. In the game they walk around in it.*
+
+## What works
+| Place | State |
+|---|---|
+| Narshe, the town | Fully built in 3D, with real heights. Tried in the game: opening scene, south gate, main street, north end. Stairs and walking on the bridges are not tried yet |
+| Moogle cave | Built in 3D. Tried in the game as a trial on another map, not yet in its real place |
+| Narshe Cliffs | An older 3D version with simpler lighting |
+| Everywhere else | The original flat map, tilted |
+| Battles | Unchanged |
+
+Known gaps: doors do not open, and save points still look like the original.
+
+## How AI is used
+- Claude Opus 5.6 wrote the mod, the renderer, the shaders and the scripts that build the maps.
+- The 3D models and textures come out of those scripts. No image generator was used.
+- xapapetsu chooses the direction, reviews pictures and the running game, and asks for changes.
+- Commits carry a `Co-Authored-By` line that names the AI.
+
+## No game files in here
+This repository holds no art, music, text or other files from the game. You need your own copy from Steam. The scripts read the map layouts from your installed game.
+Please do not share the files the scripts take out of the game, or add screenshots with the game's characters to this repository.
+
+## Building it
+You need Windows, the game, and:
+- [BepInEx 6](https://github.com/BepInEx/BepInEx) for IL2CPP games (made with 6.0.0-pre.2), installed in the game folder and started once
+- the .NET SDK, and Visual Studio with the C++ tools
+- Blender (made with 5.3), Python with `numpy` and `opencv-python`, and Git Bash
+
+1. Build the renderer: `native\build.cmd`
+2. Build Narshe, in Git Bash. This takes about a minute and writes about 320 MB to `worlds/`:
+   ```bash
+   export FF6_GAME="<your game folder>"
+   export FF6_MAPS="<an empty folder for work files>"
+   export FF6_PYTHON=python
+   export FF6_BLENDER="<path to blender.exe>"
+   bash target/town_build.sh
+   ```
+   Every line that starts with `CHECK` must end in 0 or "none".
+3. Build the mod and copy it into the game: `.\build.ps1 -GameDir "<your game folder>"`
+
+The moogle cave cannot be built from this repository alone yet: some of its input files came from one-off scripts that are not in here.
+Back up your saves before you try a mod.
+
+## Keys in the game
+| Key | What it does |
+|---|---|
+| F4 | Picture effects on or off |
+| F5 | Reload the settings |
+| F6 | 3D view on or off |
+| F7 | Place or remove a test block |
+| F8 | Write a report to the log |
+| F9 | Save a screenshot |
+| F10 | Film the next 720 frames (raw pictures, about 390 KB each) |
+
+Settings are in `BepInEx\config\ff6.twodhd.test.cfg`.
+
+## How it works
+- The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
+- `src/` is the mod. It finds the player, the other people and the camera, and lifts them to the height of the 3D ground.
+- `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly.
+- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together.
+- The build checks itself: nothing may stand where people walk, houses may not cut through each other, and it counts the tiles where scenery hides a person.
+- `tools/` reads map layouts from the installed game and holds helpers for testing.
+
+## License
+[MIT](LICENSE). It covers what is in this repository: the code, the 3D models, the pictures and the documentation. It does not cover the game or anything that belongs to it.
+
+## Legal
+Not affiliated with, endorsed by or connected to Square Enix or Anthropic. FINAL FANTASY is a trademark of Square Enix. All rights to the game stay with its owners.

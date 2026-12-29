@@ -1,0 +1,112 @@
+"""Narshe town (Map_20010): where the street, the snow and the crags are, where people walk, and what the original already hides behind roofs.  town_prep.py <maps folder> <work folder>"""
+import cv2, glob, json, numpy as np, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))+'/../tools'); import mapdata
+src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); PAD = 100; m = mapdata.Map('Map_20010'); W, H = m.w, m.h
+def pic(names): return np.array([np.frombuffer(bytes(r), np.uint8).reshape(-1, 4) for r in m.draw(names)])[..., [2, 1, 0]].astype(np.float32)
+low = cv2.GaussianBlur(pic(['BottomLayer', 'GroundLayer']), (0, 0), 1.6); b, g, r = [low[..., k] for k in range(3)]
+snow = b > 128; crag = ~snow & (b-r < 14) & (r-b < 7);                                    # timber is brown, so a house front is not a crag
+street = ~snow & ~crag
+def tidy(q, least):
+    q = (cv2.GaussianBlur(q.astype(np.float32), (0, 0), 2.2) > .5).astype(np.uint8)
+    for v in (1, 0):
+        n, lab, st, _ = cv2.connectedComponentsWithStats((q == v).astype(np.uint8), connectivity=4)
+        for i in range(1, n):
+            if st[i, 4] < least: q[lab == i] = 1-v
+    return q
+snow, crag = tidy(snow, 260), tidy(crag, 500); street = cv2.morphologyEx(((snow == 0) & (crag == 0)).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (27, 27)))      # thin strips are only the edge between rock and snow
+col = np.array(m.col['GroundCollision']).reshape(H, W); walk = sorted((x, y) for y in range(H) for x in range(W) if col[y, x] != 1); over = (np.array(m.layers['UpperLayer']).reshape(H, W) > 0) | (np.array(m.layers['CeilLayer']).reshape(H, W) > 0)
+hidden = [(x, y) for x, y in walk if over[y, x] or over[max(y-1, 0), x]]                                                                   # the original draws a roof over these, so nobody expects to see a person there
+W_ = set(walk); tiles = np.zeros((H*16, W*16), np.uint8); path = np.ones_like(tiles)
+for x, y in walk:
+    tiles[y*16:y*16+16, x*16:x*16+16] = 1
+    for dx, dy in ((0, 0), (1, 0), (0, 1)):
+        if (x+dx, y+dy) in W_: cv2.line(path, (x*16+8, y*16+8), ((x+dx)*16+8, (y+dy)*16+8), 0, 1)
+seen = tiles.copy()
+for x, y in hidden: seen[y*16:y*16+16, x*16:x*16+16] = 0
+crag[tiles == 1] = 0; p = lambda q, mode='edge': np.pad(q, PAD, mode=mode); snow, crag, street, tiles, seen, path = map(p, (snow, crag, street, tiles, seen, path))
+north = np.full(seen.shape, 400, np.float32)
+for y in range(1, seen.shape[0]): north[y] = np.where(seen[y] == 1, 0, np.minimum(north[y-1]+1, 400))
+dt = lambda q: cv2.distanceTransform(q.astype(np.uint8), cv2.DIST_L2, 5); np.savez_compressed(out+'/masks.npz', snow=snow, crag=crag, street=street, way=dt(path), off=dt(1-tiles), instreet=dt(street), outstreet=dt(1-street), incrag=dt(crag), north=north, pad=PAD)
+json.dump({'walk': walk, 'hidden': hidden, 'fence': [(x, y) for x, y in walk if col[y, x] == 4]}, open(out+'/walk.json', 'w'))
+v = np.zeros(snow.shape+(3,), np.uint8); v[street == 1] = (120, 70, 50); v[snow == 1] = (230, 210, 190); v[crag == 1] = (50, 70, 50); v[tiles == 1] = v[tiles == 1]//2+np.array([0, 90, 0], np.uint8); v[(tiles == 1) & (seen == 0)] = (60, 60, 220); cv2.imwrite(out+'/masks.png', v[PAD:-PAD, PAD:-PAD])
+S = {k: cv2.imread(p, -1) for k in '12' for p in glob.glob(f'{src}/chars/{k}_*.png')[:1]}   # the game's character sheets, only for test pictures; without them the pictures show an empty town
+def cut(name, k, x, y):
+    im = S[k]; n, lab, st, c = cv2.connectedComponentsWithStats(cv2.dilate((im[:, :, 3] > 20).astype(np.uint8), np.ones((3, 3), np.uint8))); i = 1+np.argmin(np.hypot(c[1:, 0]-x, c[1:, 1]-y)); l, t, w, h = st[i, :4]; q = im[t:t+h, l:l+w].copy(); q[lab[t:t+h, l:l+w] != i] = 0
+    while (lambda e: e[e[:, 3] > 20][:, :3].max(initial=0))(q[-3]) < 40: q = q[:-1]                                                        # the sheet keeps a black bar under the feet
+    ys, xs = np.nonzero(q[:, :, 3] > 20); q = q[ys.min():ys.max()+1, xs.min():xs.max()+1]; cv2.imwrite(f'{out}/{name}.png', q); print(name, q.shape[1], q.shape[0], end='; ')
+if len(S) == 2: cut('terra_up', '1', 124, 172); cut('terra_front', '1', 124, 100); cut('locke_up', '2', 52, 209); cut('locke_front', '2', 124, 171)
+print('\nwalkable', len(walk), 'hidden in the original', len(hidden), 'shares snow %.2f crag %.2f street %.2f'%(snow.mean(), crag.mean(), street.mean()))
+
+# ---- heights: the ground people walk on, the crags between, and how high a rock may be before it hides somebody
+from town_levels import *
+col2 = np.array(m.col['UpperCollision']).reshape(H, W); roof = np.array(m.layers['CeilLayer']).reshape(H, W) > 0; layer = [(x, y, False) for x, y in walk]+[(x, y, True) for y in range(H) for x in range(W) if col2[y, x] != 1]; h_, w_ = snow.shape; yy, xx = np.mgrid[0:h_, 0:w_].astype(np.float32)-PAD
+dist = lambda q: cv2.distanceTransform((~q).astype(np.uint8), cv2.DIST_L2, 5) if q.any() else np.full(q.shape, 1e4, np.float32); box = lambda a, x0, y0, x1, y1: a[int(y0)+PAD:int(y1)+PAD, int(x0)+PAD:int(x1)+PAD]
+area = np.zeros((7, h_, w_), bool); cap = np.full(snow.shape, 1e3, np.float32); need = np.full(snow.shape, 1e3, np.float32); info = []; shelf = {(x, y) for x, y, _ in SHELF}; over2 = set(map(tuple, hidden))
+for x, y, up in layer:
+    kind, z = lane(x, y, up); hid = (x, y) in over2 if not up else bool(roof[y, x] or roof[y-1, x]); info.append((x, y, int(up), str(kind), float(z(y*16)), float(z(y*16+16)), bool(hid)))
+    if isinstance(kind, int) and not (up and (x, y) in shelf): box(area[kind], x*16, y*16, x*16+16, y*16+16)[:] = True
+    elif not isinstance(kind, int) and not (x == 31 and kind == 'stairs'):
+        for j in range(16): w_x = 6 if kind == 'stairs' else 0; long_ = (y == 8 and up) or (y == 36 and x > 12); q = box(cap, x*16-w_x, y*16+j-6*long_, x*16+16+w_x, y*16+j+1+6*long_); q[:] = np.minimum(q, z(y*16+j)-(23 if long_ else 7))
+    if not hid and (x, y) not in DOORS | COVERED:
+        for j in range(16): q = box(need, x*16-4, y*16+j, x*16+20, y*16+j+1); q[:] = np.minimum(q, z(y*16+j))
+for x, y, z, s_ in GASLAMPS: q = box(cap, min(x, x+15*s_)-7, y-6, max(x, x+15*s_)+7, y+6); q[:] = np.minimum(q, z+9)                                   # the hanging lamps need room
+for c, a, b, zt, zb in STONE_STAIRS: box(area[STREET], c*16, a*16, c*16+16, b*16+16)[:] = True
+under = (cap < 900) & ~area.any(0); deck_ = np.zeros(snow.shape, bool); [box(deck_, x*16, y*16, x*16+16, y*16+16).fill(True) for x, y, u_ in layer if not isinstance(lane(x, y, u_)[0], int)]; under &= deck_
+for x0, y0, x1, y1, k in FORCE:
+    for i in range(7): box(area[i], x0, y0, x1, y1)[:] = i == k
+    box(under, x0, y0, x1, y1)[:] = False
+one = lambda f: np.array([f(v) for v in range(-PAD, h_-PAD)], np.float32)[:, None]; flatz = {TERRACE: 34, WEST: 66, EAST: 54, LEDGE: 38, TOP: 84}
+zs = [np.where(xx < 546, one(lambda v: street(500, v)), np.where((xx > 666) | ((xx > 645) & (yy > 205) & (yy < 400)), one(lambda v: street(700, v)), one(lambda v: street(616, v))))]+[one(lambda v: ground(CLIFF, 0, v))+0*xx if k == CLIFF else np.full(snow.shape, flatz[k], np.float32) for k in range(1, 7)]
+zs = np.stack(zs).astype(np.float32); d = np.stack([dist(area[k]) for k in range(7)])+np.array([0, 1.4, 2.4, 2, 1.6, 1.5, 3], np.float32)[:, None, None]; pick = np.argmin(d, 0); anyarea = area.any(0)
+def value(x, y, seed):
+    xi, yi = np.floor(x), np.floor(y); f, g_ = x-xi, y-yi; u_, v_ = f*f*(3-2*f), g_*g_*(3-2*g_); q = lambda a, b: (np.sin(a*127.1+b*311.7+seed*74.7)*43758.5453) % 1
+    return (q(xi, yi)*(1-u_)+q(xi+1, yi)*u_)*(1-v_)+(q(xi, yi+1)*(1-u_)+q(xi+1, yi+1)*u_)*v_
+X64, Y64 = xx.astype(np.float64), yy.astype(np.float64); fbm = lambda k, s, n=3: sum(value(X64*k*2**i, Y64*k*2**i, s+i)*.5**i for i in range(n))/sum(.5**i for i in range(n))
+# where two levels touch, the original only has square corners: make them round and uneven, but never closer to anybody than half a person
+mine = {}; [mine.setdefault(q, set()).add((x, y)) for x, y, u_ in layer for q in [lane(x, y, u_)[0]] if isinstance(q, int)]; middle = np.full(d.shape, 1e4, np.float32); fixed = under.copy()
+for k, s_ in mine.items():
+    q = np.ones(snow.shape, np.uint8); [cv2.line(q, (x*16+8+PAD, y*16+8+PAD), ((x+a)*16+8+PAD, (y+b)*16+8+PAD), 0, 1) for x, y in s_ for a, b in ((0, 0), (1, 0), (0, 1)) if (x+a, y+b) in s_]; middle[k] = dist(q == 0)
+for x0, x1, y, a_, b_ in WALLS: box(fixed, x0-12, y-14, x1+12, y+12)[:] = True
+for x0, x1, y0, y1, a_, b_ in STEPS: box(fixed, x0-6, y0-6, x1+6, y1+6)[:] = True
+for x0, y0, x1, y1, z in FOOT: box(fixed, x0-4, y0-4, x1+4, y1+4)[:] = True
+uneven = np.clip((fbm(.09, 95)-.3)/.4, 0, 1)
+for k in (TOP, WEST, EAST, LEDGE, CLIFF, TERRACE):
+    M = pick == k; other = np.argmin(np.where((np.arange(7) == k)[:, None, None], 1e9, d), 0); zo = np.take_along_axis(zs, other[None], 0)[0]; keep = cv2.GaussianBlur((dist(~M)-dist(M)).astype(np.float32), (0, 0), 3.5) > .8+3*uneven; now = np.take_along_axis(middle, pick[None], 0)[0]; here = np.take_along_axis(zs, pick[None], 0)[0]
+    pick = np.where(M & ~keep & (zs[k]-zo > 6) & (middle[k] > 5.2) & ~fixed, other, np.where(~M & keep & (zs[k]-here > 6) & (now > 8.6) & ~fixed, k, pick))
+zg = np.take_along_axis(zs, pick[None], 0)[0]
+for x0, y0, x1, y1 in CRAG: box(crag, x0, y0, x1, y1)[:] = 1
+rock = ((crag == 1) & ~anyarea) | under
+for x0, y0, x1, y1, z in FOOT: box(rock, x0-1, y0-1, x1+1, y1+1)[:] = False                                                             # a house stands on level ground
+for x0, y0, x1, y1, z in FOOT:
+    if z < 1 or z in (10, 34, 38, 54, 66): box(zg, x0-1, y0-1, x1+1, y1+1)[:] = z
+n, lab, st, _ = cv2.connectedComponentsWithStats((~rock).astype(np.uint8), connectivity=4); has = np.zeros(n, bool); has[np.unique(lab[anyarea])] = True; land = has[lab] & ~rock; patch = ~rock & ~land
+G_ = land.astype(np.float32); blur = lambda s: (cv2.GaussianBlur(zg*G_, (0, 0), s), cv2.GaussianBlur(G_, (0, 0), s)); a1, b1 = blur(13); a2, b2 = blur(60); mix = (a1+a2*.02+30*1e-5)/(b1+b2*.02+1e-5); dl = dist(land); dr = np.stack([dist(land & (pick == k)) for k in range(7)])
+T = mix+np.minimum(60, .62*dl)*(.25+1.25*fbm(.016, 70))+7*(fbm(.05, 74)-.5); lift = 11*np.floor((T+5*(fbm(.03, 77)-.5))/11)+3.5*fbm(.06, 78); T = np.where(dl > 5, .85*lift+.15*T, T)
+lump = fbm(.022, 70); courses = sum(((dl > 1.5+4.2*k) & ((k == 0) | (lump > .24+.085*k))).astype(np.float32) for k in range(5)); T = np.maximum(T, mix+12.5*courses+10*(fbm(.03, 80, 2)-.5))                      # broken courses that start right at the edge, as at the south gate
+for k in range(7): T = np.maximum(T, zs[k]-1.5-.8*np.maximum(dr[k]-3, 0))
+for k in range(7): T = np.minimum(T, zs[k]+15+6*(lump-.5)+4.5*np.maximum(dr[k]-4, 0))
+for x0, y0, x1, y1, z in FOOT: q = box(need, x0-14, y1+3, x1+14, y1+6); q[:] = np.minimum(q, z+5)                                             # the front of a house stays in view
+x0, y0, x1, y1, z = DECKS[-1]; q = box(need, x0*16-4, y1*16+17, x1*16+24, y1*16+20); q[:] = np.minimum(q, z-15)                          # the whole west bridge stays in view
+room = need.copy(); step = np.float32(.74)                                                          # .90 would just not hide anybody; a little lower shows more of the way
+for y in range(1, h_): room[y] = np.minimum(room[y], room[y-1]+step)
+T = np.minimum(np.minimum(T, room-2.5), cap)
+for i in range(1, n):                                                                                                                     # snow fields nobody can reach lie on ledges
+    q = lab == i
+    if has[i] or st[i, 4] < 60: continue
+    ring = cv2.dilate(q.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool) & rock; zg[q] = min(np.percentile(T[ring], 35), np.percentile((room-3)[q], 5)) if ring.any() else 40
+_, nl = cv2.distanceTransformWithLabels(rock.astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); of = np.zeros(nl.max()+1, np.float32); of[nl[~rock]] = zg[~rock]; zg = of[nl]                      # below the rock the ground goes on as it is beside it
+S_ = np.where(rock, T, zg).astype(np.float32); K = lambda r: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*r+1, 2*r+1)); low = cv2.erode(S_, K(9)); lip = ~rock & (zg-cv2.erode(S_, K(4)) > 6)
+for x0, x1, y0, y1, a_, b_ in STEPS: box(lip, x0-3, y0-3, x1+3, y1+3)[:] = False
+for x0, x1, y, a_, b_ in WALLS: box(lip, x0-7, y-9, x1+7, y+9)[:] = False
+for x0, y0, x1, y1, z in FOOT: box(lip, x0+2, y0+2, x1-2, y1-2)[:] = False
+edge = lip & (zg-cv2.erode(np.where(~rock | under, S_, 999), K(4)) > 6)                                                              # a bare wall between two levels
+way2 = np.ones(snow.shape, np.uint8); sets = [{(x, y) for x, y, u_ in layer if u_ == q} for q in (False, True)]                       # the middle of every way, on both levels
+for q in (0, 1):
+    for x, y in sets[q]:
+        for dx, dy in ((0, 0), (1, 0), (0, 1)):
+            if (x+dx, y+dy) in sets[q]: cv2.line(way2, (x*16+8+PAD, y*16+8+PAD), ((x+dx)*16+8+PAD, (y+dy)*16+8+PAD), 0, 1)
+seen2 = need < 900; np.savez(out+'/fields.npz', surface=S_, ground=zg.astype(np.float32), rock=rock, low=low, lip=lip, edge=edge, room=np.minimum(room, 999), far=dist(seen2), level=pick.astype(np.uint8), patch=patch, inrock=dist(~rock), land=land, under=under, cap=np.minimum(cap, 999), allways=dist(way2 == 0), offall=dist(np.isfinite(need) & (need < 900)))
+json.dump(info, open(out+'/lanes.json', 'w')); print('heights: rock', round(float(rock.mean()), 2), 'top of the crags', round(float(T[rock].max())), 'patches', int((~has[1:]).sum()), 'edges', int(lip.sum()))
+v = cv2.applyColorMap((np.clip(S_/130, 0, 1)*255).astype(np.uint8), cv2.COLORMAP_VIRIDIS); v[rock] = v[rock]*.75; v[lip] = (0, 0, 255)
+for x0, y0, x1, y1, z in FOOT: cv2.rectangle(v, (int(x0)+PAD, int(y0)+PAD), (int(x1)+PAD, int(y1)+PAD), (255, 255, 255), 1)
+cv2.imwrite(out+'/heights.png', v)

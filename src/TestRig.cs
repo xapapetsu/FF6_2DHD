@@ -1,0 +1,646 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using UCamera = UnityEngine.Camera;
+using UObject = UnityEngine.Object;
+using CommonCamera = Last.Camera.CommonCamera;
+using FieldPlayer = Last.Entity.Field.FieldPlayer;
+using FieldPlayerController = Last.Map.FieldPlayerController;
+
+namespace FF6TwoDHD
+{
+    /// <summary>Test rig: leans the field camera back in perspective and stands one 3D block beside the player.</summary>
+    public class TestRig : MonoBehaviour
+    {
+        public TestRig(IntPtr p) : base(p) { }
+
+        struct Saved { public TransparencySortMode sort; public Vector3 axis; public int mask; public bool terrain; }
+        struct Pose { public Transform t; public Vector3 pos, scale; public Quaternion rot; }
+
+        readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
+        UCamera.CameraCallback pre, post;
+        FieldPlayer player;
+        SpriteRenderer playerSprite;
+        GameObject block;
+        Vector3 blockWorld;
+        UCamera fieldMain;
+        readonly Dictionary<int, (RenderTexture rt, int w, int h)> enlarged = new Dictionary<int, (RenderTexture, int, int)>();
+        Terrain terrain;
+        Footprints prints;
+        /// <summary>A map drawn by our own renderer, with real lamps.</summary>
+        class World { public float W, H, Ox, Oy, Pitch, Fov, Tall; public System.Threading.Tasks.Task<int> Loading; public float[] Head = new float[7]; public bool Ready, Moved, TryUpper; public float Sx, Sy; public Heights Land; public Smoke Smoke; }
+        World world; readonly float[] people = new float[32 * 8]; readonly List<(float far, SpriteRenderer r)> nearby = new List<(float, SpriteRenderer)>(); readonly List<SpriteRenderer> faces = new List<SpriteRenderer>();
+        bool Rebuilt => terrain != null || (world != null && world.Ready);
+        Fx fx; bool fxTried; float fxNear, fxFar, fxFocus, fxLog, frames, framesFrom;
+        float lift, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
+        int mapId = -1;
+        float nextSprites;
+        readonly List<(Transform t, bool shadow, Transform root, SpriteRenderer r)> sprites = new List<(Transform, bool, Transform, SpriteRenderer)>();
+        readonly List<Transform> roots = new List<Transform>(); readonly HashSet<int> taken = new HashSet<int>(); int crowd, lookFrame, setups; (int, Vector3, float, string) setup; Transform leadRoot; Vector3 leadAt; bool leadMine;
+        readonly List<Pose> posed = new List<Pose>();
+        readonly List<(Transform t, Vector3 p, bool shadow, Transform root)> placing = new List<(Transform, Vector3, bool, Transform)>();
+        readonly HashSet<int> ids = new HashSet<int>();
+        readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
+        const int GameMapLayer = 8, EffectLayer = 17, PuffPictureLayer = 14;
+        const float Tile = 16f;        // the game draws one unit per original pixel
+        const float GroundZ = 250f;    // depth of the ground layer
+        const float UpperZ = 200f;     // people on the game's upper level (bridges) are drawn at about 149, on the ground at 249
+        const float Flatten = 0.01f;   // the game's layers sit 100 units apart; squash that gap but keep their order
+        bool tilt, hooked, legacyInput = true, reported, announced;
+        int preCalls;
+        float nextSearch, foundAt, nextErrorLog;
+
+        void Start()
+        {
+            try
+            {
+                pre = (UCamera.CameraCallback)new Action<UCamera>(OnPre);
+                post = (UCamera.CameraCallback)new Action<UCamera>(OnPost);
+                UCamera.onPreCull = pre;
+                UCamera.onPostRender = post;
+                hooked = true;
+            }
+            catch (Exception e) { Plugin.L.LogWarning("Camera hooks unavailable: " + e.Message); }
+        }
+
+        bool Key(KeyCode k)
+        {
+            if (legacyInput)
+            {
+                try { return Input.GetKeyDown(k); }
+                catch (Exception e) { legacyInput = false; Plugin.L.LogInfo("Using the new input system: " + e.Message); }
+            }
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb == null) return false;
+            switch (k)
+            {
+                case KeyCode.F4: return kb.f4Key.wasPressedThisFrame;
+                case KeyCode.F5: return kb.f5Key.wasPressedThisFrame;
+                case KeyCode.F6: return kb.f6Key.wasPressedThisFrame;
+                case KeyCode.F7: return kb.f7Key.wasPressedThisFrame;
+                case KeyCode.F8: return kb.f8Key.wasPressedThisFrame;
+                case KeyCode.F10: return kb.f10Key.wasPressedThisFrame;
+                case KeyCode.F9: return kb.f9Key.wasPressedThisFrame;
+            }
+            return false;
+        }
+
+        void Update()
+        {
+            try { Tick(); }
+            catch (Exception e)
+            {
+                // Keep running, but do not fill the log with the same error every frame.
+                if (Time.unscaledTime < nextErrorLog) return;
+                nextErrorLog = Time.unscaledTime + 5f; Plugin.L.LogError(e);
+            }
+        }
+
+        void Tick()
+        {
+            if (Time.unscaledTime >= nextSearch)
+            {
+                nextSearch = Time.unscaledTime + 1f;
+                if (player == null)
+                {
+                    playerSprite = null; reported = false; DropLand(); mapId = -1;
+                    var c = UObject.FindObjectOfType<FieldPlayerController>();
+                    player = c != null ? c.fieldPlayer : null;
+                    if (player != null) { foundAt = Time.unscaledTime; Plugin.L.LogInfo("Player found on a field map."); }
+                }
+                if (player != null && playerSprite == null) playerSprite = BiggestSprite(player.gameObject);
+            }
+            if (world != null && !world.Ready && world.Loading.IsCompleted)
+            {
+                int n = world.Loading.IsFaulted ? 0 : world.Loading.Result; var h = world.Head;
+                if (n == 0) { Plugin.L.LogError("the 3D map file could not be read"); world = null; }
+                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; world.Ready = true; liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}."); }
+            }
+            if (player != null && Time.unscaledTime >= nextSprites) { nextSprites = Time.unscaledTime + 0.25f; FindSprites(); FollowMap(); }
+            if (player != null && !reported && Time.unscaledTime > foundAt + 3f) { reported = true; Report(); }
+
+            if (Key(KeyCode.F4) && fx != null) { fx.On = !fx.On; fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects " + (fx.On ? "on" : "off") + "."); }
+            if (fx != null && fxLog > 0f && Time.unscaledTime > fxLog) { Plugin.L.LogInfo($"Picture effects {(fx.On ? "on" : "off")}: {(Time.frameCount - frames) / (Time.unscaledTime - framesFrom):F0} frames a second; {fx.Status()}"); fxLog = 0f; }
+            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); }
+            if (Key(KeyCode.F6)) { fx?.Forget(); tilt = !tilt; announced = false; SetResolution(tilt); if (!tilt) ShowLand(false); Plugin.L.LogInfo("Tilt " + (tilt ? "on" : "off") + ", camera hook calls so far: " + preCalls); }
+            if (Key(KeyCode.F7)) ToggleBlock();
+            if (Key(KeyCode.F8)) Report();
+            if (Key(KeyCode.F9)) Capture();
+            if (Key(KeyCode.F10)) StartFilm();
+        }
+
+        static SpriteRenderer BiggestSprite(GameObject go)
+        {
+            SpriteRenderer best = null; float area = 0;
+            foreach (var r in go.GetComponentsInChildren<SpriteRenderer>(false))
+            {
+                if (r == null || r.sprite == null || !r.enabled) continue;
+                var s = r.bounds.size; if (s.x * s.y > area) { area = s.x * s.y; best = r; }
+            }
+            return best;
+        }
+
+        // ---- camera ----------------------------------------------------------------------------
+        /// <summary>The game borrows the map camera for one picture to draw the big map (Q): zoomed out to 512 and without the people's layer 0. That picture has to stay flat.</summary>
+        static bool OnField(UCamera cam) => cam.name != "CameraTileMap" || (cam.cullingMask & 1) != 0;
+
+        static bool Wanted(UCamera cam)
+        {
+            var want = Plugin.Cameras.Value.Trim();
+            if (want == "auto") return cam.name == "CameraTileMap" || cam.name == "CameraUpperTransparentRT";
+            return want.Split(',').Any(n => n.Trim() == cam.name);
+        }
+
+        /// <summary>Load the 3D landscape for the current map, if one has been built.</summary>
+        void FollowMap()
+        {
+            var fm = UObject.FindObjectOfType<FieldMap>();
+            var model = fm != null && fm.mapManager != null ? fm.mapManager.CurrentMapModel : null;
+            if (model == null || model.mapId == mapId) return;
+            Material gameMat = null;
+            foreach (var r in UObject.FindObjectsOfType<MeshRenderer>())
+                if (r != null && r.gameObject.layer == GameMapLayer && r.sharedMaterial != null && r.sharedMaterial.shader.name == "Last/MapOpaqueTileShader") { gameMat = r.sharedMaterial; break; }
+            if (gameMat == null) return;                       // the map is still loading: try again shortly
+            mapId = model.mapId;
+            DropLand();
+            var file = Terrain.FileFor(Plugin.TerrainDir.Value, mapId); var attempt = Plugin.TryMap.Value.Trim(); if (attempt != "") file = Path.Combine(Plugin.TerrainDir.Value, attempt + ".world"); if (attempt != "" && !File.Exists(file)) file = null;
+            Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape, using the tilted flat map." : "loading " + Path.GetFileName(file)));
+            if (file == null) return;
+            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head)); world = w; } return; }
+            try
+            {
+                terrain = new Terrain(file, gameMat, 0);
+                if (Plugin.PrintSeconds.Value > 0f) prints = new Footprints(terrain, 0);
+                var cf = UObject.FindObjectOfType<CameraFollowing>();
+                Plugin.L.LogInfo($"Landscape {terrain.Name} ready, region {terrain.RegionW}x{terrain.RegionH}" + (cf == null ? "" : $", game says {cf.mapSizeWidth}x{cf.mapSizeHeight}"));
+            }
+            catch (Exception e) { Plugin.L.LogError("landscape: " + e); DropLand(); }
+        }
+
+        void DropLand()
+        {
+            if (prints != null) { prints.Dispose(); prints = null; }
+            if (terrain != null) { terrain.Dispose(); terrain = null; }
+            if (world != null) { try { world.Loading.Wait(); } catch { } fx?.DropWorld(); world = null; }
+        }
+
+        /// <summary>
+        /// Everybody on the map, also those who are hidden or have no picture yet: the game shows them later without a word. Whether somebody is seen is asked for every picture.
+        /// </summary>
+        void FindSprites()
+        {
+            sprites.Clear(); roots.Clear(); taken.Clear();
+            var all = UObject.FindObjectsOfType<SpriteRenderer>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                var r = all[i]; if (r == null) continue;
+                Take(r); if (!taken.Contains(r.GetInstanceID())) continue;
+                var top = r.transform.root; bool known = false; foreach (var q in roots) if (q == top) { known = true; break; }
+                if (!known) roots.Add(top);
+            }
+            foreach (var top in roots) foreach (var r in top.GetComponentsInChildren<SpriteRenderer>(true)) if (r != null) Take(r);
+            crowd = Crowd();
+            puffs.Clear(); if (world == null || !world.Ready) return;
+            foreach (var r in UObject.FindObjectsOfType<MeshRenderer>())
+                if (r != null && r.gameObject.layer == EffectLayer && r.sharedMaterial != null && r.sharedMaterial.shader.name == "Last/FieldEffectEntityShader") puffs.Add(r.transform);
+            if (tilt) SoftSmoke();
+        }
+
+        /// <summary>The game draws each kind of smoke with a small camera of its own, one point to a map pixel. More points make it soft instead of blocky.</summary>
+        void SoftSmoke()
+        {
+            var cams = UCamera.allCameras;
+            for (int i = 0; i < cams.Length; i++)
+            {
+                if (cams[i] == null || cams[i].cullingMask != 1 << PuffPictureLayer) continue;
+                var rt = cams[i].targetTexture; if (rt == null || rt.width > 256 || soft.ContainsKey(rt.GetInstanceID())) continue;
+                soft[rt.GetInstanceID()] = (rt, rt.width, rt.height, rt.filterMode); int k = rt.width > 128 ? 4 : 8;
+                Resize(rt, rt.width * k, rt.height * k); rt.filterMode = FilterMode.Bilinear;
+            }
+        }
+
+        /// <summary>
+        /// Puts every puff on its chimney or pipe, facing the camera. While the 3D map is drawn the layer that holds the smoke is switched off, and only what was placed
+        /// here is let through, so new smoke cannot flash up in the wrong place.
+        /// </summary>
+        void RaiseSmoke(Quaternion rot, Vector3 fwd)
+        {
+            raised.Clear(); if (fieldMain == null) return; var o = fieldMain.transform.position; float left = world.Sx - world.W * 0.5f - o.x, top = world.H * 0.5f + world.Sy - o.y;
+            foreach (var t in puffs)
+            {
+                if (t == null) continue; var p = t.position; float x = p.x - left, y = top - p.y; bool shown = true; Vector3 to;
+                if (world.Smoke == null || !world.Smoke.Find(x, y, out shown, out to)) { shown = true; to = new Vector3(x, y, GroundAt(p.x + o.x, p.y + o.y, false) + 6f); }
+                if (!shown || Mathf.Abs(to.x + left) > 420f || Mathf.Abs(top - to.y) > 420f) continue;
+                posed.Add(new Pose { t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale });
+                var k = t.localScale; t.localScale = new Vector3(k.x, k.y, k.z * 0.02f); t.rotation = rot * t.rotation; t.position = new Vector3(to.x + left, top - to.y, GroundZ - to.z) - fwd;
+                t.gameObject.layer = 0; raised.Add(t.gameObject);
+            }
+        }
+
+        void Take(SpriteRenderer r)
+        {
+            int id = r.GetInstanceID(); if (taken.Contains(id) || (Plugin.SlowPeople.Value && !Seen(r))) return;
+            int l = r.gameObject.layer; if (l != 0 && l != 17) return;
+            var m = r.sharedMaterial; var body = r.GetComponentInParent<Last.Entity.Field.FieldEntity>(); string look = m != null && m.shader != null ? m.shader.name : "";
+            if (look == "" ? body == null : !look.StartsWith("Last/Sprites/Field")) return;
+            taken.Add(id); sprites.Add((r.transform, look == "" ? r.gameObject.name.Contains("Shadow") : look.EndsWith("ShadowShader"), body != null ? body.transform : null, r));
+        }
+
+        /// <summary>How many objects the people's family trees hold. It changes in the very frame in which the game brings on somebody new.</summary>
+        int Crowd() { int n = 0; foreach (var top in roots) if (top != null) n += top.hierarchyCount; return n; }
+
+        static bool Seen(SpriteRenderer r) => r != null && r.enabled && r.sprite != null && r.gameObject.activeInHierarchy;
+
+        /// <summary>
+        /// Once a frame, before anything is drawn: who is there, and whom does the camera look at? That is the player, or in a story scene, where the game hides the
+        /// player behind a stand-in, whoever is nearest to the middle of the picture.
+        /// </summary>
+        void LookAround(Vector3 c)
+        {
+            if (lookFrame == Time.frameCount) return; lookFrame = Time.frameCount;
+            if (!Plugin.SlowPeople.Value && Crowd() != crowd) FindSprites();
+            faces.Clear(); leadRoot = null; float best = 90f; bool mine = false;
+            foreach (var (t, shadow, root, r) in sprites)
+            {
+                if (shadow || !Seen(r)) continue; faces.Add(r); if (root == null || mine) continue;
+                var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
+                if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
+                else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
+            }
+            leadMine = mine;
+        }
+
+        // Nothing the game relies on stays changed: everything set here is put back as soon as the picture is drawn.
+        void OnPre(UCamera cam)
+        {
+            preCalls++;
+            if (cam == null || player == null) return;
+            try
+            {
+                if (!Wanted(cam)) return;
+                if (cam.name == "CameraTileMap" && setups < 40)
+                {
+                    var now = (cam.cullingMask, cam.transform.position, cam.orthographicSize, cam.targetTexture == null ? "screen" : $"{cam.targetTexture.name} {cam.targetTexture.width}x{cam.targetTexture.height}");
+                    if (!now.Equals(setup)) { setup = now; setups++; Plugin.L.LogInfo($"Map camera: mask 0x{now.Item1:X}, position {now.Item2}, size {now.Item3}, picture {now.Item4}, field at {(fieldMain == null ? "?" : fieldMain.transform.position.ToString())}"); }
+                }
+                if (!OnField(cam)) return;
+                bool own = tilt && world != null && world.Ready, land = own || (tilt && terrain != null);
+                PlaceBlock(land);
+                if (!tilt) return; if (land) LookAround(cam.transform.position);
+                int id = cam.GetInstanceID();
+                if (saved.ContainsKey(id)) return;
+                saved[id] = new Saved { sort = cam.transparencySortMode, axis = cam.transparencySortAxis, mask = cam.cullingMask, terrain = land };
+
+                float fov = own ? world.Fov : Mathf.Clamp(Plugin.Fov.Value, 5f, 90f);
+                float half = own ? world.Tall * 0.5f : cam.orthographicSize / Mathf.Max(0.2f, land ? Plugin.LandZoom.Value : Plugin.Zoom.Value);
+                float dist = half / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                var c = cam.transform.position; if (own) Climb(c);
+                var pivot = new Vector3(c.x, c.y, GroundZ - (own ? lift : 0f));
+                var rot = Quaternion.Euler(own ? world.Pitch - 90f : land ? -Plugin.LandTilt.Value : -Plugin.Tilt.Value, 0f, 0f);
+                var fwd = rot * Vector3.forward;
+                var view = Matrix4x4.Scale(new Vector3(1, 1, -1)) * Matrix4x4.TRS(pivot - fwd * dist, rot, Vector3.one).inverse;
+                if (!land) view = view * (Matrix4x4.Translate(new Vector3(0, 0, GroundZ)) * Matrix4x4.Scale(new Vector3(1, 1, Flatten)) * Matrix4x4.Translate(new Vector3(0, 0, -GroundZ)));
+                cam.worldToCameraMatrix = view;
+                cam.projectionMatrix = Matrix4x4.Perspective(fov, cam.aspect, dist * 0.2f, dist * 4f);
+                cam.transparencySortMode = TransparencySortMode.CustomAxis;
+                cam.transparencySortAxis = land ? fwd : new Vector3(0, 0, 1);
+                if (land)
+                {
+                    cam.cullingMask &= ~((1 << GameMapLayer) | (1 << 24));
+                    if (cam.name == "CameraTileMap")
+                    {
+                        fxNear = dist * 0.2f; fxFar = dist * 4f; fxFocus = dist;
+                        if (leadRoot != null) fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y, GroundZ - (own ? HeightOf(leadRoot, leadAt) : 0f)) - pivot, fwd);
+                        ShowLand(true); StandUp(fwd); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);
+                    }
+                }
+                if (!announced) { announced = true; Plugin.L.LogInfo($"Tilting '{cam.name}', distance {dist:F1}, 3D landscape {land}, own renderer {own}, sprites {sprites.Count}"); }
+            }
+            catch (Exception e) { Plugin.L.LogError("tilt: " + e); tilt = false; }
+        }
+
+        void ShowLand(bool on)
+        {
+            if (terrain == null || terrain.Go == null) return;
+            if (on && fieldMain == null) FindFieldMain();
+            if (on && fieldMain != null) { var o = fieldMain.transform.position; terrain.Go.transform.position = new Vector3(-o.x, -o.y, GroundZ); }
+            if (terrain.Go.activeSelf != on) terrain.Go.SetActive(on);
+        }
+
+        /// <summary>
+        /// Stand every character upright on the spot where its feet are, like a cardboard cut-out facing south and leaning back a little. It is made taller by
+        /// exactly as much as the camera angle shortens it, so it looks the same as before but passes behind and in front of things correctly.
+        /// </summary>
+        void StandUp(Vector3 fwd)
+        {
+            posed.Clear(); placing.Clear(); ids.Clear();
+            foreach (var (t, shadow, root, r) in sprites)
+            {
+                if (t == null || !Seen(r)) continue;
+                posed.Add(new Pose { t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale });
+                placing.Add((t, t.position, shadow, root)); if (!shadow) ids.Add(t.GetInstanceID());
+            }
+            if (prints != null && fieldMain != null)
+            {
+                var o = fieldMain.transform.position;
+                foreach (var (t, p, shadow, _) in placing) if (shadow) prints.Track(t.GetInstanceID(), p.x + o.x, p.y + o.y);
+                prints.Refresh();
+            }
+            float lean = Mathf.Clamp(Plugin.LeanBack.Value, 0f, 60f);
+            float stretch = 1f / Mathf.Max(0.2f, Mathf.Cos((90f - lean - (world != null && world.Ready ? 90f - world.Pitch : Plugin.LandTilt.Value)) * Mathf.Deg2Rad)), feet = Plugin.FeetBelow.Value;
+            var south = Quaternion.Euler(lean - 90f, 0f, 0f);
+            foreach (var (t, p, shadow, root) in placing)
+            {
+                if (shadow) { t.position = new Vector3(p.x, p.y, world != null && world.Ready ? GroundZ + 60f : GroundZ - 0.5f); continue; }      // rebuilt maps cast their own shadows
+                float order = Mathf.Clamp(GroundZ - p.z, -20f, 120f) * 0.02f;   // keep the game's own front-to-back order
+                t.rotation = south;
+                var up = t.parent;                                             // a part inside another part is already stretched with it
+                if (up == null || !ids.Contains(up.GetInstanceID())) { var k = t.localScale; t.localScale = new Vector3(k.x, k.y * stretch, k.z); }
+                t.position = new Vector3(p.x, p.y - Plugin.FeetSouth.Value, GroundZ - HeightOf(root, p) - feet * stretch) - fwd * (order + Plugin.SpriteLift.Value);
+            }
+        }
+
+        // ---- heights ---------------------------------------------------------------------------
+        /// <summary>How high the ground is at a place in the game's own map coordinates (its middle is 0,0 and y points north).</summary>
+        float GroundAt(float x, float y, bool upper) => world == null || world.Land == null ? 0f : world.Land.At(x - world.Sx + world.W * 0.5f, world.H * 0.5f - y + world.Sy, upper || world.TryUpper);
+
+        /// <summary>How high somebody stands. Goes by where the game has the person, not by the drawing, so a jump or a sign over the head does not count as a step north.</summary>
+        float HeightOf(Transform root, Vector3 drawn)
+        {
+            if (world == null || !world.Ready || world.Land == null || fieldMain == null) return 0f;
+            var o = fieldMain.transform.position;
+            if (root == null) return GroundAt(drawn.x + o.x, drawn.y + o.y, drawn.z < UpperZ);
+            var q = root.position; return GroundAt(q.x, q.y + 2f, q.z < UpperZ);       // the game draws people 2 units north of the middle of their tile; the same for all parts of a person
+        }
+
+        /// <summary>Once a frame: a trial map gets its place, and the camera rises and sinks softly with the player.</summary>
+        void Climb(Vector3 c)
+        {
+            if (liftFrame == Time.frameCount) return; liftFrame = Time.frameCount;
+            if (fieldMain == null) FindFieldMain(); if (fieldMain == null) return;
+            var q = player.transform.position; var o = fieldMain.transform.position;
+            if (!world.Moved)
+            {
+                world.Moved = true;
+                if (Plugin.TryMap.Value.Trim() != "")                                    // a trial on another map: put the player on the wanted tile
+                {
+                    var a = Plugin.TryAt.Value.Split(','); if (a.Length < 2 || !int.TryParse(a[0], out int x) || !int.TryParse(a[1], out int y)) { x = 15; y = 14; }
+                    world.TryUpper = a.Length > 2 && a[2].Trim() == "upper"; world.Sx = q.x - (x * 16 + 8 - world.W * 0.5f); world.Sy = q.y - (world.H * 0.5f - y * 16 - 8);
+                }
+            }
+            float goal = world.Land == null ? 0f : leadRoot != null ? HeightOf(leadRoot, leadAt) : GroundAt(c.x + o.x, c.y + o.y, false);
+            var at = new Vector2(c.x + o.x, c.y + o.y); float now = Time.unscaledTime;
+            lift = !liftSet || (at - liftAt).sqrMagnitude > 48f * 48f ? goal : goal + (lift - goal) * MathF.Exp(-9f * Mathf.Min(0.1f, now - liftTime));
+            liftSet = true; liftAt = at; liftTime = now;
+        }
+
+        void OnPost(UCamera cam)
+        {
+            if (cam == null) return;
+            if (film != null && cam.targetTexture == null && cam.name == "CameraFrontFilter") FilmFrame();
+            int id = cam.GetInstanceID();
+            if (!saved.TryGetValue(id, out var s)) return;
+            saved.Remove(id);
+            cam.ResetWorldToCameraMatrix(); cam.ResetProjectionMatrix();
+            cam.transparencySortMode = s.sort; cam.transparencySortAxis = s.axis; cam.cullingMask = s.mask;
+            if (!s.terrain || cam.name != "CameraTileMap") return;
+            if (world != null && world.Ready) { try { fx?.EndWorld(); } catch (Exception e) { WorldFailed(e); } } else DrawFx(cam);
+            foreach (var p in posed) if (p.t != null) { p.t.localPosition = p.pos; p.t.localRotation = p.rot; p.t.localScale = p.scale; }
+            foreach (var g in raised) if (g != null) g.layer = EffectLayer; raised.Clear();
+            posed.Clear();
+        }
+
+        Fx GetFx()
+        {
+            if (fxTried) return fx;
+            fxTried = true; var file = Path.Combine(BepInEx.Paths.PluginPath, "FF6TwoDHD", "ff6fx.native");
+            if (!File.Exists(file)) { Plugin.L.LogInfo("No picture effects: " + file + " is missing."); return null; }
+            try { fx = new Fx(file); fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects loaded."); } catch (Exception e) { Plugin.L.LogError("picture effects: " + e); }
+            return fx;
+        }
+
+        void WorldFailed(Exception e) { Plugin.L.LogError("3D map: " + e); try { fx?.DropWorld(); } catch { } world = null; }
+
+        /// <summary>Tell the renderer where the camera is and who stands where. Its own units: map pixels, z up, moved by Ox and Oy.</summary>
+        void StartWorld(UCamera cam, Matrix4x4 view, Vector3 eye)
+        {
+            try
+            {
+                if (fieldMain == null) FindFieldMain(); if (fieldMain == null) return;
+                var o = fieldMain.transform.position; 
+                float tx = world.Ox - world.W * 0.5f - o.x + world.Sx, ty = world.H * 0.5f - world.Oy - o.y + world.Sy;
+                var place = Matrix4x4.identity; place.m03 = tx; place.m13 = ty; place.m22 = -1f; place.m23 = GroundZ;
+                Vector3 Back(Vector3 v) => new Vector3(v.x - tx, v.y - ty, GroundZ - v.z);
+                nearby.Clear();
+                foreach (var r in faces)
+                {
+                    if (r == null || !r.enabled || r.sprite == null || !r.gameObject.activeInHierarchy) continue;
+                    var at = r.transform.position; float dx = Mathf.Abs(at.x - eye.x), dy = Mathf.Abs(at.y - cam.transform.position.y); if (dx < 270f && dy < 230f) nearby.Add((dx + dy, r));
+                }
+                nearby.Sort((a, b) => a.far.CompareTo(b.far)); int n = Mathf.Min(32, nearby.Count);
+                for (int i = 0; i < n; i++)
+                {
+                    var r = nearby[i].r; var b = r.sprite.bounds; var c = b.center; var e = b.extents; var t = r.transform;
+                    Vector3 lo = Back(t.TransformPoint(new Vector3(c.x, c.y - e.y, 0f))), hi = Back(t.TransformPoint(new Vector3(c.x, c.y + e.y, 0f))); float tall = hi.z - lo.z, wide = e.x * Mathf.Abs(t.lossyScale.x); int k = i * 8;
+                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = Mathf.Min(tall, 24f);      // the drawings have empty edges: 32 wide, the person about 18
+                }
+                var toPicture = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true) * view * place;
+                fx.BeginWorld(cam, toPicture, Back(eye), fxFocus, people, n);
+            }
+            catch (Exception e) { WorldFailed(e); }
+        }
+
+        void DrawFx(UCamera cam)
+        {
+            try
+            {
+                GetFx()?.Draw(cam.targetTexture, fxNear, fxFar, fxFocus);
+            }
+            catch (Exception e) { fx = null; Plugin.L.LogError("picture effects: " + e); }
+        }
+
+        /// <summary>The game draws the map at 320x180. Give it more pixels while tilted, and restore it afterwards.</summary>
+        void SetResolution(bool big)
+        {
+            if (!big)
+            {
+                fx?.StopWorld();
+                foreach (var e in enlarged.Values) if (e.rt != null) Resize(e.rt, e.w, e.h);
+                foreach (var e in soft.Values) if (e.rt != null) { Resize(e.rt, e.w, e.h); e.rt.filterMode = e.f; } soft.Clear();
+                enlarged.Clear(); return;
+            }
+            int k = Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12);
+            var cams = UCamera.allCameras;
+            for (int i = 0; i < cams.Length; i++)
+            {
+                if (cams[i] == null || !Wanted(cams[i])) continue;
+                var rt = cams[i].targetTexture;
+                if (rt == null || rt.width > 640 || enlarged.ContainsKey(rt.GetInstanceID())) continue;
+                enlarged[rt.GetInstanceID()] = (rt, rt.width, rt.height);
+                Plugin.L.LogInfo($"Map picture for '{cams[i].name}': {rt.width}x{rt.height} -> {rt.width * k}x{rt.height * k}");
+                Resize(rt, rt.width * k, rt.height * k);
+            }
+        }
+
+        static void Resize(RenderTexture rt, int w, int h) { rt.Release(); rt.width = w; rt.height = h; rt.Create(); }
+
+        // ---- block -----------------------------------------------------------------------------
+        void ToggleBlock()
+        {
+            if (block != null) { UObject.Destroy(block); block = null; Plugin.L.LogInfo("Block removed."); return; }
+            if (player == null || playerSprite == null) { Plugin.L.LogInfo("No player on a map yet, so there is nowhere to put the block."); return; }
+
+            FindFieldMain();
+            float s = Tile * Plugin.BlockTiles.Value;
+            var standard = Shader.Find("Standard");
+            var shader = standard != null ? standard : Shader.Find("Sprites/Default");
+
+            block = new GameObject("FF6TwoDHD_Block");
+            block.layer = playerSprite.gameObject.layer;
+            blockWorld = player.transform.position + new Vector3(Tile + s * 0.5f, -Tile * 0.5f, 0f);
+            PlaceBlock(tilt && Rebuilt);
+            block.AddComponent<MeshFilter>().sharedMesh = BuildBlock(s);
+            var r = block.AddComponent<MeshRenderer>();
+            r.sharedMaterial = new Material(shader);
+            r.sortingLayerID = playerSprite.sortingLayerID; r.sortingOrder = playerSprite.sortingOrder;
+            Plugin.L.LogInfo($"Block at map position {blockWorld}, drawn at {block.transform.position}, shader '{shader.name}' (Standard available: {standard != null}).");
+        }
+
+        /// <summary>The game keeps its drawing camera still and slides the map past it, so the block has to slide too.</summary>
+        void PlaceBlock(bool land)
+        {
+            if (block == null || fieldMain == null) return;
+            var o = fieldMain.transform.position;
+            block.transform.localScale = new Vector3(1f, 1f, land ? 1f : 1f / Flatten);   // undo the layer squash, so height is true
+            block.transform.position = new Vector3(blockWorld.x - o.x, blockWorld.y - o.y, land ? GroundZ - 0.5f : 130f);
+        }
+
+        void FindFieldMain()
+        {
+            if (fieldMain != null) return;
+            var cc = UObject.FindObjectOfType<CommonCamera>(); fieldMain = cc != null ? cc.CameraFieldMain : null;
+        }
+
+        /// <summary>A box standing on the ground plane (height is -Z, toward the camera) with shading baked into its colours.</summary>
+        static Mesh BuildBlock(float s)
+        {
+            float h = s * 0.5f;
+            Vector3 P(float x, float y, float z) => new Vector3(x * h, y * h, -z * s);
+            var v = new List<Vector3>(); var c = new List<Color>(); var n = new List<Vector3>(); var tri = new List<int>();
+            var light = new Vector3(-0.5f, -0.45f, -0.75f).normalized;
+            void Quad(Vector3 a, Vector3 b, Vector3 d, Vector3 e, Vector3 normal, Color col, bool shade)
+            {
+                int i = v.Count; v.Add(a); v.Add(b); v.Add(d); v.Add(e);
+                float k = shade ? 0.35f + 0.65f * Mathf.Max(0f, Vector3.Dot(normal, light)) : 1f;
+                var cc = new Color(col.r * k, col.g * k, col.b * k, col.a);
+                for (int j = 0; j < 4; j++) { c.Add(cc); n.Add(normal); }
+                tri.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
+            }
+            var stone = new Color(0.95f, 0.72f, 0.45f, 1f);
+            // Drawn back to front, because sprite shaders do not write depth.
+            Quad(P(-1, -1, 0), P(1.9f, -0.4f, 0), P(1.9f, 1.6f, 0), P(-1, 1, 0), Vector3.back, new Color(0, 0, 0, 0.45f), false);
+            Quad(P(1, 1, 0), P(1, 1, 1), P(-1, 1, 1), P(-1, 1, 0), Vector3.up, stone, true);
+            Quad(P(-1, 1, 0), P(-1, 1, 1), P(-1, -1, 1), P(-1, -1, 0), Vector3.left, stone, true);
+            Quad(P(1, -1, 0), P(1, -1, 1), P(1, 1, 1), P(1, 1, 0), Vector3.right, stone, true);
+            Quad(P(-1, -1, 0), P(-1, -1, 1), P(1, -1, 1), P(1, -1, 0), Vector3.down, stone, true);
+            Quad(P(-1, -1, 1), P(-1, 1, 1), P(1, 1, 1), P(1, -1, 1), Vector3.back, stone, true);
+            var m = new Mesh { name = "FF6TwoDHD_Block" };
+            m.vertices = v.ToArray(); m.colors = c.ToArray(); m.normals = n.ToArray(); m.triangles = tri.ToArray();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        // ---- reporting -------------------------------------------------------------------------
+        void Capture()
+        {
+            Directory.CreateDirectory(Plugin.CaptureDir.Value);
+            var f = Path.Combine(Plugin.CaptureDir.Value, DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".png");
+            ScreenCapture.CaptureScreenshot(f);
+            Plugin.L.LogInfo("Screenshot: " + f);
+        }
+
+        // ---- film ------------------------------------------------------------------------------
+        /// <summary>F10: every single frame of the next seconds, small and unpacked, to find things that last only a frame or two. tools/film.py reads it.</summary>
+        FileStream film; int filmLeft; RenderTexture filmBig, filmSmall; Texture2D filmTex; const int FilmW = 480, FilmH = 270;
+        void StartFilm()
+        {
+            if (film != null) { StopFilm(); return; }
+            Directory.CreateDirectory(Plugin.CaptureDir.Value); var f = Path.Combine(Plugin.CaptureDir.Value, "film_" + DateTime.Now.ToString("HHmmss") + ".raw");
+            film = File.Create(f); film.Write(BitConverter.GetBytes(FilmW), 0, 4); film.Write(BitConverter.GetBytes(FilmH), 0, 4); filmLeft = 720; Plugin.L.LogInfo("Filming: " + f);
+        }
+
+        void FilmFrame()
+        {
+            try
+            {
+                if (filmBig == null) { filmBig = new RenderTexture(Screen.width, Screen.height, 0); filmSmall = new RenderTexture(FilmW, FilmH, 0); filmTex = new Texture2D(FilmW, FilmH, TextureFormat.RGB24, false); }
+                var old = RenderTexture.active; ScreenCapture.CaptureScreenshotIntoRenderTexture(filmBig); Graphics.Blit(filmBig, filmSmall);
+                RenderTexture.active = filmSmall; filmTex.ReadPixels(new Rect(0, 0, FilmW, FilmH), 0, 0, false); RenderTexture.active = old;
+                byte[] raw = filmTex.GetRawTextureData(); film.Write(BitConverter.GetBytes(Time.unscaledTime), 0, 4); film.Write(raw, 0, FilmW * FilmH * 3);
+                if (--filmLeft <= 0) StopFilm();
+            }
+            catch (Exception e) { Plugin.L.LogError("film: " + e); StopFilm(); }
+        }
+
+        void StopFilm() { film?.Dispose(); film = null; Plugin.L.LogInfo("Film finished."); }
+
+        void Report()
+        {
+            var b = new StringBuilder("SCENE REPORT\n");
+            void Part(string name, Action a) { try { a(); } catch (Exception e) { b.AppendLine($"[{name} failed: {e.GetType().Name} {e.Message}]"); } }
+
+            Part("screen", () => b.AppendLine($"screen {Screen.width}x{Screen.height}; colour space {QualitySettings.activeColorSpace}; camera hooks {hooked}, calls {preCalls}"));
+            Part("pipeline", () => { var rp = UnityEngine.Rendering.GraphicsSettings.renderPipelineAsset; b.AppendLine("pipeline: " + (rp == null ? "built-in" : rp.name)); });
+            Part("cameras", () =>
+            {
+                var cams = UCamera.allCameras;
+                for (int i = 0; i < cams.Length; i++)
+                {
+                    var cam = cams[i]; if (cam == null) continue;
+                    var rt = cam.targetTexture;
+                    b.AppendLine($"cam '{cam.name}' depth {cam.depth} ortho {cam.orthographic} size {cam.orthographicSize} mask 0x{cam.cullingMask:X} pos {cam.transform.position} rt {(rt == null ? "screen" : rt.name + " " + rt.width + "x" + rt.height)} tilts {(playerSprite != null && Wanted(cam))}");
+                }
+            });
+            Part("common camera", () => { var cc = UObject.FindObjectOfType<CommonCamera>(); if (cc != null && cc.CameraFieldMain != null) b.AppendLine($"CameraFieldMain is '{cc.CameraFieldMain.name}'"); });
+            Part("player", () => { if (player != null) b.AppendLine($"player pos {player.transform.position}"); });
+            Part("height", () => { if (player == null || world == null || !world.Ready) return; var q = player.transform.position; float x = q.x - world.Sx + world.W * 0.5f, y = world.H * 0.5f - q.y + world.Sy; b.AppendLine($"on the 3D map at {x:F1},{y:F1}, tile {(int)MathF.Floor(x / 16f)},{(int)MathF.Floor(y / 16f)}, {(q.z < UpperZ || world.TryUpper ? "upper" : "ground")} level, height {HeightOf(player.transform, playerSprite != null ? playerSprite.transform.position : q):F1}, camera {lift:F1}, camera follows {(leadRoot == null ? "nobody" : leadMine ? "the player" : leadRoot.name)}, table {(world.Land != null)}"); });
+            Part("sprite", () => { if (playerSprite != null) b.AppendLine($"player sprite size {playerSprite.bounds.size} layer {playerSprite.gameObject.layer} sorting '{playerSprite.sortingLayerName}' {playerSprite.sortingOrder} shader '{playerSprite.sharedMaterial.shader.name}'"); });
+            Part("standing", () =>
+            {
+                if (playerSprite == null) return; var q = playerSprite.sprite; var t = playerSprite.transform;
+                b.AppendLine($"sprite '{q.name}' rect {q.rect} pivot {q.pivot} units {q.pixelsPerUnit} parent '{(t.parent == null ? "none" : t.parent.name)}' scale {t.localScale}; footprints {(prints == null ? -1 : prints.Count)}");
+            });
+            Part("renderers", () =>
+            {
+                var seen = new Dictionary<string, (int n, string eg)>();
+                var all = UObject.FindObjectsOfType<Renderer>();
+                for (int i = 0; i < all.Length; i++)
+                {
+                    var r = all[i]; if (r == null) continue;
+                    var m = r.sharedMaterial;
+                    var k = $"{r.GetIl2CppType().Name} layer {r.gameObject.layer} sorting '{r.sortingLayerName}' shader '{(m == null ? "none" : m.shader.name)}'";
+                    seen.TryGetValue(k, out var v);
+                    seen[k] = (v.n + 1, v.eg ?? $"'{r.name}' pos {r.transform.position} size {r.bounds.size} order {r.sortingOrder}");
+                }
+                foreach (var e in seen.OrderByDescending(x => x.Value.n).Take(25)) b.AppendLine($"  {e.Value.n,4} x {e.Key} e.g. {e.Value.eg}");
+            });
+            Part("smoke", () =>
+            {
+                b.AppendLine($"smoke: {puffs.Count} puffs, table {(world == null || world.Smoke == null ? 0 : world.Smoke.Count)}, softened pictures {soft.Count}"); if (fieldMain == null || world == null) return; var o = fieldMain.transform.position;
+                foreach (var t in puffs) if (t != null) { var m = t.GetComponent<MeshRenderer>(); var x = m.sharedMaterial.mainTexture; b.AppendLine($"  puff at {t.position.x + o.x - world.Sx + world.W * 0.5f:F0},{world.H * 0.5f - t.position.y - o.y + world.Sy:F0} z {t.position.z:F0} size {m.bounds.size} middle {m.bounds.center - t.position} picture {(x == null ? "none" : x.width + "x" + x.height)} seen {m.enabled && t.gameObject.activeInHierarchy} colour {(m.sharedMaterial.HasProperty("_Color") ? m.sharedMaterial.color.ToString() : "-")}"); }
+            });
+            Part("shaders", () =>
+            {
+                var names = new SortedSet<string>();
+                var all = Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<Shader>());
+                for (int i = 0; i < all.Length; i++) if (all[i] != null) names.Add(all[i].name);
+                b.AppendLine("shaders: " + string.Join(", ", names));
+            });
+            Part("lookups", () => { foreach (var n in new[] { "Standard", "Sprites/Default", "Sprites/Diffuse", "Unlit/Texture", "Unlit/Color", "Mobile/Diffuse" }) b.AppendLine($"  find '{n}': {Shader.Find(n) != null}"); });
+            Plugin.L.LogInfo(b.ToString());
+        }
+    }
+}

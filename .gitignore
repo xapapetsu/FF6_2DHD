@@ -1,0 +1,17 @@
+# build results
+bin/
+obj/
+__pycache__/
+*.pyc
+# built from the installed game by the scripts, and far too large for GitHub
+worlds/*
+!worlds/maps.txt
+# pictures show the game's own characters: never publish them
+captures/
+*.png
+*.jpg
+*.raw
+# except these, which show the empty town: only our own work
+!docs/narshe_*.jpg
+# notes and folders of one PC
+local/

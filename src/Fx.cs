@@ -1,0 +1,81 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace FF6TwoDHD
+{
+    /// <summary>Blur, haze, glow and mood on the finished map picture, through the add-on in native/. Menus and text are drawn later, so they stay sharp.</summary>
+    unsafe class Fx
+    {
+        readonly delegate* unmanaged<void*> getEvent; readonly delegate* unmanaged<void*, int, int, float*, void> set; readonly delegate* unmanaged<byte*, int, int*, int*, float*, void> status;
+        readonly delegate* unmanaged<char*, float*, int> worldLoad; readonly delegate* unmanaged<void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet;
+        readonly CommandBuffer before = new CommandBuffer { name = "FF6TwoDHD world" }; UnityEngine.Camera hooked; int slot; bool begun;
+        readonly IntPtr callback; CommandBuffer buffer; bool useBuffer, broken; IntPtr picture; int pictureId, pictureW;
+        public bool On = true; public int Asked;
+
+        public Fx(string file)
+        {
+            if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11) throw new Exception("the game is using " + SystemInfo.graphicsDeviceType + ", not Direct3D 11");
+            var lib = NativeLibrary.Load(file);
+            getEvent = (delegate* unmanaged<void*>)NativeLibrary.GetExport(lib, "FxEvent"); set = (delegate* unmanaged<void*, int, int, float*, void>)NativeLibrary.GetExport(lib, "FxSet");
+            status = (delegate* unmanaged<byte*, int, int*, int*, float*, void>)NativeLibrary.GetExport(lib, "FxStatus"); callback = (IntPtr)getEvent();
+            worldLoad = (delegate* unmanaged<char*, float*, int>)NativeLibrary.GetExport(lib, "WorldLoad"); worldUnload = (delegate* unmanaged<void>)NativeLibrary.GetExport(lib, "WorldUnload");
+            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet");
+        }
+
+        /// <summary>Call while the map camera's picture is still the one being drawn to.</summary>
+        public void Draw(RenderTexture rt, float near, float far, float focus)
+        {
+            if (!On || broken || rt == null) return;
+            if (pictureId != rt.GetInstanceID() || pictureW != rt.width) { picture = rt.GetNativeTexturePtr(); pictureId = rt.GetInstanceID(); pictureW = rt.width; }   // slow call, so only when the picture changes
+            var haze = Read(Plugin.HazeColour.Value, new Color(.16f, .22f, .36f)); var tint = Read(Plugin.Tint.Value, Color.white);
+            float* p = stackalloc float[24] { near, far, focus, Plugin.Sharp.Value, Mathf.Max(1f, Plugin.BlurRange.Value), Plugin.Blur.Value * rt.height / 1080f, Mathf.Max(1f, Plugin.HazeLength.Value), Plugin.Haze.Value,
+                haze.r, haze.g, haze.b, 0, Plugin.Glow.Value, Plugin.GlowFrom.Value, Plugin.Vignette.Value, Plugin.Brightness.Value, tint.r, tint.g, tint.b, 0, 0, 0, 0, 0 };
+            set((void*)picture, rt.width, rt.height, p);
+            if (!useBuffer)
+            {
+                try { GL.IssuePluginEvent(callback, 1); GL.InvalidateState(); Asked++; return; }
+                catch (Exception e) { useBuffer = true; Plugin.L.LogInfo("Direct call not available (" + e.Message + "), using a command buffer."); }
+            }
+            try { if (buffer == null) { buffer = new CommandBuffer(); buffer.IssuePluginEvent(callback, 1); } Graphics.ExecuteCommandBuffer(buffer); Asked++; }
+            catch (Exception e) { broken = true; Plugin.L.LogError("picture effects unavailable: " + e); }
+        }
+
+        void Hand(RenderTexture rt) { if (pictureId != rt.GetInstanceID() || pictureW != rt.width) { picture = rt.GetNativeTexturePtr(); pictureId = rt.GetInstanceID(); pictureW = rt.width; } }
+
+        /// <summary>Reads a rebuilt map. Safe to call away from the main thread, because nothing in it touches Unity.</summary>
+        public int LoadWorld(string file, float[] head) { fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(f, h); }
+        public void DropWorld() { StopWorld(); worldUnload(); }
+
+        /// <summary>Call just before the map camera draws. The cave is drawn first, then the game adds its people on top.</summary>
+        public void BeginWorld(UnityEngine.Camera cam, Matrix4x4 toPicture, Vector3 eye, float focus, float[] people, int count)
+        {
+            var rt = cam.targetTexture; if (broken || rt == null) return; Hand(rt); slot = (slot + 1) & 7; var back = toPicture.inverse;
+            float* a = stackalloc float[16], b = stackalloc float[16], e = stackalloc float[3] { eye.x, eye.y, eye.z }; for (int i = 0; i < 16; i++) { a[i] = toPicture[i]; b[i] = back[i]; }
+            fixed (float* p = people) worldSet(slot, (void*)picture, rt.width, rt.height, a, b, e, Time.unscaledTime % 3600f, focus, count, p);
+            before.Clear(); before.IssuePluginEvent(callback, 2 + slot * 256);
+            if (hooked != cam) { StopWorld(); cam.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, before); hooked = cam; }
+            begun = true;
+        }
+        /// <summary>Call when the map camera has drawn everything.</summary>
+        public void EndWorld() { if (!begun) return; begun = false; GL.IssuePluginEvent(callback, 3 + slot * 256); GL.InvalidateState(); Asked++; }
+        public void StopWorld() { if (hooked != null) hooked.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, before); hooked = null; begun = false; }
+
+        public void Forget() { pictureId = 0; }
+
+        static Color Read(string s, Color other)
+        {
+            var q = s.Split(','); var c = System.Globalization.CultureInfo.InvariantCulture; var n = System.Globalization.NumberStyles.Float;
+            return q.Length == 3 && float.TryParse(q[0], n, c, out var r) && float.TryParse(q[1], n, c, out var g) && float.TryParse(q[2], n, c, out var b) ? new Color(r, g, b) : other;
+        }
+
+        public string Status()
+        {
+            byte* t = stackalloc byte[512]; int runs, skips; float ms; status(t, 512, &runs, &skips, &ms); int n = 0; while (n < 511 && t[n] != 0) n++;
+            return $"asked {Asked}, ran {runs}, skipped {skips}, {ms:F2} ms on the graphics card; {Encoding.ASCII.GetString(t, n)}";
+        }
+    }
+}

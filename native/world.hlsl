@@ -1,0 +1,168 @@
+// Draws a rebuilt map with real lamps: every lamp lights the stones, throws shadows and flickers, and the people are lit where they stand.
+// Units are original pixels, z is up.
+#define LAMPS 24
+#define PEOPLE 32
+#define SKY 12
+#define OUT (Count.w > .5)                                   // open sky instead of a cave
+cbuffer W : register(b0)
+{
+    float4x4 VP, Inv; float4 Eye;                       // Eye.w = seconds
+    float4 Size;                                        // 1/w, 1/h, w, h
+    float4 Count;                                       // lamps, people, distance that is sharp, unused
+    float4 ShaftA, ShaftB;                              // light from the hole above: position + power, foot + full angle
+    float4 Lamp[LAMPS];                                 // position + power
+    float4 Who[PEOPLE], Look[PEOPLE];                   // feet + half width of the body; height of the drawing, lean (tangent), half width of the drawing, height of the body
+    float4 Dust[46];                                    // where on the picture, size, brightness
+    float4x4 MoonVP; float4 Moon;                       // outdoors: direction to the moon, brightness
+    float4x4 SkyVP[SKY]; float4 Sky[SKY];               // outdoors: soft light from all over the sky, direction and share
+};
+cbuffer S : register(b1) { float4x4 LightVP; };
+TextureCubeArray<float> Shade : register(t6); Texture2D Scene : register(t1); Texture2D<float> Depth : register(t0); Texture2D Sprites : register(t3); Texture2D GlowA : register(t4); Texture2D GlowB : register(t5); Texture2D Depth4 : register(t2); Texture2D<float> MoonS : register(t7); Texture2DArray<float> SkyS : register(t8);
+SamplerComparisonState Cmp : register(s0); SamplerState Lin : register(s1); SamplerState Pt : register(s2);
+static const float FAR = 320;
+#define NEAR (OUT ? 4.6 : 1.6)
+
+float hash(float3 p) { p = frac(p * float3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return frac((p.x + p.y) * p.z); }
+float3 grad(float3 p) { p = frac(p * float3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return frac((p.xxy + p.yxx) * p.zyx) * 2 - 1; }
+float perlin(float3 p)
+{
+    float3 i = floor(p), f = p - i, u = f * f * f * (f * (f * 6 - 15) + 10); float v[8]; [unroll] for (int k = 0; k < 8; k++) { float3 o = float3(k & 1, (k >> 1) & 1, k >> 2); v[k] = dot(grad(i + o), f - o); }
+    return lerp(lerp(lerp(v[0], v[1], u.x), lerp(v[2], v[3], u.x), u.y), lerp(lerp(v[4], v[5], u.x), lerp(v[6], v[7], u.x), u.y), u.z);
+}
+float fbm(float3 p, int det) { float s = 0, a = 1, t = 0; [loop] for (int i = 0; i <= det; i++) { s += perlin(p) * a; t += a; a *= .5; p = p * 2 + 7.3; } return saturate(.5 + .62 * s / t); }
+
+static const float3 RAMP[72] = {
+    float3(.030,.022,.034), float3(.055,.040,.056), float3(.090,.064,.078), float3(.140,.098,.102), float3(.205,.145,.132), float3(.30,.215,.175),
+    float3(.034,.035,.042), float3(.056,.057,.068), float3(.084,.085,.098), float3(.118,.118,.132), float3(.160,.160,.172), float3(.22,.22,.23),
+    float3(.040,.022,.012), float3(.075,.042,.022), float3(.115,.066,.034), float3(.165,.098,.050), float3(.225,.140,.075), float3(.30,.20,.11),
+    float3(.02,.02,.022), float3(.03,.03,.034), float3(.045,.046,.05), float3(.06,.06,.066), float3(.08,.08,.085), float3(.11,.11,.11),
+    float3(1,.36,.075), float3(1,.36,.075), float3(1,.36,.075), float3(1,.36,.075), float3(1,.36,.075), float3(1,.36,.075),                                                   // 4 lit glass
+    float3(.40,.47,.60), float3(.50,.57,.69), float3(.60,.67,.77), float3(.69,.75,.83), float3(.77,.82,.88), float3(.86,.89,.93),                                             // 5 snow
+    float3(.020,.050,.060), float3(.034,.078,.090), float3(.052,.108,.120), float3(.074,.140,.152), float3(.104,.178,.186), float3(.150,.226,.230),                           // 6 slate
+    float3(.110,.082,.056), float3(.155,.118,.080), float3(.200,.155,.106), float3(.245,.194,.134), float3(.290,.234,.166), float3(.340,.280,.205),                           // 7 plaster
+    float3(.060,.036,.010), float3(.120,.074,.020), float3(.200,.126,.036), float3(.300,.196,.060), float3(.420,.290,.100), float3(.560,.420,.180),                           // 8 brass
+    float3(.026,.030,.050), float3(.042,.048,.076), float3(.062,.070,.106), float3(.086,.096,.138), float3(.114,.126,.172), float3(.150,.162,.210),                           // 9 paving
+    float3(.30,.21,.08), float3(.40,.29,.12), float3(.50,.37,.16), float3(.60,.45,.20), float3(.68,.52,.25), float3(.76,.60,.31),                                             // 10 painted sign board
+    float3(.12,.15,.19), float3(.20,.24,.30), float3(.30,.36,.43), float3(.40,.47,.55), float3(.52,.59,.67), float3(.66,.73,.80) };                         // 9 paving
+float3 skin(float3 p, float3 st, int kind)
+{
+    float3 q = floor(p * 2) * .5 + .25; float v = fbm(q * .42, 3) * .62 + fbm(q * .07 + 31, 2) * .34 + st.x * .20 + st.y * .07 + st.z * .13;
+    if (kind == 5) v = .60 + fbm(q * float3(.10, .16, .3), 2) * .34 - .17 + (st.x - .5) * .16 + (hash(q) - .5) * .05;                                     // snow: broad, soft, a grain here and there
+    int k = v < .44 ? 0 : min(1 + (int)((v - .44) / .085), 5); float3 c = RAMP[kind * 6 + k]; if (kind == 5 && hash(q * 1.7 + 3) > .9965) c = 1.5;
+    if (kind == 0 && OUT) return c * float3(.86, .92, 1.18);
+    if (kind == 0) { if (fbm(q * .9 + 11, 0) * fbm(q * .12 + 5, 1) > .47) c = float3(.40, .19, .07); c *= lerp(1, .04, saturate((p.z - 24) / 42)); }
+    return c;
+}
+float flicker(int i) { float t = Eye.w * 1.7 + i * 17.3; return 1 + .07 * (perlin(float3(t, i, 0)) * 1.6 + perlin(float3(t * 3.1, i, 5)) * .8); }
+float2 disk(int i, float turn) { float r = sqrt((i + .5) / 8), a = i * 2.39996 + turn; return float2(cos(a), sin(a)) * r; }
+// how much of a small round light gets past a standing person
+float body(float3 p, float3 l, int skip)
+{
+    float s = 1; float3 d = l - p;
+    [loop] for (int i = 0; i < (int)Count.y; i++)
+    {
+        if (i == skip) continue; float3 a = Who[i].xyz; float w = Who[i].w * .62, h = Look[i].w * .9; float2 m = a.xy - p.xy; float t = saturate(dot(m, d.xy) / max(dot(d.xy, d.xy), .01)); float3 c = p + d * t; float gap = length(c.xy - a.xy);
+        float above = c.z - a.z - h; s = min(s, max(smoothstep(w * .55, w * 1.25, gap), smoothstep(-2, 1.5, above)));
+    }
+    return s;
+}
+float dark(float3 p, float3 n, int i, float turn, float soft)
+{
+    float3 d = p + n * .35 - Lamp[i].xyz, a = abs(d); float m = max(a.x, max(a.y, a.z)), z = FAR / (FAR - NEAR) - FAR * NEAR / (FAR - NEAR) / max(m - .35, NEAR); float3 u = normalize(cross(d, abs(d.z) > a.x ? float3(1, 0, 0) : float3(0, 0, 1))), v = normalize(cross(d, u)); float s = 0;
+    float wide = (.35 + m * .012) * soft; [unroll] for (int k = 0; k < 8; k += 2) { float2 o = disk(k + 1, turn) * wide; s += Shade.SampleCmpLevelZero(Cmp, float4(d + u * o.x + v * o.y, i), z); } if (s < .01 || s > 3.99) return s / 4;
+    [unroll] for (int j = 0; j < 8; j += 2) { float2 o = disk(j, turn) * wide; s += Shade.SampleCmpLevelZero(Cmp, float4(d + u * o.x + v * o.y, i), z); } return s / 8;
+}
+static const float PI = 3.14159265;
+float shaftAt(float3 p, out float3 dir, out float r2) { float3 ax = normalize(ShaftB.xyz - ShaftA.xyz), d = ShaftA.xyz - p; r2 = dot(d, d); dir = d / sqrt(r2); float c = dot(-dir, ax), o = cos(ShaftB.w * .5); return smoothstep(0, 1, saturate((c - o) / ((1 - o) * .55))); }
+float3 light(float3 p, float3 n, float wrap, int me, float turn)
+{
+    float3 sum = 0;
+    if (!OUT) sum = float3(.16, .17, .34) * .22 * (.75 + .25 * n.z) + .42 / PI * float3(.40, .50, 1) * saturate(dot(n, normalize(float3(-.45, .55, .70))));
+    else
+    {
+        float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap));
+        [branch] if (c > 0) { float3 q = mul(MoonVP, float4(p + n * .5, 1)).xyz; float s = 0; [unroll] for (int k = 0; k < 8; k++) s += MoonS.SampleCmpLevelZero(Cmp, q.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, q.z); if (s > .01) sum += Moon.w * float3(.50, .66, 1) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
+        [loop] for (int j = 0; j < SKY; j++)
+        {
+            float e = saturate((dot(n, Sky[j].xyz) + wrap) / (1 + wrap)); if (e <= 0) continue; float3 q = mul(SkyVP[j], float4(p + n * 1.2, 1)).xyz;
+            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q.z); sum += Sky[j].w * float3(.34, .43, .78) * e * a * .5;
+        }
+        sum += float3(.030, .036, .062) * (.7 + .3 * n.z);
+    }
+    [loop] for (int i = 0; i < (int)Count.x; i++)
+    {
+        float3 d = Lamp[i].xyz - p; float r2 = dot(d, d); if (r2 > 190 * 190) continue; float3 l = d / sqrt(r2); float c = saturate((dot(n, l) + wrap) / (1 + wrap)); if (c <= 0) continue;
+        float e = Lamp[i].w / (4 * PI * PI * max(r2, 4)) * c * smoothstep(190, 120, sqrt(r2)); if (e < .003) continue; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += float3(1, .50, .20) * e * b * flicker(i) * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
+    }
+    float3 l; float r2, k = shaftAt(p, l, r2); if (k > 0) sum += float3(.55, .78, 1) * ShaftA.w / (4 * PI * PI * r2) * k * saturate((dot(n, l) + wrap) / (1 + wrap)) * body(p, ShaftA.xyz, me);
+    return sum;
+}
+
+float4 place(float3 p) { precise float4 q = mul(VP, float4(p, 1)); return q; }                     // exactly the same sum in every pass, or the passes would not line up
+struct VO { float4 p : SV_Position; float3 w : W; nointerpolation float4 n : N; nointerpolation float4 st : S; };
+VO vsWorld(float3 p : POSITION, float4 n : NORMAL, float4 st : COLOR) { VO o; o.w = p; o.p = place(p); o.n = n; o.st = st; return o; }
+float4 vsShadow(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return round(n.w * 127) == 4 ? float4(0, 0, -9, 1) : mul(LightVP, float4(p, 1)); }
+float4 vsDepth(float3 p : POSITION) : SV_Position { return place(p); }
+[earlydepthstencil] float4 psWorld(VO i) : SV_Target
+{
+    int kind = (int)round(i.n.w * 127); if (kind == 4 && !OUT) return float4(float3(1, .36, .075) * 7, 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1), 1); } float3 n = normalize(i.n.xyz); float turn = hash(float3(i.p.xy, 3)) * 6.283;
+    float foot = 1; [loop] for (int k = 0; k < (int)Count.y; k++) { float2 d = i.w.xy - Who[k].xy; if (abs(i.w.z - Who[k].z) < 5.4) foot *= 1 - .62 * exp(-dot(d, d) / (Who[k].w * Who[k].w * .55)); }      // people press a soft shadow into the floor
+    return float4(skin(i.w, i.st.xyz, kind) * light(i.w, n, 0, -1, turn) * foot, 1);
+}
+float4 psNothing(float4 p : SV_Position) : SV_Target { return 0; }
+
+void vsFull(uint id : SV_VertexID, out float4 p : SV_Position, out float2 uv : TEXCOORD0) { uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }
+float3 there(float2 uv, float d) { float4 q = mul(Inv, float4(uv * float2(2, -2) + float2(-1, 1), d, 1)); return q.xyz / q.w; }
+float3 lin(float3 c) { return c < .04045 ? c / 12.92 : pow((c + .055) / 1.055, 2.4); }
+
+// people, haze and the cold beam on top of the lit cave. Alpha keeps the distance for the lens blur.
+float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
+{
+    float d = Depth.SampleLevel(Pt, uv, 0); float3 p = there(uv, d), dir = normalize(p - Eye.xyz); float t = length(p - Eye.xyz); float3 c = Scene.SampleLevel(Pt, uv, 0).rgb; float4 s = Sprites.SampleLevel(Pt, uv, 0); float a = sqrt(saturate(s.a));
+    if (a > .02 || max(s.r, max(s.g, s.b)) > .02)
+    {
+        int me = -1; float best = 1e9;
+        [loop] for (int i = 0; i < (int)Count.y; i++)
+        {
+            float3 n = normalize(float3(0, -1, Look[i].y)); float k = dot(Who[i].xyz - Eye.xyz, n) / dot(dir, n); float3 q = Eye.xyz + dir * k - Who[i].xyz; if (abs(q.x) < Look[i].z + 1.5 && q.z > -1.5 && q.z < Look[i].x + 1.5 && k < best) { best = k; me = i; }
+        }
+        float3 q = me < 0 ? p : Eye.xyz + dir * best; if (me >= 0) { t = best; float3 f = q - Who[me].xyz; f = floor(f) + .5; f.y = f.z * Look[me].y; q = Who[me].xyz + f; }      // one shade for each pixel of the drawing
+        float3 face = lin(s.rgb / max(a, .02)); float3 lit = face * (.50 * light(q + float3(0, -3, 0), normalize(float3(0, -.75, .65)), .55, me, 1) + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
+    }
+    if (OUT) return float4(lerp(float3(.020, .030, .058), c, exp(-max(t - Count.z - 20, 0) / 330)), t);
+    c = lerp(float3(.003, .004, .008), c, exp(-max(t - Count.z - 10, 0) / 210));
+    float beam = 0; [unroll] for (int j = 0; j < 14; j++) { float3 q = Eye.xyz + dir * (t * .45 + t * .55 * (j + hash(float3(sp.xy, j))) / 14); float3 l; float r2; float k = shaftAt(q, l, r2); [branch] if (k > .001) beam += k * saturate(1 - q.z / 230) * (.7 + .5 * fbm(q * .05 + float3(0, 0, -Eye.w * .12), 1)); }
+    return float4(c + float3(.50, .76, 1) * beam * t * .55 / 14 * .00075, t);
+}
+float4 psHalf(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { float4 c = 0; [unroll] for (int i = 0; i < 4; i++) { float4 q = Scene.SampleLevel(Pt, uv + (float2(i & 1, i >> 1) - .5) * Size.xy, 0); c += float4(min(q.rgb, 8), q.a); } return c * .25; }
+float4 psHot(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { float3 c = 0; [unroll] for (int i = 0; i < 4; i++) c += clamp(Scene.SampleLevel(Lin, uv + (float2(i & 1, i >> 1) * 2 - 1) * Size.xy, 0).rgb - .55, 0, 6); return float4(c * .25, 1); }
+float4 psDown(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { float3 c = 0; [unroll] for (int i = 0; i < 4; i++) c += Scene.SampleLevel(Lin, uv + (float2(i & 1, i >> 1) * 2 - 1) * Size.xy * 4, 0).rgb; return float4(c * .25, 1); }
+float3 row(float2 uv, float2 d) { float3 c = 0; float w = 0; [unroll] for (int i = -12; i <= 12; i++) { float g = exp(-i * i / 50.0); c += Scene.SampleLevel(Lin, uv + d * i, 0).rgb * g; w += g; } return c / w; }
+float2 texel(Texture2D t) { float w, h; t.GetDimensions(w, h); return 1 / float2(w, h); }
+float4 psBlurX(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { return float4(row(uv, float2(texel(Scene).x, 0)), 1); }
+float4 psBlurY(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { return float4(row(uv, float2(0, texel(Scene).y)), 1); }
+
+float coc(float t) { return t > Count.z ? saturate((t - Count.z - 34) / 130) : saturate((Count.z - t - 62) / 95); }
+float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
+{
+    float4 m = Scene.SampleLevel(Pt, uv, 0); float big = 15 * Size.w / 1080, k = coc(m.a) * big; float3 c = m.rgb; float w = 1;
+    float most = k; [unroll] for (int e = 0; e < 8; e++) { float2 o = float2(cos(e * .7854), sin(e * .7854)) * big * (e & 1 ? .5 : 1); most = max(most, coc(Depth4.SampleLevel(Lin, uv + o * Size.xy, 0).a) * big); }      // anything blurred here or next to here?
+    [branch] if (most > .5) [loop] for (int i = 0; i < 40; i++)
+    {
+        float r = sqrt((i + .5) / 40) * big, a = i * 2.39996; float4 q = Depth4.SampleLevel(Lin, uv + float2(cos(a), sin(a)) * r * Size.xy, 0); float kq = coc(q.a) * big, g = saturate((q.a < m.a - 4 ? kq : min(kq, k)) - r + 1); c += min(q.rgb, 8) * g; w += g;
+    }
+    c /= w; c += GlowA.SampleLevel(Lin, uv, 0).rgb * .62 + GlowB.SampleLevel(Lin, uv, 0).rgb * .85;
+    if (OUT) [loop] for (int f = 0; f < 6; f++)                                                                                          // falling snow in six sheets, the near ones bigger, faster and softer
+    {
+        float near = .55 + f * .27, big2 = Size.w / 1080; float2 cell = float2(105, 105) * near, at = uv * Size.zw / big2 + float2(Eye.x, -Eye.y * .67) * 4.5 * near; at += float2(26 * near * Eye.w + 14 * sin(Eye.w * .5 + f * 2 + at.y * .004), -62 * near * Eye.w); at.x += f * 517;
+        float2 id = floor(at / cell), in_ = at - id * cell; float3 h = float3(hash(float3(id, f)), hash(float3(id, f + 20)), hash(float3(id, f + 40))); float r = (.8 + 1.1 * h.z) * near * (f == 5 ? 2.6 : 1); float2 e = in_ - cell * (.2 + .6 * h.xy); float g = dot(e, e) / (r * r);
+        [branch] if (g < 5 && h.z > .25) c += exp(-g) * (f == 5 ? .035 : .16) * (float3(.62, .74, .95) * .55 + GlowB.SampleLevel(Lin, uv, 0).rgb * 5);
+    }
+    else [loop] for (int j = 0; j < 46; j++)                                                                                                  // dust drifting between the lens and the cave
+    {
+        float2 e = (uv - Dust[j].xy) * Size.zw * 1080 / Size.w; float g = dot(e, e) / (Dust[j].z * Dust[j].z); [branch] if (g < 5) c += exp(-g) * Dust[j].w * (float3(.30, .41, .55) + GlowB.SampleLevel(Lin, uv, 0).rgb * 6);
+    }
+    float2 v = (uv - float2(.5, .5)) * float2(1.05, 1.12); c *= 1 - (OUT ? .50 : .72) * pow(saturate((length(v) - .28) / .46), 1.3);
+    c *= 1.9; c = saturate(c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14)); float y = dot(c, float3(.2126, .7152, .0722)); c = saturate(y + (c - y) * 1.08); c = c < .0031308 ? c * 12.92 : 1.055 * pow(max(c, 1e-6), 1 / 2.4) - .055;
+    return float4(c + (hash(float3(sp.xy, 21)) - .5) / 255, 1);
+}
