@@ -76,7 +76,6 @@ def way_in():                                                                   
     w = np.where(u < 42, z, top*(1-t)+np.maximum(bank(u, y), z)*t); steep = np.hypot(*np.gradient(w))[:-1, :-1]/2; n = fbm(x*.035, y*.035, 11)[:-1, :-1]
     rim = 45+13*np.clip(fbm(y*.05, x*0+np.sign(x-x0)*7, 12)-.25, 0, 1)[:-1, :-1]; k = (y[:-1, :-1] >= 748) & (u[:-1, :-1] > 40) | (u[:-1, :-1] > rim) & ((steep < 1.05) | (far[:-1, :-1] > .5)) & (n+(y[:-1, :-1]-672)/62 > .5); sheet(np.stack([x-OX, OY-y, w], 2)[::-1], SNOW, k[::-1])
     for x, y, r, k in ((227, 607, 4.6, .8), (285, 612, 4.2, .8), (223.5, 590, 2.2, .5), (288.5, 597, 2., .5), (287, 583, 1.4, .4)): pad(P(x, y, -.1), r, r*.6, k, .14)
-def bench(x, y, w, turn): c = P(x, y, here(x, y)); ax = flat_ax(turn); [boxes(c+ax[1]*q+(0, 0, 6.2), ax, (w/2, 1.45, .55), WOOD, .2, R.uniform(.5, .8)) for q in (-1.6, 1.6)]; [boxes(c+ax[0]*sd*(w/2-2.4)+(0, 0, 2.8), ax, (1.5, 2.6, 2.9), WOOD, .3, .35) for sd in (-1, 1)]
 def things():
     for q in ('tunnel', 'side', 'north'): G.name(q); {'tunnel': tunnel, 'side': side, 'north': north}[q]()
     G.name('shoulders'); shoulders(); gate()

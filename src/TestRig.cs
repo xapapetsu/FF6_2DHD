@@ -28,6 +28,7 @@ namespace FF6TwoDHD
         GameObject block;
         Vector3 blockWorld;
         UCamera fieldMain;
+        const string MapPicture = "Field";
         readonly Dictionary<int, (RenderTexture rt, int w, int h)> enlarged = new Dictionary<int, (RenderTexture, int, int)>();
         Terrain terrain;
         Footprints prints;
@@ -52,7 +53,7 @@ namespace FF6TwoDHD
         const float UpperZ = 200f;     // people on the game's upper level (bridges) are drawn at about 149, on the ground at 249
         const float Flatten = 0.01f;   // the game's layers sit 100 units apart; squash that gap but keep their order
         bool tilt, hooked, legacyInput = true, reported, announced;
-        int preCalls;
+        int preCalls; bool coarse;
         float nextSearch, foundAt, nextErrorLog;
 
         void Start()
@@ -129,6 +130,7 @@ namespace FF6TwoDHD
             if (Key(KeyCode.F4) && fx != null) { fx.On = !fx.On; fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects " + (fx.On ? "on" : "off") + "."); }
             if (fx != null && fxLog > 0f && Time.unscaledTime > fxLog) { Plugin.L.LogInfo($"Picture effects {(fx.On ? "on" : "off")}: {(Time.frameCount - frames) / (Time.unscaledTime - framesFrom):F0} frames a second; {fx.Status()}"); fxLog = 0f; }
             if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (!StartFight() && !Travel()) PutPlayer(); }
+            if (coarse) { coarse = false; if (tilt) { fx?.Forget(); SetResolution(true); } }
             if (Key(KeyCode.F6)) { fx?.Forget(); tilt = !tilt; announced = false; SetResolution(tilt); if (!tilt) ShowLand(false); Plugin.L.LogInfo("Tilt " + (tilt ? "on" : "off") + ", camera hook calls so far: " + preCalls); }
             if (Key(KeyCode.F7)) ToggleBlock();
             if (Key(KeyCode.F8)) Report();
@@ -380,6 +382,7 @@ namespace FF6TwoDHD
                 bool own = tilt && world != null && world.Ready, land = own || (tilt && terrain != null);
                 PlaceBlock(land);
                 if (!tilt || painted) return; if (land) LookAround(cam.transform.position);
+                if (cam.name == "CameraTileMap") { var rt = cam.targetTexture; if (rt != null && rt.name == MapPicture && rt.width < 320 * Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12)) coarse = true; }      // the game makes a new, small picture after a loaded save or a visit to the world map
                 int id = cam.GetInstanceID();
                 if (saved.ContainsKey(id)) return;
                 saved[id] = new Saved { sort = cam.transparencySortMode, axis = cam.transparencySortAxis, mask = cam.cullingMask, terrain = land };
@@ -625,10 +628,11 @@ namespace FF6TwoDHD
             {
                 if (cams[i] == null || !Wanted(cams[i])) continue;
                 var rt = cams[i].targetTexture;
-                if (rt == null || rt.width > 640 || enlarged.ContainsKey(rt.GetInstanceID())) continue;
-                enlarged[rt.GetInstanceID()] = (rt, rt.width, rt.height);
-                Plugin.L.LogInfo($"Map picture for '{cams[i].name}': {rt.width}x{rt.height} -> {rt.width * k}x{rt.height * k}");
-                Resize(rt, rt.width * k, rt.height * k);
+                if (rt == null || (cams[i].name == "CameraTileMap" && rt.name != MapPicture)) continue;         // while a fight begins, the camera has another picture for a moment
+                int id = rt.GetInstanceID(); if (!enlarged.TryGetValue(id, out var was)) { if (rt.width > 640) continue; was = (rt, rt.width, rt.height); enlarged[id] = was; }
+                if (rt.width == was.w * k) continue;
+                Plugin.L.LogInfo($"Map picture for '{cams[i].name}': {rt.width}x{rt.height} -> {was.w * k}x{was.h * k}");
+                Resize(rt, was.w * k, was.h * k);
             }
         }
 

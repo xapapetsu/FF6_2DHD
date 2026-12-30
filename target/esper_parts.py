@@ -52,7 +52,6 @@ def esper_gone():                                                             # 
 
 # ---- steps and the way out
 
-def on_barrel(x, y, power, dx=0, dy=8): z = here(x, y); G.up = z; barrel(x, y, False); G.up = 0.; storm_lantern(P(x, y, z+13.7)); lamps.append((P(x+dx, y+dy, z+27), power))
 def things():
     G.name('steps'); c, a, b, zt, zb = STAIRS[0]; stone_steps(X(c)+8, a, b, zt, zb, 10); G.name('way out'); way_down()
     G.part = 1; esper_ice(); G.part = 2; G.name('broken ice'); esper_gone(); G.part = 0

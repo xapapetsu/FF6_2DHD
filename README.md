@@ -35,6 +35,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|---|
 | ![The long stair under the hoist](docs/narshe_way_out_hoist.jpg) | ![The path along the drop](docs/narshe_way_out_drop.jpg) | ![The fire, the firewood and the steps down to the town](docs/narshe_way_out_steps.jpg) |
 
+| The shaft: the doorway between two fires | The shaft: bridge and hoist | The shaft: the way out to the town |
+|---|---|---|
+| ![The doorway between two fires](docs/narshe_shaft_fires.jpg) | ![The bridge over the shaft with the hoist behind it](docs/narshe_shaft_bridge.jpg) | ![The resting place and the steps down to the town](docs/narshe_shaft_way_out.jpg) |
+
 | Arvis's house |
 |---|
 | ![The inside of Arvis's house](docs/narshe_arvis_house.jpg) |
@@ -69,11 +73,12 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | The frozen esper's cave (map 324) | Fully built in 3D, with real heights and clear ice that bends the light: a frozen fall, pool and river, the stairs, and the esper inside its block. Tried in the game with the opening's three armours, from the way in to the scene in front of the esper and on to Arvis's house; also with Terra alone after the esper is gone: up to the ledge, the side path, random battles, and out by the steps and back in |
 | Moogle cave (map 318) | Built in 3D, with two doorways into the rock. Tried in the game in its real place: both doorways and the path from the lower room up to the hall. That path runs behind the rock for a few steps, where people are out of sight. Not tried: the story scenes and the moogle battle as a whole; its single fights were tried, see below |
 | The way out after the moogle battle (map 322) | Fully built in 3D, with real heights: the tunnel to the town at the top, the long stair under the hoist, the path along the drop, and the lower room with its fire. Tried in the game with Terra alone: the whole path down and up, both ways out to the town, the way in from the town at the top, and random battles. Not tried: the scene in which Locke brings Terra through here and opens the hidden way. Until then the hidden way stays shut from the town's side, as in the original |
+| The shaft between the town and the rest of the mine (map 321) | Fully built in 3D, with real heights: the doorway between two fires, two flights of steps, the bridge over the shaft with its hoist, and the steps out to the town. Tried in the game: the whole path down and up, both ways out, the way in from the town, loading a save in it, and random battles, two of them lost by Terra alone and three won with three or four heroes |
 | Narshe Cliffs | An older 3D version with simpler lighting |
-| The rest of the mine (maps 319 to 321 and 325 to 327) | Not built yet: the original flat map, tilted |
+| The rest of the mine (maps 319, 320 and 325 to 327) | Not built yet: the original flat map, tilted |
 | Story scenes with one painted picture, such as the fight with the frozen esper (map 580) | Shown as the original draws them, not tilted |
 | Everywhere else | The original flat map, tilted |
-| Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel, the mossy cave of the moogle battle | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, back attacks, winning, losing, and switching the 3D view during a fight. The first boss fight with its three armours was only seen up to its first line of dialogue. The two kinds of fights of the moogle battle, the guards' leader among them, were tried with Terra alone. Not tried: any fight with several heroes or a boss to its end |
+| Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel, the mossy cave of the moogle battle | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, back attacks, winning, losing, and switching the 3D view during a fight. The first boss fight with its three armours was only seen up to its first line of dialogue. The two kinds of fights of the moogle battle, the guards' leader among them, were tried with Terra alone. In the crystal cave, random battles with three and four heroes were won too. Not tried: a boss fight to its end |
 | All other battle backgrounds | The original flat picture |
 
 Known gaps: the town's doors do not open, and save points are still the original's small sparkle, now with real light.
@@ -95,7 +100,7 @@ You need Windows, the game, and:
 - Blender (made with 5.3), Python with `numpy` and `opencv-python`, and Git Bash
 
 1. Build the renderer: `native\build.cmd`
-2. Build the town, the mine and the houses, in Git Bash. The town, its upper end and the mine take one to two minutes each, the rail mine, the esper's cave, the way out and the battlefields half a minute, a house a few seconds; together they write about 1.3 GB to `worlds/`:
+2. Build the town, the mine and the houses, in Git Bash. The town, its upper end and the mine take one to two minutes each, the rail mine, the esper's cave, the way out, the shaft and the battlefields half a minute, a house a few seconds; together they write about 1.5 GB to `worlds/`:
    ```bash
    export FF6_GAME="<your game folder>"
    export FF6_MAPS="<an empty folder for work files>"
@@ -107,6 +112,7 @@ You need Windows, the game, and:
    MINE=rail bash target/mine_build.sh
    MINE=esper bash target/mine_build.sh
    MINE=wayout bash target/mine_build.sh
+   MINE=shaft bash target/mine_build.sh
    for house in arvis school lesson1 lesson2 lesson3 inn weapons smith relics items armour elder oldman treasure; do
      bash target/house_build.sh $house
    done

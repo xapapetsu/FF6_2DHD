@@ -63,10 +63,6 @@ def switch():                                                                   
 def upper():                                                                                                         # the secret way in from the town: it turns off into the rock, and a lantern stands inside
     w = Way('upper'); [w.frame(v, 4.6 if not v else 3.4, (.62, .5, .42, .35, .3)[k], not v) for k, v in enumerate((0, -14, -29, -45, -60))]; w.lining([1.4, -14, -29, -45, -62])
     storm_lantern(w.q(-13.5, -21, 0)); lamps.append((w.q(-9.5, -17, 15), 2.6e4)); beam(w.q(-w.w-4, .4, w.h+1.8), w.q(-w.w-12.4, 3., w.h+1.5), 1.8, 1.9, tone=.5); w.lamp(-w.w-10.6, 2.6, w.h-7.4, 2.2e4, 5.6)
-def kerbs(x, y0, y1, zt, zb, half):                                                                                  # cut stones along both sides of a flight
-    n = max(2, round((y1-y0)/7.)); d = (y1-y0)/n; s = (zt-zb)/(y1-y0); t = unit(P(0, 0, s)-P(0, 1, 0)); ax = np.stack([(1., 0, 0), t, np.cross((1., 0, 0), t)])
-    for sd in (-1, 1):
-        for j in range(n): y = y0+(j+.5)*d; boxes(P(x+sd*(half+1.45), y, zt-(y-y0)*s-1.5+R.uniform(-.3, .2)), ax, (1.35, d*math.sqrt(1+s*s)/2-.12, 2.9), COBBLE, .4, R.uniform(.3, .75))
 def things():
     for i, (c0, c1, a, b, zt, zb, n) in enumerate(FLIGHTS): G.name('stairs %d' % (i+1)); q = ((X(c0)+X(c1))/2+8, a, b, zt, zb); stone_steps(*q, n, (c1-c0+1)*8+.4); kerbs(*q, (c1-c0+1)*8+.4)
     G.name('hoist'); hoist(); G.name('firewood'); firewood(); G.name('ropes'); ropes(); store(); switch()

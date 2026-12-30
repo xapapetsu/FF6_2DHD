@@ -79,3 +79,11 @@ def ladder(x, y0, y1, z0, z1, w=6.4):
     for sd in (-1, 1): beam(P(x+sd*w/2, y0, z0), P(x+sd*w/2, y1, z1), 1.2, 1.4, up=(0, 1, 0), tone=.55)
     n = round((z1-z0)/4.4)
     for i in range(n): t = (i+.6)/n; beam(P(x-w/2-.5, y0+(y1-y0)*t+.3, z0+(z1-z0)*t), P(x+w/2+.5, y0+(y1-y0)*t+.3, z0+(z1-z0)*t+R.uniform(-.2, .2)), 1., 1., tone=R.uniform(.5, .8))
+
+# ---- steps with kerbs, a lantern on a barrel, a bench
+def kerbs(x, y0, y1, zt, zb, half):                                                                                  # cut stones along both sides of a flight
+    n = max(2, round((y1-y0)/7.)); d = (y1-y0)/n; s = (zt-zb)/(y1-y0); t = unit(P(0, 0, s)-P(0, 1, 0)); ax = np.stack([(1., 0, 0), t, np.cross((1., 0, 0), t)])
+    for sd in (-1, 1):
+        for j in range(n): y = y0+(j+.5)*d; boxes(P(x+sd*(half+1.45), y, zt-(y-y0)*s-1.5+R.uniform(-.3, .2)), ax, (1.35, d*math.sqrt(1+s*s)/2-.12, 2.9), COBBLE, .4, R.uniform(.3, .75))
+def on_barrel(x, y, power, dx=0, dy=8): z = here(x, y); G.up = z; barrel(x, y, False); G.up = 0.; storm_lantern(P(x, y, z+13.7)); lamps.append((P(x+dx, y+dy, z+27), power))
+def bench(x, y, w, turn): c = P(x, y, here(x, y)); ax = flat_ax(turn); [boxes(c+ax[1]*q+(0, 0, 6.2), ax, (w/2, 1.45, .55), WOOD, .2, R.uniform(.5, .8)) for q in (-1.6, 1.6)]; [boxes(c+ax[0]*sd*(w/2-2.4)+(0, 0, 2.8), ax, (1.5, 2.6, 2.9), WOOD, .3, .35) for sd in (-1, 1)]
