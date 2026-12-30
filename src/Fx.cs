@@ -11,7 +11,7 @@ namespace FF6TwoDHD
     unsafe class Fx
     {
         readonly delegate* unmanaged<void*> getEvent; readonly delegate* unmanaged<void*, int, int, float*, void> set; readonly delegate* unmanaged<byte*, int, int*, int*, float*, void> status;
-        readonly delegate* unmanaged<int, char*, float*, int> worldLoad; readonly delegate* unmanaged<int, void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts;
+        readonly delegate* unmanaged<int, char*, float*, int> worldLoad; readonly delegate* unmanaged<int, void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts; readonly delegate* unmanaged<float, void> worldPrints;
         readonly CommandBuffer[] before = { new CommandBuffer { name = "FF6TwoDHD world" }, new CommandBuffer { name = "FF6TwoDHD fight" } }; readonly UnityEngine.Camera[] hooked = new UnityEngine.Camera[2]; readonly int[] slots = new int[2]; readonly bool[] begun = new bool[2]; int slot;      // place 0 is the map, place 1 the fight
         readonly IntPtr callback; CommandBuffer buffer; bool useBuffer, broken; IntPtr picture; int pictureId, pictureW;
         public bool On = true; public int Asked;
@@ -23,7 +23,7 @@ namespace FF6TwoDHD
             getEvent = (delegate* unmanaged<void*>)NativeLibrary.GetExport(lib, "FxEvent"); set = (delegate* unmanaged<void*, int, int, float*, void>)NativeLibrary.GetExport(lib, "FxSet");
             status = (delegate* unmanaged<byte*, int, int*, int*, float*, void>)NativeLibrary.GetExport(lib, "FxStatus"); callback = (IntPtr)getEvent();
             worldLoad = (delegate* unmanaged<int, char*, float*, int>)NativeLibrary.GetExport(lib, "WorldLoadAt"); worldUnload = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldUnloadAt");
-            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet"); worldParts = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldParts");
+            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet"); worldParts = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldParts"); worldPrints = (delegate* unmanaged<float, void>)NativeLibrary.GetExport(lib, "WorldPrints");
         }
 
         /// <summary>Call while the map camera's picture is still the one being drawn to.</summary>
@@ -47,7 +47,7 @@ namespace FF6TwoDHD
         void Hand(RenderTexture rt) { if (pictureId != rt.GetInstanceID() || pictureW != rt.width) { picture = rt.GetNativeTexturePtr(); pictureId = rt.GetInstanceID(); pictureW = rt.width; } }
 
         /// <summary>Reads a rebuilt map. Safe to call away from the main thread, because nothing in it touches Unity.</summary>
-        public int LoadWorld(string file, float[] head, int place = 0) { fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(place, f, h); }
+        public int LoadWorld(string file, float[] head, int place = 0) { worldPrints(Plugin.PrintSeconds.Value); fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(place, f, h); }
         public void DropWorld(int place = 0) { StopWorld(place); worldUnload(place); }
         /// <summary>Which movable parts of the map stay unseen: one bit for each part, 1 to 7.</summary>
         public void SetParts(int hide) => worldParts(hide);

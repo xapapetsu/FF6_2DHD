@@ -1,6 +1,7 @@
 """Narshe town (Map_20010): how high everything lies, and which houses stand where.  Used by town_prep.py and town_scene.py.
 x and y are places on the original map (16 to a tile), heights are real (15 units are one metre).  People keep their place on the map and are lifted by the height of the ground."""
 import math, numpy as np
+PARTS = ('gate', 'west', 'east', 'things', 'ground', 'rocks', 'faces')                        # what town_scene.py builds at the same time
 MAP, PAVED, SIZE, COVERS, AREA = 'Map_20010', True, None, 0, (-90, -90, 1114, 1114)                              # SIZE: where the drawing of the map ends, if that is before 1024; COVERS: how much of a tile the picture above it has to fill to hide somebody; AREA: from where to where the ground is built
 STREET, TERRACE, WEST, EAST, LEDGE, CLIFF, TOP = range(7)                   # the seven grounds
 def ramp(v, a, za, b, zb): t = min(max((v-a)/(b-a), 0), 1); return za+(zb-za)*t

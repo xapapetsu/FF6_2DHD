@@ -20,7 +20,7 @@ class Store:
     def __init__(s): s.t, s.k, s.s, s.g, s.names, s.up, s.part = [], [], [], [], [], 0., 0; s.name('ground')                                                 # up: everything is built at 0 and lifted by this
     def name(s, n): s.names += [n]*(n not in s.names); s.now = s.names.index(n)
     def add(s, tri, kind, shade): n = len(tri); s.t.append((np.asarray(tri, float)+(0, 0, s.up)).astype(np.float32)); s.k.append(np.broadcast_to(np.asarray(kind, np.uint8)+np.uint8(16*s.part), n)); s.s.append(np.array(np.broadcast_to(np.asarray(shade, np.float32), (n, 3)))); s.g.append(np.full(n, s.now, np.int32))
-    def all(s): return np.concatenate(s.t), np.concatenate(s.k), np.concatenate(s.s), np.concatenate(s.g)
+    def all(s): s.t or s.add(np.zeros((0, 3, 3)), 0, .5); return np.concatenate(s.t), np.concatenate(s.k), np.concatenate(s.s), np.concatenate(s.g)
 G = Store()
 # a box with worn edges, thousands at a time
 SIGN = np.array([(a, b, c) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)], float); _t, _w, _p = [], [], []

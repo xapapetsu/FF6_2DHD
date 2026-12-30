@@ -60,7 +60,7 @@ static HRESULT Make(Pic& p, int w, int h, DXGI_FORMAT f, DXGI_FORMAT view, bool 
 }
 static void WorldSmall() { for (Pic* p : { &pMs, &pHdr, &pJoin, &pA, &pA2, &pB, &pB2, &pSpr, &pDep, &pHalf, &pIceM[0], &pIceM[1], &pIce[0], &pIce[1], &pIce[2], &pThick }) p->Free(); Drop(wMsD); Drop(wMsDv); wSw = wSh = 0; }
 static void Empty(Place& p) { Drop(p.vb); Drop(p.moonT); Drop(p.moonS); Drop(p.skyT); Drop(p.skyS); Drop(p.cube); Drop(p.cubeS); p.count = 0; p.shade = false; }
-static void WorldGone() { WorldSmall(); for (auto& p : wPlace) Empty(p); Drop(wCb); Drop(wCb2); Drop(wIl); Drop(wvW); Drop(wvS); Drop(wvF); Drop(wvD); Drop(wvI); for (auto p : { &wpI, &wpT, &wpZ, &wpW, &wpN, &wpJ, &wpH, &wpD, &wpX, &wpY, &wpL, &wpM }) Drop(*p); Drop(wCmp); Drop(wRs); Drop(wRsShade); Drop(wFar); Drop(wNear); Drop(wSame); Drop(wFree); Drop(wBs); Drop(wBsSum); wReady = wDrawn = false; }
+static void SnowGone(); static void WorldGone() { SnowGone(); WorldSmall(); for (auto& p : wPlace) Empty(p); Drop(wCb); Drop(wCb2); Drop(wIl); Drop(wvW); Drop(wvS); Drop(wvF); Drop(wvD); Drop(wvI); for (auto p : { &wpI, &wpT, &wpZ, &wpW, &wpN, &wpJ, &wpH, &wpD, &wpX, &wpY, &wpL, &wpM }) Drop(*p); Drop(wCmp); Drop(wRs); Drop(wRsShade); Drop(wFar); Drop(wNear); Drop(wSame); Drop(wFree); Drop(wBs); Drop(wBsSum); wReady = wDrawn = false; }
 
 static bool WorldFixed()
 {
@@ -89,7 +89,7 @@ static bool WorldSized(const D3D11_TEXTURE2D_DESC& c, const D3D11_TEXTURE2D_DESC
 static bool Ice(ID3D11DeviceContext* x, int w, int h)
 {
     const DXGI_FORMAT F = DXGI_FORMAT_R16G16B16A16_FLOAT; if (!pThick.t) { HRESULT r = Make(pThick, w, h, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, true); for (auto& p : pIceM) r |= Make(p, w, h, F, F, true, 4); for (auto& p : pIce) r |= Make(p, w, h, F, F, true); if (FAILED(r)) { Say("world: no memory for ice 0x%08X", (unsigned)r); pThick.Free(); return false; } }
-    ID3D11ShaderResourceView *none[9] = {}, *s[9] = { pDep.s, pJoin.s, nullptr, pSpr.s, nullptr, nullptr, at->cubeS, nullptr, nullptr }; float zero[4] = {}; D3D11_VIEWPORT v = { 0, 0, (float)w, (float)h, 0, 1 }; UINT st = 20, of = 0; ID3D11RenderTargetView* to[3] = { pMs.r, pIceM[0].r, pIceM[1].r };
+    ID3D11ShaderResourceView *none[9] = {}, *s[9] = { pDep.s, pJoin.s, nullptr, pSpr.s, nullptr, nullptr, at->cubeS, at->moonS, at->skyS }; float zero[4] = {}; D3D11_VIEWPORT v = { 0, 0, (float)w, (float)h, 0, 1 }; UINT st = 20, of = 0; ID3D11RenderTargetView* to[3] = { pMs.r, pIceM[0].r, pIceM[1].r };
     x->PSSetShaderResources(0, 9, none); x->RSSetViewports(1, &v); x->RSSetState(wRs); x->OMSetDepthStencilState(wFar, 0); x->OMSetRenderTargets(3, to, wMsDv); for (auto t : to) x->ClearRenderTargetView(t, zero); x->ClearDepthStencilView(wMsDv, D3D11_CLEAR_DEPTH, 0, 0); x->PSSetShaderResources(0, 9, s);
     x->IASetInputLayout(wIl); x->IASetVertexBuffers(0, 1, &at->vb, &st, &of); x->VSSetShader(wvI, 0, 0); x->VSSetConstantBuffers(0, 1, &wCb); x->PSSetShader(nullptr, 0, 0); x->OMSetRenderTargets(0, nullptr, wMsDv); x->Draw(at->ice, at->count - at->ice);      // first only where its front lies, so that ice behind ice is never worked out
     x->OMSetDepthStencilState(wSame, 0); x->OMSetRenderTargets(3, to, wMsDv); x->PSSetShader(wpI, 0, 0); x->Draw(at->ice, at->count - at->ice);
@@ -159,6 +159,8 @@ static void Breathe()
     }
     wc.live[1][3] = at->ice > 0 && at->bare == 0;                                        // how much rime lies on the stones
 }
+#include "snow.h"
+
 static bool wTimed; static void WorldTimeStart(ID3D11DeviceContext* x)
 {
     if (timing) { D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj; UINT64 a, b; if (x->GetData(qd, &dj, sizeof dj, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && x->GetData(qa, &a, 8, 0) == S_OK && x->GetData(qb, &b, 8, 0) == S_OK) { if (!dj.Disjoint) gMs = (float)((b - a) * 1000.0 / dj.Frequency); timing = false; } }
@@ -170,7 +172,7 @@ static void WorldEvent(int code)                                       // code =
     int id = code & 255, slot = (code >> 8) & 7, place = id > 3; if (place) id -= 2;
     AcquireSRWLockExclusive(&gLock); WorldFile* fresh = wNext[place]; wNext[place] = nullptr; bool drop = wDrop[place]; wDrop[place] = false; WorldCb in = wIn[slot]; int w = wW[slot], h = wH[slot], hide = wHide[place]; void* expect = gExpect; ReleaseSRWLockExclusive(&gLock);
     if (!dev) { if (!expect) { gSkips++; Say("world: no picture handed over"); delete fresh; return; } ID3D11Device* d = nullptr; ((ID3D11Resource*)expect)->GetDevice(&d); bool ok = d && Fixed(d); if (d) d->Release(); if (!ok) { gSkips++; delete fresh; return; } }
-    at = &wPlace[place]; if (drop || fresh) { Empty(*at); wDrawn = false; }
+    at = &wPlace[place]; if (drop || fresh) { Empty(*at); wDrawn = false; if (!place) SnowForget(); }
     if (fresh)
     {
         D3D11_BUFFER_DESC b = { (UINT)fresh->verts.size(), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER, 0, 0, 0 }; D3D11_SUBRESOURCE_DATA s = { fresh->verts.data(), 0, 0 }; HRESULT r = dev->CreateBuffer(&b, &s, &at->vb);
@@ -192,7 +194,7 @@ static void WorldEvent(int code)                                       // code =
             {
                 WorldTimeStart(x); wc = in; wc.count[3] = at->home ? 2.f : at->skyPower > 0; memcpy(wc.moon, at->moon, 16); memcpy(wc.pane, at->panes, sizeof at->panes); wc.more[0] = (float)hide; memcpy(wc.more + 1, at->fight, 12); memcpy(wc.lens, at->fight + 3, 32); if (at->fight[0] == 0) { wc.lens[0] = 0; for (int i = 0; i < (int)wc.count[1]; i++) wc.lens[0] += wc.look[i][3] < -2.5f; } if (hide != at->hidden) { at->hidden = hide; at->shade = false; } x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0);       // a lid that opened throws another shadow
                 wc.size[0] = 1.f / w; wc.size[1] = 1.f / h; wc.size[2] = (float)w; wc.size[3] = (float)h; wc.count[0] = (float)at->lamps; memcpy(wc.lamp, at->lamp, sizeof at->lamp); memcpy(wc.shaftA, at->shaft, 32);
-                Breathe();
+                Breathe(); if (at->skyPower > 0 && at->fight[0] == 0) wc.pane[1][0] = Snow(x, wc) ? 1.f : 0.f;
                 for (int j = 0; j < 46; j++)                            // dust drifts slowly and never repeats in step
                 {
                     auto rnd = [&](int s) { float v = sinf(j * 127.1f + s * 311.7f) * 43758.547f; return v - floorf(v); }; float a = rnd(1), b = rnd(2), e = rnd(3), t = wc.eye[3], u = a + sinf(t * .11f + j) * .02f + t * .004f * (a - .5f), v = b + t * .006f * (.4f + e); wc.dust[j][0] = u - floorf(u); wc.dust[j][1] = v - floorf(v);
@@ -202,7 +204,7 @@ static void WorldEvent(int code)                                       // code =
                 {
                     memcpy(wc.moonVp, at->moonVp, 64); memcpy(wc.skyVp, at->skyVp, sizeof wc.skyVp); memcpy(wc.sky, at->sky, sizeof wc.sky);
                     x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0); x->RSSetState(wRs); x->RSSetViewports(1, &full); x->OMSetDepthStencilState(wFar, 0); x->OMSetRenderTargets(1, &pMs.r, wMsDv); x->ClearRenderTargetView(pMs.r, zero); x->ClearDepthStencilView(wMsDv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD, nullptr); Pieces(x, wc.vp, nullptr, 0);      // first only the distances, so that hidden stones are never coloured
-                    x->OMSetDepthStencilState(wSame, 0); { ID3D11ShaderResourceView* s[3] = { at->cubeS, at->moonS, at->skyS }; x->PSSetShaderResources(6, 3, s); } Mesh(x, wvW, wpW); Pieces(x, wc.vp, nullptr, 0); x->OMSetDepthStencilState(wFar, 0);
+                    x->OMSetDepthStencilState(wSame, 0); { ID3D11ShaderResourceView* s[3] = { at->cubeS, at->moonS, at->skyS }; x->PSSetShaderResources(6, 3, s); if (wc.pane[1][0] > 0 && wSnowS) x->PSSetShaderResources(5, 1, &wSnowS); } Mesh(x, wvW, wpW); Pieces(x, wc.vp, nullptr, 0); x->OMSetDepthStencilState(wFar, 0);
                     x->PSSetShaderResources(0, 9, none); x->OMSetRenderTargets(1, k.rt, k.dv); x->ResolveSubresource(pHdr.t, 0, pMs.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT); x->ClearRenderTargetView(k.rt[0], zero); x->ClearDepthStencilView(k.dv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD, wpN); Pieces(x, wc.vp, nullptr, 0); wDrawn = true;
                 }
             }
@@ -227,16 +229,17 @@ static void WorldEvent(int code)                                       // code =
 /// F6W4 is a battlefield, under the open sky if the brightness of the sky is above 0. After that number follow 11 more: 1 + how many of the last lamps shine white like the moon, how many of the first lamps are warm (those between are cold light from crystals), brightness of the light all around,
 ///     how far before and behind the sharp part the blur begins and how far it takes to grow, where the haze begins and how deep it is, colour of the haze, height at which the rock fades into the dark.
 /// F6W3 is a room in a house, with the direction and brightness of the moon and two windows (middle, half width; then both half heights and two unused numbers).
-/// In a cave material 15 is ice. It throws no shadows and is drawn after the people, see Ice().
+/// In a cave, and outdoors where the sixth of the eight numbers in the head of the file says so, material 15 is ice. It throws no shadows and is drawn after the people, see Ice().
 /// F6W1 is a cave; the sixth of the eight numbers after the size says how many of the last lamps are cold blue light, the seventh how much of the haze in the light shaft is left out (0 to 1). F6W2 is a place under the open sky and also holds the direction and brightness of the moon, and the brightness of the sky.
 /// Reads a .world file on the calling thread; the drawing thread picks it up at the next event. Returns the number of triangles, or 0 if the file is no good. head gets: width, height of the map, centre x and y, camera pitch, field of view, picture height in map units.
 API int WorldLoadAt(int place, const wchar_t* path, float* head)
 {
     FILE* f = nullptr; if (_wfopen_s(&f, path, L"rb") || !f) return 0; char id[4]; int n[4]; float g[8]; auto* w = new WorldFile; bool ok = fread(id, 1, 4, f) == 4 && (!memcmp(id, "F6W1", 4) || !memcmp(id, "F6W2", 4) || !memcmp(id, "F6W3", 4) || !memcmp(id, "F6W4", 4)) && fread(n, 4, 4, f) == 4 && fread(g, 4, 8, f) == 8 && n[0] > 0 && n[0] < 30000000 && n[1] > 0 && n[1] <= 24;
-    if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && (id[3] == '3' ? fread(w->panes, 4, 12, f) == 12 : fread(&w->skyPower, 4, 1, f) == 1) && (id[3] != '4' || fread(w->fight, 4, 11, f) == 11))) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; w->home = id[3] == '3'; w->cold = id[3] == '1' ? (int)g[5] : 0; w->clear = id[3] == '1' ? g[6] : 0; w->bare = id[3] == '1' ? g[7] : 0; } fclose(f);
+    if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && (id[3] == '3' ? fread(w->panes, 4, 12, f) == 12 : fread(&w->skyPower, 4, 1, f) == 1) && (id[3] != '4' || fread(w->fight, 4, 11, f) == 11))) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; w->home = id[3] == '3'; if (id[3] == '4') memcpy(w->panes, g + 5, 12); if (id[3] == '2') w->panes[3] = g[6];      // a battlefield has no windows: their place holds the colour of the sun, black if it is the moon; on a map under the open sky the fourth number says how far it is from night (0) to a late afternoon (1)
+         w->cold = id[3] == '1' ? (int)g[5] : 0; w->clear = id[3] == '1' ? g[6] : 0; w->bare = id[3] == '1' ? g[7] : 0; } fclose(f);
     if (!ok) { delete w; return 0; }
-    struct Tri { unsigned char b[60]; }; Tri* t0 = (Tri*)w->verts.data(); int num = w->count / 3; std::vector<std::pair<int, int>> order(num); std::vector<Tri> sorted(num);
-    for (int i = 0; i < num; i++) { float* p = (float*)t0[i].b; bool ice = id[3] == '1' && (t0[i].b[15] & 15) == 15; w->ice += ice * 3; order[i] = { ice ? 1 << 30 : (int)floorf((p[1] + 4096) / 48) * 1024 + (int)floorf((p[0] + 4096) / 48), i }; } std::sort(order.begin(), order.end());
+    struct Tri { unsigned char b[60]; }; Tri* t0 = (Tri*)w->verts.data(); int num = w->count / 3; std::vector<std::pair<int, int>> order(num); std::vector<Tri> sorted(num); const bool icy = id[3] == '1' || (id[3] == '2' && g[5] > .5f);
+    for (int i = 0; i < num; i++) { float* p = (float*)t0[i].b; bool ice = icy && (t0[i].b[15] & 15) == 15; w->ice += ice * 3; order[i] = { ice ? 1 << 30 : (int)floorf((p[1] + 4096) / 48) * 1024 + (int)floorf((p[0] + 4096) / 48), i }; } std::sort(order.begin(), order.end());
     for (int i = 0; i < num; i++)
     {
         sorted[i] = t0[order[i].second]; if (order[i].first == 1 << 30) continue; if (!i || order[i].first != order[i - 1].first) w->cells.push_back({ i * 3, 0, { 1e9f, 1e9f, 1e9f }, { -1e9f, -1e9f, -1e9f } }); Cell& c = w->cells.back(); c.count += 3;
@@ -248,6 +251,8 @@ API int WorldLoadAt(int place, const wchar_t* path, float* head)
 /// Movable parts, for example the lids of chests: bit k set = part k is not there. A map starts with the even parts (the open lids) hidden.
 API int WorldLoad(const wchar_t* path, float* head) { return WorldLoadAt(0, path, head); }
 API void WorldParts(int hide) { AcquireSRWLockExclusive(&gLock); wHide[0] = hide & 0xFFFE; ReleaseSRWLockExclusive(&gLock); }
+/// Footprints: how many seconds they stay before the snow fills them in, 0 = none.
+API void WorldPrints(float seconds) { AcquireSRWLockExclusive(&gLock); wStay = seconds; ReleaseSRWLockExclusive(&gLock); }
 API void WorldUnloadAt(int place) { place &= 1; AcquireSRWLockExclusive(&gLock); delete wNext[place]; wNext[place] = nullptr; wDrop[place] = true; ReleaseSRWLockExclusive(&gLock); }
 API void WorldUnload() { WorldUnloadAt(0); }
 /// vp and inv are column by column, as Unity keeps them. people: feet x, y, z, half width of the body, height of the drawing, lean (tangent), half width of the drawing, height of the body.

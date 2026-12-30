@@ -240,7 +240,7 @@ def things():
     G.name('street steps'); x0, x1, y0, _, zt, _ = STEPS[-1]; [boxes(P((a+b)/2, y0-1.6, zt-3), np.eye(3), ((b-a)/2-.12, 2, 3), PAVING, .5, t) for a, b, t in ((x0, x0+9.5, .62), (x0+9.5, x1, .5))]                      # the top stone reaches back to the snow
 
 # ---- the street and the snow, lifted to the height of the ground
-RX0, RY0, RX1, RY1 = AREA; GR = GRATINGS+[(c*16, r*16, c*16+16, r*16+16) for c, r in GRATES]
+RX0, RY0, RX1, RY1 = AREA; DROP = globals().get('BREAK', 3); GR = GRATINGS+[(c*16, r*16, c*16+16, r*16+16) for c, r in GRATES]
 
 def widest(a, n, f):
     for _ in range(n): b = np.pad(a, 1, mode='edge'); a = f.reduce([b[1:-1, 1:-1], b[:-2, 1:-1], b[2:, 1:-1], b[1:-1, :-2], b[1:-1, 2:]])
@@ -275,13 +275,14 @@ def ground():
     sd = np.maximum(sd, (4.5-near)*1.4+wob*.75); road = np.min([np.maximum(np.maximum(a-X, X-c), np.maximum(b-Y, Y-d)) for a, b, c, d in ROADS], axis=0)+(fbm(X*.06, Y*.06, 52, 4)-.5)*13; sd = np.minimum(sd, np.where(road < 6, road*1.2-1.5+wob*.25*(road > -3), 99)); sd = np.where((Y < 792) & (Y > 750) & (road < 0), -5, sd)
     sd = np.where((at('level', X, Y) != STREET) & (near > 0), np.maximum(sd, 6+wob*.3), sd)                                                       # only the street is paved
     for a, c, b, d, zt, zb in STEPS: sd = np.where((X > a-1) & (X < c+1) & (Y > b-1) & (Y < d+1), -5, sd)
+    for a, b, c, d in globals().get('TRODDEN', ()): sd = np.where((Y > b) & (Y < d) & (X > a-1) & (X < c+1), np.minimum(sd, 7-2.1*np.minimum(X-a, c-X)+wob*.55), sd)                       # worn steps under the snow
     for a in (1, -1):                                                                                                                               # no crumbs of snow on the street, no loose holes in the snow
         m = (sd*a > 0) & (near > 0); core = widest(m, 6, np.minimum)
         for _ in range(8): core = widest(core, 1, np.maximum) & m
         sd = np.where(m & ~core & (near > (3 if a > 0 else 0)), -a*2.5, sd)
     h = -1.2+1.75*smooth((sd+1)/5)+.28*(fbm(X*.05+Y*.02, Y*.11, 60)-.5)*2+.10*fbm(X*.4, Y*.4, 61, 2); free = smooth((way-12.5)/16)
     h = np.where(sd > 0, h+free*smooth(sd/7)*(1.2+5*fbm(X*.03, Y*.03, 62)*smooth(sd/16)+2.6*np.exp(-near/5)), h); h = np.where(way < 13, np.minimum(h, .98), h)
-    under = np.array([sd[int(np.clip(round(OY-c[1]-RY0), 0, sd.shape[0]-1)), int(np.clip(round(c[0]+OX-RX0), 0, sd.shape[1]-1))] for c in C]) < 9; G.name('street'); boxes(np.array(C)[under], np.array(AX_)[under], np.array(H)[under], PAVING, .42, np.array(T)[under]); FLOOR = np.where(sd > 17, -.22, .47)
+    under = np.array([sd[int(np.clip(round(OY-c[1]-RY0), 0, sd.shape[0]-1)), int(np.clip(round(c[0]+OX-RX0), 0, sd.shape[1]-1))] for c in C]) < 9; G.name('street'); boxes(np.array(C)[under], np.array(AX_)[under], np.array(H)[under], PAVING, .42, np.array(T)[under]) if C else None; FLOOR = np.where(sd > 17, -.22, .47)
     def prints(x, y, dx, dy, n, side=2.1, gap=8.6, rx=1.5, ry=2.7, deep=1.7):                                                                             # a line of footprints in the snow
         global h
         L = math.hypot(dx, dy); dx, dy = dx/L, dy/L
@@ -294,7 +295,7 @@ def ground():
     for x0, y0, x1, y1 in GR: keep &= ~((X[:-1, :-1] > x0-1) & (X[:-1, :-1] < x1) & (Y[:-1, :-1] > y0-1) & (Y[:-1, :-1] < y1))
     G.name('snow'); F = zones(1, (X, Y)); S_ = at('surface', X, Y).astype(float); may = (rock < 5) & ~at('under', X, Y).astype(bool) & ~((rock > 0) & (Z-S_ > 3.5)); corners4 = lambda w: [w[:-1, :-1], w[1:, :-1], w[:-1, 1:], w[1:, 1:]]
     for g, zone, drop in ((1, F < 60, 0), (2, (F >= 60) & (F < 170), .03), (4, F >= 170, .06)):                                                         # where the ground drops, the snow ends in a smooth round rim and goes on below
-        x_, y_, z_, h_, m = (w[::g, ::g] for w in (X, Y, Z, h, may)); hi, lo_ = widest(np.where(m, z_, -1e3), 5, np.maximum), widest(np.where(m, z_, 1e3), 5, np.minimum); edge = m & (hi-lo_ > 3+g); below = edge & (z_ <= (hi+lo_)/2); k = (keep & zone)[::g, ::g][:x_.shape[0]-1, :x_.shape[1]-1]
+        x_, y_, z_, h_, m = (w[::g, ::g] for w in (X, Y, Z, h, may)); hi, lo_ = widest(np.where(m, z_, -1e3), 5, np.maximum), widest(np.where(m, z_, 1e3), 5, np.minimum); edge = m & (hi-lo_ > DROP+g); below = edge & (z_ <= (hi+lo_)/2); k = (keep & zone)[::g, ::g][:x_.shape[0]-1, :x_.shape[1]-1]
         for m1, need in ((m & ~below, None), (m & ~(edge & ~below), below)):
             share = soft(m1.astype(float), 2); z1 = np.where(m1, z_, soft(np.where(m1, z_, 0), 2)/np.maximum(share, 1e-3)); some = np.minimum.reduce(corners4(share)) > .02
             if need is None: gy, gx = np.gradient(share); g2 = np.maximum(gx*gx+gy*gy, 1e-4); on = share > .5; rim = widest((edge & ~below) | ~m, 2, np.maximum); go = np.where(on, 0, (.5-share)/g2); go = go*np.minimum(1, 1.45/np.maximum(np.abs(go)*np.sqrt(g2), 1e-6)); v = [x_+go*gx*g, y_+go*gy*g, z1+h_-1.1*rim*(1-smooth((share-.5)/.42))]; q = np.maximum.reduce(corners4(on))
@@ -303,7 +304,7 @@ def ground():
     G.name('ground'); deep = smooth((rock-4)/8); low = widest(np.where(rock > 0, S_, Z), 4, np.minimum); B = np.where(rock > 0, low-.4-deep*(3.8+1.2*fbm(X*.2, Y*.2, 33)), low-1.6); B = soft(B, 2)       # one closed sheet below everything: paving under the street, snow on ledges, bare rock where it is steep
     bare = widest(np.where((rock > 0) | (sd < 9) | at('lip', X, Y).astype(bool) | at('under', X, Y).astype(bool) | (np.abs(widest(Z, 2, np.maximum)-low) > 2.5), 1, 0), 6, np.maximum) > 0
     for g, a, b in ((2, 0, 170), (4, 170, 1e9)):
-        v = np.stack([X-OX, OY-Y, B-(.3 if g > 2 else 0)], 2)[::g, ::g]; z = v[..., 2]; k = (bare & (at('far', X, Y) >= a) & (at('far', X, Y) < b+8))[::g, ::g][:-1, :-1]; q = [z[:-1, :-1], z[1:, :-1], z[:-1, 1:], z[1:, 1:]]; rise = (np.maximum.reduce(q)-np.minimum.reduce(q))/g; steep = rise > .95; steep = ~widest(widest(~steep, 2, np.minimum), 2, np.maximum) | steep; road_ = ((sd < 3) & (rock == 0))[::g, ::g][:-1, :-1]
+        v = np.stack([X-OX, OY-Y, B-(.3 if g > 2 else 0)], 2)[::g, ::g]; z = v[..., 2]; k = (bare & (at('far', X, Y) >= a) & (at('far', X, Y) < b+8))[::g, ::g][:-1, :-1]; q = [z[:-1, :-1], z[1:, :-1], z[:-1, 1:], z[1:, 1:]]; rise = (np.maximum.reduce(q)-np.minimum.reduce(q))/g; steep = rise > .95; steep = ~widest(widest(~steep, 2, np.minimum), 2, np.maximum) | steep; steep &= not globals().get('WILD') or (widest(rock, 1, np.maximum) > 0)[::g, ::g][:-1, :-1]; road_ = ((sd < 3) & (rock == 0))[::g, ::g][:-1, :-1]
         k &= ~np.logical_or.reduce([in_mouth(*(w[a_::g, b_::g][:k.shape[0], :k.shape[1]] for w in (X, Y)), z[a_//g:, b_//g:][:k.shape[0], :k.shape[1]], 1.08) for a_ in (0, g) for b_ in (0, g)]) if MOUTHS else True; sheet(v, STONE, k & steep, .3); sheet(v, PAVING, k & ~steep & road_, .05); sheet(v, SNOW, k & ~steep & ~road_, .5)
 
 # ---- who stands where, as boxes on the right height
@@ -349,7 +350,10 @@ def touching(t, own):
     k = near_way(t); t, own = t[k], own[k]
     if not len(t): return set()
     return {int(own[q]) for q, _ in bvh(t).overlap(room)} | set(own[inside(t.reshape(-1, 3)).reshape(-1, 3).any(1)].tolist())
-def flat(p, w=None): w = range(len(p.t)) if w is None else w; return np.concatenate([p.t[j] for j in w]), np.repeat(np.asarray(list(w)), [len(p.t[j]) for j in w])
+def flat(p, w=None):
+    w = range(len(p.t)) if w is None else w
+    if not len(w): return np.zeros((0, 3, 3), np.float32), np.zeros(0, int)
+    return np.concatenate([p.t[j] for j in w]), np.repeat(np.asarray(list(w)), [len(p.t[j]) for j in w])
 Dc = TALL/2/math.tan(math.radians(FOV/2)); rp = math.radians(PITCH); OFF = np.array((0, -Dc*math.cos(rp), Dc*math.sin(rp))); must = sorted(SET-HID); where = {}
 def look(tri, own, tiles):                                                                                                                          # which things stand between the camera and a person on these tiles
     c, big = tri.mean(1), np.ptp(tri, axis=1).max(1) > 12; M = np.zeros((1300, 1300), bool)
@@ -493,12 +497,27 @@ def rocks():
         some = fbm(X*.035, Y*.035, 95)+.25*(fbm(X*.2, Y*.2, 96)-.5) > .36; lay = (depth > 0) & some; n3 = max(1, int(3/g)); lay &= widest(np.where(lay, full, -1e3), n3, np.maximum)-widest(np.where(lay, full, 1e3), n3, np.minimum) < 4; share = soft(lay.astype(float), 3); base = soft(np.where(lay, full, 0), 3)/np.maximum(share, 1e-3); RIM = .45
         gy, gx = np.gradient(share); g2 = np.maximum(gx*gx+gy*gy, 1e-4); above = share > RIM; go = np.where(above, 0, (RIM-share)/g2); go = go*np.minimum(1, 1.45/np.maximum(np.abs(go)*np.sqrt(g2), 1e-6)); ice = base-.6+np.sqrt(np.clip((share-RIM)/(1-RIM), 0, 1))*(2.0+1.8*fbm(X*.08, Y*.08, 97)); keep = np.maximum.reduce([above[:-1, :-1], above[1:, :-1], above[:-1, 1:], above[1:, 1:]]) & (at('offall', X, Y) > 6)[:-1, :-1] & (far >= zone[0]-(3 if g > 1 else 0))[:-1, :-1] & (far < zone[1])[:-1, :-1]
         tall = np.abs(np.stack([ice[:-1, :-1]-ice[1:, 1:], ice[1:, :-1]-ice[:-1, 1:]])).max(0) < 5; sheet(np.stack([X+go*gx*g-OX, OY-Y-go*gy*g, ice-(.15 if g > 1 else 0)], 2), SNOW, keep & tall, .5)
+    if globals().get('WILD'):                                                                                                                      # icicles hang where the top of a rock wall juts out over something much lower
+        reseed(77); n = 0; ahead = Vector((0, 1, 0))
+        for y in np.arange(RY0, RY1, 5.):
+            for x in np.arange(RX0, RX1, 1.35):
+                x_, y_ = x+R.uniform(-.6, .6), y+R.uniform(-2, 2)
+                if at('far', x_, y_) > SNOW_FINE or at('inrock', x_, y_) == 0 or fbm(np.array(x_*.045), np.array(y_*.05), 240) < .53: continue
+                q = tree.ray_cast(Vector((x_-OX, OY-y_, 400)), down)[0]
+                if q is None: continue
+                for z in (q.z-1.2, q.z-2.6):                                                                                                       # from the front, just under its upper edge
+                    f = tree.ray_cast(Vector((x_-OX, OY-y_-14, z)), ahead, 26)[0]
+                    if f is None: continue
+                    b = tree.ray_cast(Vector((f.x, f.y-.35, f.z+.3)), down)[0]; low_ = float(at('ground', x_, OY-f.y+3)); free = f.z-max(b.z if b is not None else -99, low_)
+                    if free < 5 or at('offall', x_, OY-f.y) < 1: continue
+                    l = min(free*.6, R.uniform(1.3, 4.2)*(1.8 if R.random() < .2 else 1)); r = .20+.07*l; lathe((f.x, f.y-r*.35, f.z-l), [(.04, 0), (r*.55, l*.45), (r, l*.92), (r*.7, l*1.08), (0, l*1.12)], SNOW, 6, tone=.95); n += 1; break
+        print('icicles', n)
 
 # ---- put the parts together, check them, write the world
 def join(what):                                                                                                                                    # what: write, or one of the checks (ways, cuts0-2, sight)
     from concurrent.futures import ThreadPoolExecutor
     names, tri, kind, shade, own = [], [], [], [], []
-    for p in ('gate', 'west', 'east', 'things', 'ground', 'rocks', 'faces'):
+    for p in PARTS:
         q = np.load(f'{out}/part_{p}.npz', allow_pickle=False); m = np.array([(names.index(n) if n in names else (names.append(n), len(names)-1)[1]) for n in q['names'].tolist()]); tri.append(q['tri']); kind.append(q['kind']); shade.append(q['shade']); own.append(m[q['own']].astype(np.int32)); [list.append(lamps, (l[:3], float(l[3]))) for l in q['lamps']]
     tri, kind, shade, own = map(np.concatenate, (tri, kind, shade, own)); setup(); idx = names.index; tight = lambda n: n.startswith(('stairs', 'deck', 'posts', 'street', 'brick', 'bridge')) or n in ('rock faces', 'snow', 'ground', 'snow on rocks'); soft_ = np.isin(own, [idx(n) for n in ('street', 'ground', 'snow', 'rocks', 'rock faces', 'snow on rocks')]); hard = ~soft_; close = np.isin(own, [idx(n) for n in names if tight(n)])
     if what == 'ways':
@@ -507,12 +526,12 @@ def join(what):                                                                 
         for j in sorted(hit): use(tight_ if tight(names[j]) else wide); t = tri[own == j]; t = t[near_way(t)]; b = touching(t, np.arange(len(t))); c = t[sorted(b)].mean(1); print('   ', names[j], len(b), 'pieces, for example', [(round(float(q[0])+OX), round(OY-float(q[1])), round(float(q[2]))) for q in c[::max(1, len(c)//5)]])
         for n in ('rocks', 'rock faces', 'snow on rocks', 'snow', 'street', 'ground'): use(tight_ if tight(n) else wide); t = tri[own == idx(n)]; b = touching(t, np.arange(len(t))); c = t[sorted(b)].mean(1) if b else []; print('CHECK', n, 'in the walkway:', len(b), [(round(q[0]+OX), round(OY-q[1]), round(q[2])) for q in c[::max(1, len(c)//5)]])
     if what[:4] == 'cuts':                                                                                                                         # cuts0, cuts1 and cuts2 each look at a third of the pairs
-        things_ = [n for n in names if hard[own == idx(n)].any()]; lo = {n: tri[own == idx(n)].reshape(-1, 3).min(0) for n in things_+['rocks', 'rock faces']}; hi = {n: tri[own == idx(n)].reshape(-1, 3).max(0) for n in things_+['rocks', 'rock faces']}; bad = {}
-        for i, a in enumerate(things_+['rocks', 'rock faces']):
+        stones = [n for n in ('rocks', 'rock faces') if (own == idx(n)).any()]; things_ = [n for n in names if hard[own == idx(n)].any()]; lo = {n: tri[own == idx(n)].reshape(-1, 3).min(0) for n in things_+stones}; hi = {n: tri[own == idx(n)].reshape(-1, 3).max(0) for n in things_+stones}; bad = {}
+        for i, a in enumerate(things_+stones):
             for j, b in enumerate(things_[:i]):
                 if (i+j) % 3 != int(what[4]): continue
                 l, h_ = np.maximum(lo[a], lo[b])-.05, np.minimum(hi[a], hi[b])+.05
-                if (l > h_).any() or 'posts' in (a, b) or 'archway' in a+b or {a, b} in ({'pipes', 'street steps'}, {'terrace', 'gate house'}): continue                                                    # posts stand in the rock, archways lean on their houses
+                if (l > h_).any() or 'posts' in (a, b) or 'archway' in a+b or {a, b} in ({'pipes', 'street steps'}, {'terrace', 'gate house'}, *globals().get('MATES', ())): continue                                                    # posts stand in the rock, archways lean on their houses
                 q = [t[((t.max(1) > l) & (t.min(1) < h_)).all(1)] for t in (tri[own == idx(a)], tri[own == idx(b)])]
                 if len(q[0]) and len(q[1]):
                     m = bvh(q[0]).overlap(bvh(q[1]))
@@ -523,16 +542,19 @@ def join(what):                                                                 
         for k, v in seen.items(): by_.setdefault(names[max(set(v), key=v.count)], []).append((k[0], k[1], 'u' if k[2] else 'g', len(v)))
         [print('    behind', n, sorted(v, key=lambda q: -q[3])[:14], len(v)) for n, v in by_.items()]
     if what != 'write': return
+    if 'BELOW' in globals(): n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); far = (tri[:, :, 2].max(1) < BELOW) & (own != idx('ground')); ok = ~(far & ((ln < .1) | (n@np.array([0, -.743, .669]) < -.3*ln))); tri, kind, shade, own = tri[ok], kind[ok], shade[ok], own[ok]
+    day = globals().get('EVENING', 0); lit = [(p, 0.) for p, _ in lamps[:1]] if day else list(lamps)                                               # nobody burns oil by day: the lanterns hang there unlit, with dark glass (the renderer wants at least one lamp)
+    if day: shade = shade.copy(); shade[kind == GLASS] = (.45, .5, .3)
     n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); ok = ln > 1e-6; tri, kind, shade, own, n = tri[ok], kind[ok], shade[ok], own[ok], n[ok]/ln[ok][:, None]; flip = (kind == SNOW) & (n[:, 2] < 0); n[flip] *= -1; k = own == idx('ground'); n[k] *= np.where(n[k][:, 2:] < 0, -1, 1)
     rec = np.empty(len(tri)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); rec['p'] = tri.reshape(-1, 3); rec['n'] = np.repeat(np.column_stack([n*127, kind]).round().astype('i1'), 3, 0); rec['s'] = np.repeat(np.column_stack([np.clip(shade, 0, 1)*255, np.full(len(tri), 255)]).round().astype('u1'), 3, 0)
-    MOON, MOONPOWER, SKYPOWER = unit((-.46, -.64, .62)), .098, .072; assert len(lamps) <= 24
+    EVE = globals().get('EVENING', 0); MOON, MOONPOWER, SKYPOWER = (unit((-.74, -.42, .46)), .27, .20) if EVE else (unit((-.46, -.64, .62)), .098, .072); assert len(lamps) <= 24
     with open(out+'/town.world', 'wb') as f:
-        f.write(b'F6W2'+struct.pack('<4i', len(rec), len(lamps), 1024, 1024)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, 0, 0, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lamps]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<5f', *MOON, MOONPOWER, SKYPOWER)); f.write(rec.tobytes())
+        f.write(b'F6W2'+struct.pack('<4i', len(rec), len(lit), 1024, 1024)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, globals().get('ICY', 0), EVE, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lit]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<5f', *MOON, MOONPOWER, SKYPOWER)); f.write(rec.tobytes())
     assert all((x, y, bool(u)) in SET for _, x, y, _, u in CAST), [q for q in CAST if (q[1], q[2], bool(q[4])) not in SET]; json.dump([(n, x, y, fl, round(float(lane(x, y, u)[1](y*16+8)), 2)) for n, x, y, fl, u in CAST], open(out+'/cast.json', 'w'))
-    print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {k: int((own == i).sum()) for i, k in enumerate(names)})
+    print('EXPORT triangles', len(tri), 'lamps', sum(w != 0 for _, w in lit), 'of', len(lamps), 'lit, MB', round(len(rec)*20/1e6, 1), {k: int((own == i).sum()) for i, k in enumerate(names)})
 
 WESTERN = lambda q: q['x1'] < 600; order = ['gate', 'west', 'east', 'things', 'ground', 'rocks', 'faces']
-if PLACE != 'town': import upper_parts; upper_parts.know(globals()); gate, things = upper_parts.gate, upper_parts.things
+if PLACE != 'town': import importlib; own_parts = importlib.import_module(PLACE+'_parts'); own_parts.know(globals()); gate, things = own_parts.gate, own_parts.things
 if part in ('write', 'ways', 'cuts0', 'cuts1', 'cuts2', 'sight'): join(part)
 else:
     if part != 'gate': reseed(100+order.index(part))

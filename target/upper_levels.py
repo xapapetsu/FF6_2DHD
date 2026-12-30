@@ -4,6 +4,7 @@ A street climbs through a gorge to the gate of the mine in two flights of stairs
 import math, numpy as np
 from town_levels import _house, ramp, hand, door_xy, door_uv, DOOR_W, DOOR_H, DOOR_DEEP, DOOR_TURN
 BARREL_AT = (21.5, -4.)                                                     # nearer to the timber than in the town: the ways pass close by here
+PARTS = ('gate', 'west', 'east', 'things', 'ground', 'rocks', 'faces')                        # what town_scene.py builds at the same time
 MAP, PAVED, SIZE, COVERS, AREA = 'Map_20020', False, (848, 896), .6, (-90, -90, 990, 1010)
 STREET, TERRACE, WEST, EAST, LEDGE, CLIFF, TOP, ROAD, RISE, HOLE = range(10)
 LOW, MIDDLE, UPPER, SHELF_, HIGH, RAIL = 0, 16, 32, 68, 110, 48             # the street below the stairs, between them and at the gate; the shelves; the top; the railway

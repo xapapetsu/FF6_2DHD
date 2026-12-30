@@ -1,5 +1,5 @@
-"""Builds the place a fight happens in, seen from low down.  blender -b --factory-startup --python battle_scene.py -- <work folder> <18, 10, 11 or 09>   See battle_build.sh
-18 = the crystal cave under Narshe, 10 = the mine with its rails, 11 = the damp, mossy cave of the moogles and of many others, 09 = Narshe's street.  x to the right, b away from us (0 = where the fighters stand), z up.  15 units are one metre, a fighter is 24 high."""
+"""Builds the place a fight happens in, seen from low down.  blender -b --factory-startup --python battle_scene.py -- <work folder> <18, 10, 11, 09 or 19>   See battle_build.sh
+18 = the crystal cave under Narshe, 10 = the mine with its rails, 11 = the damp, mossy cave of the moogles and of many others, 09 = Narshe's street, 19 = the snow field under the mountains.  x to the right, b away from us (0 = where the fighters stand), z up.  15 units are one metre, a fighter is 24 high."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import mine_kit
 from mine_kit import *
@@ -167,11 +167,11 @@ def mossy():                                                                    
     warm = [(W(-196, 74, 34), 2.6e4), (W(36, 410, 30), 3.4e4), (W(-150, 392, 30), 2.2e4)]
     return warm, [(W(-34, 196, 152), 3.2e5), (W(30, -90, 150), 1.5e5)], dict(keys=2, shaft=(W(-96, 226, 300), 5.0e5, W(*SUN), 34), around=.62, lens=(170, 520, 200, 430), haze=(.0082, .0066, .0046), dark=52, sky=(.165, .205, .185, 1, 0))
 
-def write(warm, cold, keys, shaft, around, lens, haze, dark, sky=(0, 0, 1, 0, 0)):                                           # sky: where the moon stands, how bright it is, how bright the sky is
+def write(warm, cold, keys, shaft, around, lens, haze, dark, sky=(0, 0, 1, 0, 0), dawn=(0, 0, 0), deep=-20):                                           # sky: where the moon stands, how bright it is, how bright the sky is; dawn: the colour of its light when it is the sun; deep: what lies lower than this is left out
     t, k, s, o = G.all(); n = np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]); ln = np.linalg.norm(n, axis=1); c = t.mean(1); w = c-EYE; d = w@AX; foot = .45+.55*smooth(c[:, 2]/14); at0 = np.r_[0, np.cumsum([len(q) for q in G.t])]; low = o == G.names.index('floor')
     for i, f in OPEN: foot[at0[i]:at0[i+1]] = f
     snowy = (k == SNOW) & (n[:, 2] < 0) & (o != 0); n[snowy] *= -1; foot[k == GLASS] = 1; foot[np.isin(k, (WOOD, IRON, STEEL, PLASTER))] = .75+.25*smooth(c[np.isin(k, (WOOD, IRON, STEEL, PLASTER)), 2]/8)
-    ok = (ln > 1e-6) & (((n*w).sum(1) < 0) | low & (n[:, 2] < 0) | (k == GLASS)) & (t[..., 2].max(1) > -20) & ((np.abs(c[:, 0]) < d*1.18*TALL/DIST+60) | (d < 0)); t, k, s, o, n, foot = t[ok], k[ok], s[ok], o[ok], n[ok]/ln[ok][:, None], foot[ok]; n[(o == G.names.index('floor')) & (n[:, 2] < -.5)] *= -1; n = np.where(((k == PLASTER) | (k == WOOD))[:, None] & ((n*w[ok]).sum(1) > 0)[:, None], -n, n)
+    ok = (ln > 1e-6) & (((n*w).sum(1) < 0) | low & (n[:, 2] < 0) | (k == GLASS) | (k == 15)) & (t[..., 2].max(1) > deep) & ((np.abs(c[:, 0]) < d*1.18*TALL/DIST+60) | (d < 0)); t, k, s, o, n, foot = t[ok], k[ok], s[ok], o[ok], n[ok]/ln[ok][:, None], foot[ok]; n[(o == G.names.index('floor')) & (n[:, 2] < -.5)] *= -1; n = np.where(((k == PLASTER) | (k == WOOD))[:, None] & ((n*w[ok]).sum(1) > 0)[:, None], -n, n)
     if sky[4] > 0: foot[:] = 1                                                                                        # under the open sky the light from all around finds the dark corners by itself
     rec = np.empty(len(t)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); rec['p'] = t.reshape(-1, 3); N = np.repeat(n, 3, 0)
     if (np.isin(k, (SNOW, 20))).any():                                                                                # snow and moss are soft: their triangles share their corners' directions
@@ -179,11 +179,12 @@ def write(warm, cold, keys, shaft, around, lens, haze, dark, sky=(0, 0, 1, 0, 0)
     rec['n'] = np.column_stack([N*127, np.repeat(k, 3)]).round().astype('i1'); rec['s'] = np.repeat(np.column_stack([np.clip(s, 0, 1)*255, foot*255]).round().astype('u1'), 3, 0)
     lights = warm+cold; assert 0 < len(lights) <= 24; a, power, foot, wide = shaft
     with open(out+'/battle.world', 'wb') as f:
-        f.write(b'F6W4'+struct.pack('<4i', len(rec), len(lights), 512, 256)+struct.pack('<8f', 0, 0, PITCH, FOV, TALL, 0, 0, 0)); [f.write(struct.pack('<4f', *p, q)) for p, q in lights]; f.write(struct.pack('<8f', *a, power, *foot, math.radians(wide))); f.write(struct.pack('<5f', *sky)); f.write(struct.pack('<11f', 1+keys, len(warm), around, *lens, *haze, dark)); f.write(rec.tobytes())
+        f.write(b'F6W4'+struct.pack('<4i', len(rec), len(lights), 512, 256)+struct.pack('<8f', 0, 0, PITCH, FOV, TALL, *dawn)); [f.write(struct.pack('<4f', *p, q)) for p, q in lights]; f.write(struct.pack('<8f', *a, power, *foot, math.radians(wide))); f.write(struct.pack('<5f', *sky)); f.write(struct.pack('<11f', 1+keys, len(warm), around, *lens, *haze, dark)); f.write(rec.tobytes())
     print('EXPORT triangles', len(t), 'lamps', len(lights), 'MB', round(len(rec)*20/1e6, 1), {q: int((o == i).sum()) for i, q in enumerate(G.names)})
 
 reseed(18); G.name('floor')
 if WHICH == '09': from battle_street import street
+if WHICH == '19': from battle_field import field
 if WHICH == '11': from plants import *
-place = {'18': cave, '10': rail_mine, '11': lambda: mossy(), '09': lambda: street()}[WHICH](); G.name('rock')
+place = {'18': cave, '10': rail_mine, '11': lambda: mossy(), '09': lambda: street(), '19': lambda: field()}[WHICH](); G.name('rock')
 [G.add(t, *coated(t, k, s, True)) for t, k, s in zip(ROCK.t, ROCK.k, ROCK.s)]; G.name('crystals'); GT and G.add(np.concatenate(GT), CRYSTAL, np.concatenate(GS)); G.name('coal'); [G.add(t, k, s) for t, k, s in zip(COAL.t+BIG.t, COAL.k+BIG.k, COAL.s+BIG.s)]; write(place[0]+list(lamps), place[1], **place[2])

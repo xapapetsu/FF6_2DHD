@@ -27,6 +27,7 @@ TextureCubeArray<float> Shade : register(t6); Texture2D Scene : register(t1); Te
 SamplerComparisonState Cmp : register(s0); SamplerState Lin : register(s1); SamplerState Pt : register(s2);
 static const float FAR = 320;
 #define NEAR (OUT ? 4.6 : 1.6)
+#define EVE (OUT && !FIGHT ? Pane[0].w : 0)                   // under the open sky: 0 = night, 1 = the sun is low, the day turns towards evening
 
 float hash(float3 p) { p = frac(p * float3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return frac((p.x + p.y) * p.z); }
 float3 grad(float3 p) { p = frac(p * float3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return frac((p.xxy + p.yxx) * p.zyx) * 2 - 1; }
@@ -67,7 +68,7 @@ float3 skin(float3 p, float4 st, int kind)
     float3 q = floor(p * 2) * .5 + .25; float v = fbm(q * .42, 3) * .62 + fbm(q * .07 + 31, 2) * .34 + st.x * .20 + st.y * .07 + st.z * .13;
     if (kind == 5) v = .60 + fbm(q * float3(.10, .16, .3), 2) * .34 - .17 + (st.x - .5) * .16 + (hash(q) - .5) * .05;                                     // snow: broad, soft, a grain here and there
     int k = v < .44 ? 0 : min(1 + (int)((v - .44) / .085), 5); float3 c = RAMP[kind * 6 + k]; if (kind == 5 && hash(q * 1.7 + 3) > .9965) c = 1.5;
-    if (kind == 0 && OUT) return c * float3(.86, .92, 1.18);
+    if (kind == 0 && OUT) return c * lerp(float3(.86, .92, 1.18), float3(.72, .90, 1.08), EVE);
     if (FIGHT && kind == 16)                                                                                     // crystals: every one has its own blue, cyan or violet, with veins and bright edges
     {
         float g = st.x * 4.4 + fbm(q * .55 + st.z * 9, 1) * 1.7 - 1.35 + st.z * 1.1; k = clamp((int)g, 0, 5); c = RAMP[96 + k]; float grey = dot(c, float3(.25, .5, .25)); return st.y > .82 ? lerp(c, float3(.95, .52, 1.45) * grey, .8) : st.y > .55 ? c * float3(1.2, .80, 1.05) : c;
@@ -142,13 +143,13 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     else
     {
         float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap));
-        [branch] if (c > 0) { float3 q = mul(MoonVP, float4(p + n * .5, 1)).xyz; float s = 0; [unroll] for (int k = 0; k < 8; k++) s += MoonS.SampleCmpLevelZero(Cmp, q.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, q.z); if (s > .01) sum += Moon.w * float3(.50, .66, 1) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
+        [branch] if (c > 0) { float3 q = mul(MoonVP, float4(p + n * .5, 1)).xyz; float s = 0; [unroll] for (int k = 0; k < 8; k++) s += MoonS.SampleCmpLevelZero(Cmp, q.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, q.z); if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : lerp(float3(.50, .66, 1), float3(1, .78, .58), EVE)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
         [loop] for (int j = 0; j < SKY; j++)
         {
             float e = saturate((dot(n, Sky[j].xyz) + wrap) / (1 + wrap)); if (e <= 0) continue; float3 q = mul(SkyVP[j], float4(p + n * 1.2, 1)).xyz;
-            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q.z); sum += Sky[j].w * float3(.34, .43, .78) * e * a * .5;
+            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q.z); sum += Sky[j].w * lerp(float3(.34, .43, .78), float3(.36, .48, .76), EVE) * e * a * .5;
         }
-        sum += float3(.030, .036, .062) * (.7 + .3 * n.z);
+        sum += lerp(float3(.030, .036, .062), float3(.055, .068, .108), EVE) * (.7 + .3 * n.z);
     }
     [loop] for (int i = 0; i < (int)Count.x; i++)
     {
@@ -170,6 +171,16 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return go
     int kind = what(i.n); if (kind == 4 && i.st.z > .2 && i.st.z < .4) { float2 g = floor(float2(i.w.x, i.w.z + i.w.y) * 2) * .5; return float4(float3(.055, .115, .29) * (.75 + .55 * perlin(float3(g * .21, 5)) + 1.3 * i.st.x), 1); } if (kind == 4 && !OUT && !HOME && !(i.st.z > .998 && abs(i.st.y - .051) < .004)) return float4(float3(1, .36, .075) * 7, 1);      // in a cave only what glow() marked is an open fire
     if (kind == 4 && i.st.z > .5 && i.st.y < .1) return float4(embers(i.w, i.st.xyz) * (HOME ? .8 : 1), 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1), 1); } float3 n = normalize(i.n.xyz); float turn = hash(float3(i.p.xy, 3)) * 6.283;
     float foot = 1; [loop] for (int k = 0; k < (int)Count.y; k++) { float2 d = i.w.xy - Who[k].xy; if (abs(i.w.z - Who[k].z) < 5.4 && Look[k].w > 0) foot *= 1 - (FIGHT ? .80 : .62) * exp(-dot(d, d) / (Who[k].w * Who[k].w * .55)); }      // people press a soft shadow into the floor
+    [branch] if (OUT && !FIGHT && Pane[1].x > 0 && kind == 5 && n.z > .4)                                                                    // footprints: small hollows in the snow, see snow.h
+    {
+        float2 u = i.w.xy / 1024; float level = GlowB.Load(int3(frac(u) * 4096, 0)).g * 510 - 256;
+        [branch] if (abs(level - i.w.z) < 9)
+        {
+            const float e = .22 / 1024; float2 sun = Moon.xy / max(length(Moon.xy), .01) * .95 / 1024; float here = GlowB.SampleLevel(Lin, frac(u), 0).r, wall = GlowB.SampleLevel(Lin, frac(u + sun), 0).r;
+            float2 slope = float2(GlowB.SampleLevel(Lin, frac(u + float2(e, 0)), 0).r - GlowB.SampleLevel(Lin, frac(u - float2(e, 0)), 0).r, GlowB.SampleLevel(Lin, frac(u + float2(0, e)), 0).r - GlowB.SampleLevel(Lin, frac(u - float2(0, e)), 0).r);
+            n = normalize(n + float3(slope * 2.2, 0)); foot *= 1 - .22 * here - .38 * saturate(here - wall);
+        }
+    }
     if (HOME && i.st.w < .002) return float4(.003, .004, .008, 1);                                                                       // between the rooms: the same dark as around the house
     bool gem = FIGHT && kind == 16; float3 c = skin(i.w, i.st, kind), l0 = light(i.w, n, gem ? .25 : FIGHT && kind > 18 ? .45 : 0, -1, turn);
     if (gem)                                                                                                                              // crystals throw back whatever shines on them and glow a little from inside
@@ -206,21 +217,22 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         float3 q = me < 0 ? p : Eye.xyz + dir * best; if (me >= 0) { t = best; float3 f = q - Who[me].xyz; f = floor(f) + .5; f.y = f.z * Look[me].y; q = Who[me].xyz + f; }      // one shade for each pixel of the drawing
         float3 face = lin(s.rgb / max(a, .02)); float3 fall = .50 * light(q + float3(0, -3, 0), normalize(float3(0, -.75, .65)), .55, me, 1); float top = max(fall.r, 1e-4), knee = .42; if (top > knee) { float t2 = knee + .38 * (1 - exp((knee - top) / .38)); fall = lerp(fall, float3(top, top, top) * float3(1, .62, .38), .45 * saturate((top - knee) / 1.2)) * t2 / top; }
         bool sign = me >= 0 && Look[me].w < 0 && Look[me].w > -.9; if (sign) t = Count.z;      // the game's "!" is always sharp and never dark
-        float3 lit = me >= 0 && Look[me].w < -2.5 ? face * (.95 + 1.65 * Who[me].w) : me >= 0 && Look[me].w < -1.5 ? face * alive() : me >= 0 && Look[me].w < 0 ? face * 2.4 * -Look[me].w : face * (fall + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
+        float3 lit = me >= 0 && Look[me].w < -2.5 ? face * (.95 + 1.65 * Who[me].w) : me >= 0 && Look[me].w < -1.5 ? face * alive() : me >= 0 && Look[me].w < 0 ? face * lerp(2.4, 1.1, EVE) * -Look[me].w : face * (fall + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
     }
     if (FIGHT)
     {
-        float3 air = OUT ? Haze.rgb * lerp(1.7, .8, saturate((dir.z + .19) / .12)) : Haze.rgb; c = lerp(air, c, exp(-max(t - Count.z - Lens.z, 0) / Lens.w)); float glow = 0;      // under the open sky it is brightest over the horizon if (OUT) return float4(c, t);
+        float3 air = OUT ? Haze.rgb * lerp(1.7, .8, saturate((dir.z + .19) / .12)) : Haze.rgb; [branch] if (OUT && Pane[0].x > 0) { float low = 1 - saturate((dir.z + .19) / .16); air = (air + Pane[0].xyz * Haze.b * 1.5 * saturate(.62 - dir.x * 1.7) * (.35 + .65 * low)) * lerp(1, .72 + .62 * fbm(float3(dir.x * 5 + 3, dir.z * 46, dir.x * 3), 2), smoothstep(2200, 3000, t)); }      // the sun is about to rise on the left
+        c = lerp(air, c, exp(-max(t - Count.z - Lens.z, 0) / Lens.w)); float glow = 0;      // under the open sky it is brightest over the horizon if (OUT) return float4(c, t);
         [unroll] for (int m2 = 0; m2 < 18; m2++) { float3 q = Eye.xyz + dir * (t * .30 + t * .70 * (m2 + hash(float3(sp.xy, m2))) / 18); float3 l; float r2; float k = shaftAt(q, l, r2); [branch] if (k > .001) glow += k * (.45 + 1.1 * fbm(q * float3(.030, .030, .012) + float3(0, 0, -Eye.w * .05), 1)); }
         return float4(c + sun(float3(.46, .70, .96)) * glow * t * .70 / 18 * .00020, t);
     }
-    if (OUT) return float4(lerp(float3(.020, .030, .058), c, exp(-max(t - Count.z - 20, 0) / 330)), t);
+    if (OUT) return float4(lerp(lerp(float3(.020, .030, .058), lerp(float3(.150, .195, .300), float3(.34, .27, .29), saturate(.36 - dir.x * 1.5)), EVE), c, exp(-max(t - Count.z - 20, 0) / lerp(330, 420, EVE))), t);      // the haze in the valleys; towards the evening sun it is golden
     c = lerp(float3(.003, .004, .008), c, exp(-max(t - Count.z - (HOME ? 60 : 10), 0) / 210));
     float beam = 0; if (HOME) { [unroll] for (int m = 0; m < 16; m++) { float3 q = Eye.xyz + dir * (t * .80 + t * .20 * (m + hash(float3(sp.xy, m))) / 16); beam += panes(q) * (.65 + .6 * fbm(q * .06 + float3(0, 0, -Eye.w * .10), 1)); } return float4(c + float3(.42, .64, 1) * beam * t * .20 / 16 * Moon.w * .00115, t); }
     float far = min(t, 700); [unroll] for (int j = 0; j < 14; j++) { float3 q = Eye.xyz + dir * (far * .45 + far * .55 * (j + hash(float3(sp.xy, j))) / 14); float3 l; float r2; float k = shaftAt(q, l, r2); [branch] if (k > .001) beam += k * saturate(1 - q.z / 230) * (.7 + .5 * fbm(q * .05 + float3(0, 0, -Eye.w * .12), 1)); }
     return float4(c + float3(.50, .76, 1) * beam * far * .55 / 14 * .00075 * (1 - Live[0].w), t);      // where there is nothing to see, t is endless
 }
-// ---- ice (material 15, only in caves).  What lies behind it is seen through it, bent by its faces, and bluer the more ice there is in between.  Three steps after the people are in the picture:
+// ---- ice (material 15, in caves and on the summit above the cliffs).  What lies behind it is seen through it, bent by its faces, and bluer the more ice there is in between.  Three steps after the people are in the picture:
 // its skin (what shines on it, frost, cracks inside), how thick it is, and then both laid over the finished picture.
 struct IO { float4 p : SV_Position; float3 w : W; float3 n : N; nointerpolation float4 st : S; };
 IO vsIce(float3 p : POSITION, float4 n : NORMAL, float4 st : COLOR) { IO o; o.w = p; o.p = gone(n) ? float4(0, 0, -9, 1) : place(p); o.n = n.xyz; o.st = st; return o; }      // st: how milky it is, worn edge, a number of its own, height of the floor nearby
@@ -234,14 +246,14 @@ struct IceSkin { float4 top : SV_Target0; float4 bend : SV_Target1; float4 deep 
 IceSkin psIceSkin(IO i)
 {
     clip(i.p.z - Depth.Load(int3(i.p.xy, 0)));                                                                                                // near things have the larger number
-    float3 w = i.w, v = normalize(Eye.xyz - w), n0 = normalize(i.n), q = floor(w * 2) * .5 + .25; float level = smoothstep(.80, .97, n0.z), ground = i.st.w > .998 ? 0 : i.st.w * 255 - 120, high = lerp(1, .08, smoothstep(0, 1, saturate((w.z - ground - 60) / 70)));
+    float3 w = i.w, v = normalize(Eye.xyz - w), n0 = normalize(i.n), q = floor(w * 2) * .5 + .25; float level = smoothstep(.80, .97, n0.z), ground = i.st.w > .998 ? 0 : i.st.w * 255 - 120, high = OUT ? 1 : lerp(1, .08, smoothstep(0, 1, saturate((w.z - ground - 60) / 70)));
     float3 b = float3(perlin(w * .15 + i.st.z * 31), perlin(w * .15 + 57), perlin(w * .15 + 93)) * .60 + float3(perlin(w * .55 + 11), perlin(w * .55 + 71), perlin(w * .55 + 133)) * .34;
-    float3 n = normalize(n0 + b * lerp(.45, .06, level)); n = normalize(n + v * max(.08 - dot(n, v), 0)); float nv = saturate(dot(n, v)); float3 into = refract(-v, n, .763), r = reflect(-v, n), key = normalize(float3(-.45, .55, .70));
-    float3 soft = float3(.16, .17, .34) * .22 + .42 / PI * float3(.40, .50, 1) * (.3 + .7 * saturate(dot(n, key))), shine = .42 * float3(.40, .50, 1) * (pow(saturate(dot(r, key)), 22) * 1.1 + pow(saturate(dot(r, normalize(float3(.5, -.1, .85)))), 60) * .8); float turn = hash(float3(i.p.xy, 7)) * 6.283;
+    float3 n = normalize(n0 + b * lerp(.45, .06, level)); n = normalize(n + v * max(.08 - dot(n, v), 0)); float nv = saturate(dot(n, v)); float3 into = refract(-v, n, .763), r = reflect(-v, n), key = OUT ? Moon.xyz : normalize(float3(-.45, .55, .70));
+    float3 soft = float3(.16, .17, .34) * .22 + .42 / PI * float3(.40, .50, 1) * (.3 + .7 * saturate(dot(n, key))), shine = .42 * float3(.40, .50, 1) * (pow(saturate(dot(r, key)), 22) * 1.1 + pow(saturate(dot(r, normalize(float3(.5, -.1, .85)))), 60) * .8); float turn = hash(float3(i.p.xy, 7)) * 6.283; [branch] if (OUT) { soft = light(w, n, .5, -1, turn) * 1.15; shine *= Moon.w * PI / .42; }
     [loop] for (int k = 0; k < (int)Count.x; k++)
     {
         float3 d = Lamp[k].xyz - w; float r2 = dot(d, d); if (r2 > 190 * 190) continue; float a = sqrt(r2); float3 l = d / a; float e = Lamp[k].w / (4 * PI * PI * max(r2, 800)) * smoothstep(190, 120, a); if (e < .003) continue; e *= dark(w, n, k, turn, 4);
-        float3 tint = Live[k].z > .5 ? float3(.34, .66, 1) : float3(1, .50, .20); soft += tint * e * (.40 + .60 * saturate(.5 + .5 * dot(n, l))); shine += tint * e * (pow(saturate(dot(r, l)), 30) * 1.6 + pow(saturate(dot(r, l)), 240) * 7);
+        float3 tint = Live[k].z > .5 ? float3(.34, .66, 1) : float3(1, .50, .20); if (!OUT) soft += tint * e * (.40 + .60 * saturate(.5 + .5 * dot(n, l))); shine += tint * e * (pow(saturate(dot(r, l)), 30) * 1.6 + pow(saturate(dot(r, l)), 240) * 7);
     }
     float3 sl; float s2, sk = shaftAt(w, sl, s2); if (sk > 0) { float3 e = float3(.55, .78, 1) * ShaftA.w / (4 * PI * PI * s2) * sk; soft += e * (.35 + .65 * saturate(dot(n, sl))); shine += e * pow(saturate(dot(r, sl)), 30) * 1.6; }
     [loop] for (int a0 = 0; a0 < (int)Count.y; a0++) if (Look[a0].w < -1.5 && Look[a0].w > -2.5) { float3 d = w - Who[a0].xyz - float3(0, 0, 22); soft += float3(.03, .13, .19) * alive() * exp(-dot(d, d) / 700) * .8; }      // the ice around it glows with it
