@@ -248,14 +248,19 @@ API int WorldLoadAt(int place, const wchar_t* path, float* head)
          w->cold = id[3] == '1' ? (int)g[5] : 0; w->clear = id[3] == '1' ? g[6] : 0; w->bare = id[3] == '1' ? g[7] : 0; } fclose(f);
     if (!ok) { delete w; return 0; }
     if (id[3] == '2' && ((place & 4) || ((place & 2) && w->panes[3] == 0))) Daylight(*w, (place & 4) != 0); if ((place & 6) && id[3] == '3') w->panes[10] = place & 4 ? 2.f : 1.f;      // in a house the windows then let in the sun, or the grey light of a dull day, instead of the moon
-    struct Tri { unsigned char b[60]; }; Tri* t0 = (Tri*)w->verts.data(); int num = w->count / 3; std::vector<std::pair<int, int>> order(num); std::vector<Tri> sorted(num); const bool icy = id[3] == '1' || (id[3] == '2' && g[5] > .5f);
-    for (int i = 0; i < num; i++) { float* p = (float*)t0[i].b; bool ice = icy && (t0[i].b[15] & 15) == 15; w->ice += ice * 3; order[i] = { ice ? 1 << 30 : (int)floorf((p[1] + 4096) / 48) * 1024 + (int)floorf((p[0] + 4096) / 48), i }; } std::sort(order.begin(), order.end());
+    // The triangles are sorted into squares of 48 units, ice comes last. Counting first how many each square gets takes one pass; a real sort of the town's two million triangles would take most of the loading time.
+    struct Tri { unsigned char b[60]; }; const Tri* t0 = (const Tri*)w->verts.data(); int num = w->count / 3, low = INT_MAX, high = INT_MIN; std::vector<int> square(num); const int ICE = INT_MAX; const bool icy = id[3] == '1' || (id[3] == '2' && g[5] > .5f);
+    for (int i = 0; i < num; i++) { const float* p = (const float*)t0[i].b; if (icy && (t0[i].b[15] & 15) == 15) { square[i] = ICE; w->ice += 3; continue; } int s = (int)floorf((p[1] + 4096) / 48) * 1024 + (int)floorf((p[0] + 4096) / 48); square[i] = s; low = std::min(low, s); high = std::max(high, s); }
+    const long long span = high < low ? 0 : (long long)high - low + 1; if (span > 1 << 24) { delete w; return 0; }
+    std::vector<int> many((size_t)span, 0), next((size_t)span, 0), cell((size_t)span, -1); for (int i = 0; i < num; i++) if (square[i] != ICE) many[square[i] - low]++;
+    int from = 0; for (size_t s = 0; s < (size_t)span; s++) { next[s] = from; if (!many[s]) continue; cell[s] = (int)w->cells.size(); w->cells.push_back({ from * 3, many[s] * 3, { 1e9f, 1e9f, 1e9f }, { -1e9f, -1e9f, -1e9f } }); from += many[s]; }
+    std::vector<unsigned char> sorted(w->verts.size()); Tri* t1 = (Tri*)sorted.data();
     for (int i = 0; i < num; i++)
     {
-        sorted[i] = t0[order[i].second]; if (order[i].first == 1 << 30) continue; if (!i || order[i].first != order[i - 1].first) w->cells.push_back({ i * 3, 0, { 1e9f, 1e9f, 1e9f }, { -1e9f, -1e9f, -1e9f } }); Cell& c = w->cells.back(); c.count += 3;
-        for (int k = 0; k < 3; k++) { float* p = (float*)(sorted[i].b + k * 20); for (int j = 0; j < 3; j++) { c.lo[j] = std::min(c.lo[j], p[j]); c.hi[j] = std::max(c.hi[j], p[j]); } }
+        if (square[i] == ICE) { t1[from++] = t0[i]; continue; } const int s = square[i] - low; t1[next[s]++] = t0[i]; Cell& c = w->cells[cell[s]];
+        for (int k = 0; k < 3; k++) { const float* p = (const float*)(t0[i].b + k * 20); for (int j = 0; j < 3; j++) { c.lo[j] = std::min(c.lo[j], p[j]); c.hi[j] = std::max(c.hi[j], p[j]); } }
     }
-    memcpy(t0, sorted.data(), (size_t)num * 60); head[0] = (float)n[2]; head[1] = (float)n[3]; head[2] = g[0]; head[3] = g[1]; head[4] = g[2]; head[5] = g[3]; head[6] = g[4]; int t = n[0] / 3;
+    w->verts.swap(sorted); head[0] = (float)n[2]; head[1] = (float)n[3]; head[2] = g[0]; head[3] = g[1]; head[4] = g[2]; head[5] = g[3]; head[6] = g[4]; int t = n[0] / 3;
     AcquireSRWLockExclusive(&gLock); place &= 1; delete wNext[place]; wNext[place] = w; wDrop[place] = false; wHide[place] = place ? 0 : 0x5554; ReleaseSRWLockExclusive(&gLock); return t;
 }
 /// Movable parts, for example the lids of chests: bit k set = part k is not there. A map starts with the even parts (the open lids) hidden.

@@ -40,7 +40,7 @@ namespace FF6TwoDHD
         Fx fx; bool fxTried; float fxNear, fxFar, fxFocus, fxLog, frames, framesFrom;
         float lift, liftNorth, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
         int mapId = -1; bool painted, sheetBroken; Transform sheet; UnityEngine.Rendering.CommandBuffer sheetDraw; const int SheetLayer = 23;       // painted: a story scene with one painted picture instead of a map; sheet: what the game colours the whole picture with
-        float nextSprites;
+        float nextSprites, nextLook, veil, askedAt; Material black; FieldMap fieldMap;       // veil: while a 3D map is being read the scene stays black instead of showing the flat original, then it opens up
         readonly List<(Transform t, bool shadow, Transform root, SpriteRenderer r)> sprites = new List<(Transform, bool, Transform, SpriteRenderer)>();
         readonly List<Transform> roots = new List<Transform>(); readonly HashSet<int> taken = new HashSet<int>(), signs = new HashSet<int>(); int crowd, lookFrame, setups; (int, Vector3, float, string) setup; (float up, float north) heldHeight; Transform leadRoot; Vector3 leadAt; Vector2 heldAt; float heldTime = -9f; bool leadMine, leadHeld; Vector2 calmAt, fellAt; float calmFocus, fellMiddle, fellTime = -9f; bool calm; readonly Dictionary<int, (float x, float middle)> fallers = new Dictionary<int, (float, float)>();
         readonly List<Pose> posed = new List<Pose>();
@@ -120,8 +120,9 @@ namespace FF6TwoDHD
             {
                 int n = world.Loading.IsFaulted ? 0 : world.Loading.Result; var h = world.Head;
                 if (n == 0) { Plugin.L.LogError("the 3D map file could not be read"); world = null; }
-                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; if (world.GameW > 0f && world.GameH > 0f) { world.Sx = (world.W - world.GameW) * 0.5f; world.Sy = (world.GameH - world.H) * 0.5f; } world.Ready = true; liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}, moved by {world.Sx:F0},{world.Sy:F0}."); }
+                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; if (world.GameW > 0f && world.GameH > 0f) { world.Sx = (world.W - world.GameW) * 0.5f; world.Sy = (world.GameH - world.H) * 0.5f; } world.Ready = true; Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}, moved by {world.Sx:F0},{world.Sy:F0}."); }
             }
+            LookAhead();
             if (player != null && Time.unscaledTime >= nextSprites) { nextSprites = Time.unscaledTime + 0.25f; FindSprites(); FollowMap(); }
             if (player != null && !reported && Time.unscaledTime > foundAt + 3f) { reported = true; Report(); }
 
@@ -149,8 +150,8 @@ namespace FF6TwoDHD
         /// <summary>A test help: go to another map the way the game's own scripts do it.  True if the journey starts.</summary>
         bool Travel()
         {
-            var a = Plugin.GoTo.Value.Split(','); if (player == null || a.Length != 2 || !int.TryParse(a[0], out int map) || !int.TryParse(a[1], out int point)) return false;
-            var fm = UObject.FindObjectOfType<FieldMap>(); if (fm != null && fm.mapManager != null && fm.mapManager.CurrentMapModel != null && fm.mapManager.CurrentMapModel.mapId == map) return false;       // there already: PutAt may do its work
+            var a = Plugin.GoTo.Value.Split(','); if (player == null || a.Length < 2 || !int.TryParse(a[0], out int map) || !int.TryParse(a[1], out int point)) return false;
+            var fm = UObject.FindObjectOfType<FieldMap>(); if (fm != null && fm.mapManager != null && fm.mapManager.CurrentMapModel != null && fm.mapManager.CurrentMapModel.mapId == map) { var here = UObject.FindObjectOfType<MainGame>(); if (a.Length < 3 || here == null || here.eventProcedure == null) return false; here.eventProcedure.ExecuteScriptFromTimer(a[2].Trim()); Plugin.L.LogInfo($"Scene {a[2].Trim()} starts."); return true; }       // there already: PutAt may do its work
             var game = UObject.FindObjectOfType<MainGame>(); if (game == null || game.eventProcedure == null) { Plugin.L.LogInfo("GoTo works only while playing."); return false; }
             var to = new Last.Map.LoadData(); to.NextMapData(map, point, Last.Map.ViewType.Normal); game.eventProcedure.EventGotoMap(to, false, false); Plugin.L.LogInfo($"On the way to map {map}, entrance {point}."); return true;
         }
@@ -195,7 +196,7 @@ namespace FF6TwoDHD
         /// <summary>Load the 3D landscape for the current map, if one has been built.</summary>
         void FollowMap()
         {
-            var fm = UObject.FindObjectOfType<FieldMap>();
+            var fm = fieldMap = UObject.FindObjectOfType<FieldMap>();
             var model = fm != null && fm.mapManager != null ? fm.mapManager.CurrentMapModel : null;
             if (sheet == null || !sheet.gameObject.activeInHierarchy) { var g = GameObject.Find("FilterTexture"); sheet = g == null ? null : g.transform; }
             if (model == null) return; if (model.mapId == mapId) { if (terrain == null && world == null) painted = GameTiles() == null; return; }
@@ -204,7 +205,7 @@ namespace FF6TwoDHD
             mapId = model.mapId; painted = gameMat == null; DropLand(); int light = 0; if (file != null) try { light = Story.Light(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("time of day: " + e.Message); }
             Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape yet." : "loading " + Path.GetFileName(file) + (light == 1 ? ", by day." : light == 2 ? ", on a dull day." : "")));
             if (file == null) return;
-            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head, 0, light)); world = w; } return; }
+            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head, 0, light)); world = w; askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
             try
             {
                 terrain = new Terrain(file, gameMat, 0);
@@ -427,6 +428,26 @@ namespace FF6TwoDHD
             sheetDraw.Internal_DrawRenderer(r, r.sharedMaterial, 0, -1); var was = RenderTexture.active; RenderTexture.active = cam.targetTexture; Graphics.ExecuteCommandBuffer(sheetDraw); RenderTexture.active = was;
         }
 
+        /// <summary>A change of map is noticed at once, not only with the next look at the people, so that reading the 3D map starts while the picture is still black.</summary>
+        void LookAhead()
+        {
+            if (tilt && world != null && !world.Ready && Time.unscaledTime - askedAt < 6f) veil = 1f; else if (veil > 0f) veil = Mathf.Max(0f, veil - Mathf.Min(Time.unscaledDeltaTime, 0.04f) / 0.35f);
+            if (player == null || fieldMap == null || Time.unscaledTime < nextLook) return; nextLook = Time.unscaledTime + 0.03f;
+            var model = fieldMap.mapManager != null ? fieldMap.mapManager.CurrentMapModel : null; if (model != null && model.mapId != mapId) FollowMap();
+        }
+
+        /// <summary>Black over the scene, under the game's own windows and texts.</summary>
+        void Veil(UCamera cam)
+        {
+            if (veil <= 0f) return;
+            try
+            {
+                if (black == null) black = new Material(Shader.Find("Sprites/Default")); var was = RenderTexture.active; RenderTexture.active = cam.targetTexture; GL.PushMatrix(); GL.LoadOrtho(); black.SetPass(0); GL.Begin(7); GL.Color(new Color(0f, 0f, 0f, veil));
+                GL.Vertex3(0f, 0f, 0f); GL.Vertex3(0f, 1f, 0f); GL.Vertex3(1f, 1f, 0f); GL.Vertex3(1f, 0f, 0f); GL.End(); GL.PopMatrix(); RenderTexture.active = was;
+            }
+            catch (Exception e) { veil = 0f; askedAt = -9f; Plugin.L.LogError("veil: " + e.Message); }
+        }
+
         void ShowLand(bool on)
         {
             if (terrain == null || terrain.Go == null) return;
@@ -554,12 +575,13 @@ namespace FF6TwoDHD
             saved.Remove(id);
             cam.ResetWorldToCameraMatrix(); cam.ResetProjectionMatrix();
             cam.transparencySortMode = s.sort; cam.transparencySortAxis = s.axis; cam.cullingMask = s.mask;
-            if (!s.terrain || cam.name != "CameraTileMap") return;
+            if (cam.name != "CameraTileMap") return; if (!s.terrain) { Veil(cam); return; }
             if (world != null && world.Ready) { try { fx?.EndWorld(); } catch (Exception e) { WorldFailed(e); } } else DrawFx(cam);
             foreach (var p in posed) if (p.t != null) { p.t.localPosition = p.pos; p.t.localRotation = p.rot; p.t.localScale = p.scale; }
             foreach (var g in raised) if (g != null) g.layer = EffectLayer; raised.Clear();
             posed.Clear();
             try { DrawSheet(cam); } catch (Exception e) { Plugin.L.LogError("flash: " + e.Message); sheetBroken = true; }
+            Veil(cam);
         }
 
         [HideFromIl2Cpp] Fx GetFx()
