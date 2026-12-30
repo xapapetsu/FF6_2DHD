@@ -27,8 +27,10 @@ TextureCubeArray<float> Shade : register(t6); Texture2D Scene : register(t1); Te
 SamplerComparisonState Cmp : register(s0); SamplerState Lin : register(s1); SamplerState Pt : register(s2);
 static const float FAR = 320;
 #define NEAR (OUT ? 4.6 : 1.6)
-#define SUNNY (HOME ? PaneH.z : 0)                             // in a house: 1 = it is day outside
-#define EVE (OUT && !FIGHT ? Pane[0].w : 0)                   // under the open sky: 0 = night, 1 = the sun is low, the day turns towards evening
+#define SUNNY (HOME ? saturate(PaneH.z) : 0)                   // in a house: 1 = it is day outside
+#define MURK (HOME ? saturate(PaneH.z - 1) : 0)                // and 1 = that day is dull and foggy
+#define EVE (OUT && !FIGHT ? saturate(Pane[0].w) : 0)         // under the open sky: 0 = night, 1 = the sun is low, the day turns towards evening
+#define GLOOM (OUT && !FIGHT ? saturate(Pane[0].w - 1) : 0)   // and 1 = thick clouds and fog instead of that sun
 
 float hash(float3 p) { p = frac(p * float3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return frac((p.x + p.y) * p.z); }
 float3 grad(float3 p) { p = frac(p * float3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return frac((p.xxy + p.yxx) * p.zyx) * 2 - 1; }
@@ -69,7 +71,7 @@ float3 skin(float3 p, float4 st, int kind)
     float3 q = floor(p * 2) * .5 + .25; float v = fbm(q * .42, 3) * .62 + fbm(q * .07 + 31, 2) * .34 + st.x * .20 + st.y * .07 + st.z * .13;
     if (kind == 5) v = .60 + fbm(q * float3(.10, .16, .3), 2) * .34 - .17 + (st.x - .5) * .16 + (hash(q) - .5) * .05;                                     // snow: broad, soft, a grain here and there
     int k = v < .44 ? 0 : min(1 + (int)((v - .44) / .085), 5); float3 c = RAMP[kind * 6 + k]; if (kind == 5 && hash(q * 1.7 + 3) > .9965) c = 1.5;
-    if (kind == 0 && OUT) return c * lerp(float3(.86, .92, 1.18), float3(.72, .90, 1.08), EVE);
+    if (kind == 0 && OUT) return c * lerp(lerp(float3(.86, .92, 1.18), float3(.72, .90, 1.08), EVE), float3(.76, .76, .79), GLOOM);
     if (FIGHT && kind == 16)                                                                                     // crystals: every one has its own blue, cyan or violet, with veins and bright edges
     {
         float g = st.x * 4.4 + fbm(q * .55 + st.z * 9, 1) * 1.7 - 1.35 + st.z * 1.1; k = clamp((int)g, 0, 5); c = RAMP[96 + k]; float grey = dot(c, float3(.25, .5, .25)); return st.y > .82 ? lerp(c, float3(.95, .52, 1.45) * grey, .8) : st.y > .55 ? c * float3(1.2, .80, 1.05) : c;
@@ -137,20 +139,20 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     if (FIGHT && !OUT) sum = More.w * (Moon.w > 0 ? Moon.xyz * (.62 + .38 * n.z + saturate(dot(n, normalize(float3(-.50, -.62, .60))))) : float3(.15, .165, .27) * (.62 + .38 * n.z) + float3(.15, .18, .29) * saturate(dot(n, normalize(float3(-.50, -.62, .60)))));
     else if (HOME)
     {
-        sum = float3(.175, .150, .185) * .30 * (.72 + .28 * n.z) + .20 / PI * float3(.62, .60, 1) * saturate(dot(n, normalize(float3(-.35, -.55, .75)))); sum *= 1 + .7 * SUNNY;
-        float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap)); [branch] if (c > 0) { float s = panes(p + n * .3); [branch] if (s > .01) sum += Moon.w * lerp(float3(.42, .62, 1), float3(3.1, 2.3, 1.5), SUNNY) * c * s * body(p, p + Moon.xyz * 160, me); }
+        sum = float3(.175, .150, .185) * .30 * (.72 + .28 * n.z) + .20 / PI * float3(.62, .60, 1) * saturate(dot(n, normalize(float3(-.35, -.55, .75)))); sum *= 1 + .7 * SUNNY - .35 * MURK;
+        float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap)); [branch] if (c > 0) { float s = panes(p + n * .3); [branch] if (s > .01) sum += Moon.w * lerp(lerp(float3(.42, .62, 1), float3(3.1, 2.3, 1.5), SUNNY), float3(.62, .64, .66), MURK) * c * s * body(p, p + Moon.xyz * 160, me); }
     }
     else if (!OUT) sum = float3(.16, .17, .34) * .22 * (.75 + .25 * n.z) + .42 / PI * float3(.40, .50, 1) * saturate(dot(n, normalize(float3(-.45, .55, .70))));
     else
     {
         float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap));
-        [branch] if (c > 0) { float3 q = mul(MoonVP, float4(p + n * .5, 1)).xyz; float s = 0; [unroll] for (int k = 0; k < 8; k++) s += MoonS.SampleCmpLevelZero(Cmp, q.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, q.z); if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : lerp(float3(.50, .66, 1), float3(1, .78, .58), EVE)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
+        [branch] if (c > 0) { float3 q = mul(MoonVP, float4(p + n * .5, 1)).xyz; float s = 0; [unroll] for (int k = 0; k < 8; k++) s += MoonS.SampleCmpLevelZero(Cmp, q.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, q.z); if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : lerp(lerp(float3(.50, .66, 1), float3(1, .78, .58), EVE), float3(1, .94, .86), GLOOM)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
         [loop] for (int j = 0; j < SKY; j++)
         {
             float e = saturate((dot(n, Sky[j].xyz) + wrap) / (1 + wrap)); if (e <= 0) continue; float3 q = mul(SkyVP[j], float4(p + n * 1.2, 1)).xyz;
-            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q.z); sum += Sky[j].w * lerp(float3(.34, .43, .78), float3(.36, .48, .76), EVE) * e * a * .5;
+            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q.z); sum += Sky[j].w * lerp(lerp(float3(.34, .43, .78), float3(.36, .48, .76), EVE), float3(.50, .50, .53), GLOOM) * e * a * .5;
         }
-        sum += lerp(float3(.030, .036, .062), float3(.055, .068, .108), EVE) * (.7 + .3 * n.z);
+        sum += lerp(lerp(float3(.030, .036, .062), float3(.055, .068, .108), EVE), float3(.040, .040, .046), GLOOM) * (.7 + .3 * n.z);
     }
     [loop] for (int i = 0; i < (int)Count.x; i++)
     {
@@ -169,7 +171,7 @@ float4 vsShadow(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return w
 float4 vsDepth(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return gone(n) ? float4(0, 0, -9, 1) : place(p); }
 [earlydepthstencil] float4 psWorld(VO i) : SV_Target
 {
-    int kind = what(i.n); if (kind == 4 && i.st.z > .2 && i.st.z < .4) { float2 g = floor(float2(i.w.x, i.w.z + i.w.y) * 2) * .5; return float4(float3(.055, .115, .29) * (.75 + .55 * perlin(float3(g * .21, 5)) + 1.3 * i.st.x) * lerp(1, .22, EVE) + float3(.34, .30, .16) * SUNNY, 1); } if (kind == 4 && !OUT && !HOME && !(i.st.z > .998 && abs(i.st.y - .051) < .004)) return float4(float3(1, .36, .075) * 7, 1);      // in a cave only what glow() marked is an open fire
+    int kind = what(i.n); if (kind == 4 && i.st.z > .2 && i.st.z < .4) { float2 g = floor(float2(i.w.x, i.w.z + i.w.y) * 2) * .5; return float4(lerp(float3(.055, .115, .29), float3(.085, .095, .115), max(GLOOM, MURK)) * (.75 + .55 * perlin(float3(g * .21, 5)) + 1.3 * i.st.x) * lerp(1, .22, EVE) + lerp(float3(.34, .30, .16), float3(.115, .12, .10), MURK) * SUNNY, 1); } if (kind == 4 && !OUT && !HOME && !(i.st.z > .998 && abs(i.st.y - .051) < .004)) return float4(float3(1, .36, .075) * 7, 1);      // in a cave only what glow() marked is an open fire
     if (kind == 4 && i.st.z > .5 && i.st.y < .1) return float4(embers(i.w, i.st.xyz) * (HOME ? .8 : 1), 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1), 1); } float3 n = normalize(i.n.xyz); float turn = hash(float3(i.p.xy, 3)) * 6.283;
     float foot = 1; [loop] for (int k = 0; k < (int)Count.y; k++) { float2 d = i.w.xy - Who[k].xy; if (abs(i.w.z - Who[k].z) < 5.4 && Look[k].w > 0) foot *= 1 - (FIGHT ? .80 : .62) * exp(-dot(d, d) / (Who[k].w * Who[k].w * .55)); }      // people press a soft shadow into the floor
     [branch] if (OUT && !FIGHT && Pane[1].x > 0 && kind == 5 && n.z > .4)                                                                    // footprints: small hollows in the snow, see snow.h
@@ -204,6 +206,20 @@ float3 there(float2 uv, float d) { float4 q = mul(Inv, float4(uv * float2(2, -2)
 float3 lin(float3 c) { return c < .04045 ? c / 12.92 : pow((c + .055) / 1.055, 2.4); }
 
 float alive() { return 1.05 + .25 * sin(Eye.w * 1.25) + .07 * sin(Eye.w * 3.1); }
+// a dull day: fog lies in the streets and drifts with the wind.  It is thin around the player and thick further away, and open fires glow in it
+float3 fog(float3 c, float3 dir, float t, float2 px)
+{
+    float a = max(Count.z - 190, 0), b = min(t, Count.z + 620), base = Eye.z - Count.z * .669, thick = max(t - Count.z + 40, 0) / 330; float3 fire = 0;      // base: how high the ground lies where the picture is sharp
+    if (dir.z < -.01) a = max(a, (base + 140 - Eye.z) / dir.z);      // above that the air is clear
+    [branch] if (b > a)
+    {
+        float sum = 0; [unroll] for (int m = 0; m < 8; m++) { float3 q = Eye.xyz + dir * (a + (b - a) * (m + .5 + .3 * (hash(float3(px, m)) - .5)) / 8); sum += exp(-max(q.z - base, 0) / 46) * smoothstep(.42, .68, fbm(float3(q.xy * float2(.0065, .0100) + Eye.w * float2(-.060, .010), q.z * .014 + Eye.w * .02), 1)); }
+        thick += sum / 8 * (b - a) * .0062;
+    }
+    [loop] for (int i = 0; i < (int)Count.x; i++) { float3 l = Lamp[i].xyz - Eye.xyz; float k = dot(l, dir), h = max(length(l - dir * k), 5); fire += float3(1, .50, .17) * abs(Lamp[i].w) * (atan((t - k) / h) + atan(k / h)) / h; }
+    float3 q2 = Eye.xyz + dir * min(t, Count.z + 520); float3 air = float3(.098, .096, .104) * (.50 + 1.0 * fbm(float3(q2.xy * float2(.0042, .0070) + Eye.w * float2(-.022, .004), Eye.w * .012), 2));      // seen from above it is a slow sea of clouds, and what lies below can still be guessed
+    return lerp(air, c, exp(-min(thick, 2.3))) + fire * 1e-6;
+}
 // people, haze and the cold beam on top of the lit cave. Alpha keeps the distance for the lens blur.
 float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
@@ -227,9 +243,10 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         [unroll] for (int m2 = 0; m2 < 18; m2++) { float3 q = Eye.xyz + dir * (t * .30 + t * .70 * (m2 + hash(float3(sp.xy, m2))) / 18); float3 l; float r2; float k = shaftAt(q, l, r2); [branch] if (k > .001) glow += k * (.45 + 1.1 * fbm(q * float3(.030, .030, .012) + float3(0, 0, -Eye.w * .05), 1)); }
         return float4(c + sun(float3(.46, .70, .96)) * glow * t * .70 / 18 * .00020, t);
     }
+    [branch] if (GLOOM > 0) return float4(fog(c, dir, t, sp.xy), t);
     if (OUT) return float4(lerp(lerp(float3(.020, .030, .058), lerp(float3(.150, .195, .300), float3(.34, .27, .29), saturate(.36 - dir.x * 1.5)), EVE), c, exp(-max(t - Count.z - 20, 0) / lerp(330, 420, EVE))), t);      // the haze in the valleys; towards the evening sun it is golden
     c = lerp(float3(.003, .004, .008), c, exp(-max(t - Count.z - (HOME ? 60 : 10), 0) / 210));
-    float beam = 0; if (HOME) { [unroll] for (int m = 0; m < 16; m++) { float3 q = Eye.xyz + dir * (t * .80 + t * .20 * (m + hash(float3(sp.xy, m))) / 16); beam += panes(q) * (.65 + .6 * fbm(q * .06 + float3(0, 0, -Eye.w * .10), 1)); } return float4(c + lerp(float3(.42, .64, 1), float3(1.1, .86, .60), SUNNY) * beam * t * .20 / 16 * Moon.w * .00115, t); }
+    float beam = 0; if (HOME) { [unroll] for (int m = 0; m < 16; m++) { float3 q = Eye.xyz + dir * (t * .80 + t * .20 * (m + hash(float3(sp.xy, m))) / 16); beam += panes(q) * (.65 + .6 * fbm(q * .06 + float3(0, 0, -Eye.w * .10), 1)); } return float4(c + lerp(lerp(float3(.42, .64, 1), float3(1.1, .86, .60), SUNNY), float3(.40, .41, .42), MURK) * beam * t * .20 / 16 * Moon.w * .00115, t); }
     float far = min(t, 700); [unroll] for (int j = 0; j < 14; j++) { float3 q = Eye.xyz + dir * (far * .45 + far * .55 * (j + hash(float3(sp.xy, j))) / 14); float3 l; float r2; float k = shaftAt(q, l, r2); [branch] if (k > .001) beam += k * saturate(1 - q.z / 230) * (.7 + .5 * fbm(q * .05 + float3(0, 0, -Eye.w * .12), 1)); }
     return float4(c + float3(.50, .76, 1) * beam * far * .55 / 14 * .00075 * (1 - Live[0].w), t);      // where there is nothing to see, t is endless
 }

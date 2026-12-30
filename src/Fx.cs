@@ -47,8 +47,8 @@ namespace FF6TwoDHD
         void Hand(RenderTexture rt) { if (pictureId != rt.GetInstanceID() || pictureW != rt.width) { picture = rt.GetNativeTexturePtr(); pictureId = rt.GetInstanceID(); pictureW = rt.width; } }
 
         /// <summary>Reads a rebuilt map. Safe to call away from the main thread, because nothing in it touches Unity.</summary>
-        /// <summary>place: 0 = the map, 1 = the battlefield. byDay: a place under the open sky that was built for the night is shown in daylight.</summary>
-        public int LoadWorld(string file, float[] head, int place = 0, bool byDay = false) { worldPrints(Plugin.PrintSeconds.Value); fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(place + (byDay ? 2 : 0), f, h); }
+        /// <summary>place: 0 = the map, 1 = the battlefield. light: 0 = as it was built, 1 = by day, 2 = on a dull and foggy day, see Story.</summary>
+        public int LoadWorld(string file, float[] head, int place = 0, int light = 0) { worldPrints(Plugin.PrintSeconds.Value); fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(place + light * 2, f, h); }
         public void DropWorld(int place = 0) { StopWorld(place); worldUnload(place); }
         /// <summary>Which movable parts of the map stay unseen: one bit for each part, 1 to 7.</summary>
         public void SetParts(int hide) => worldParts(hide);

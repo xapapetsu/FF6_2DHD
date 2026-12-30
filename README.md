@@ -23,6 +23,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|
 | ![The south gate in low sunlight, with the furnace burning and the lantern out](docs/narshe_day_gate.jpg) | ![Roofs and streets in low sunlight](docs/narshe_day_square.jpg) |
 
+| The town in the World of Ruin | The summit in the World of Ruin |
+|---|---|
+| ![The square on a dull day, with fog in the streets and a furnace glowing in it](docs/narshe_ruin_square.jpg) | ![The rope bridge above a sea of fog](docs/narshe_ruin_summit.jpg) |
+
 | The cliffs: the snow field | The cliffs: the maze of ways |
 |---|---|
 | ![The snow field with a dead tree and a lantern that is off by day](docs/narshe_cliffs_top.jpg) | ![Ways and steps between bare rocks](docs/narshe_cliffs_maze.jpg) |
@@ -110,7 +114,7 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | The mine late in the story (maps 632 to 639) | The game switches to second copies of the maps 323 to 327, 317, 322 and 321 then. They show the same 3D places. Tried in the game: going into each of them, the walk up through the gate, which is broken open by then, the walk to the frozen fall, and one fight with the enemies of that time. Not tried: their chests |
 | Narshe Cliffs (map 19) | Fully built in 3D, with real heights: the way up from the town, the maze of ways and steps between bare rocks, and the snow field at the top. It is lit by a low sun, as day turns to evening, and the lantern is off. Tried in the game with Terra: the snow field, the way to the summit and back, and the way down to the town and back. Not tried: walking through the maze, and the battle against Kefka's soldiers |
 | The summit with the frozen esper (map 20) | Fully built in 3D, with real heights: two crags, the rope bridge between them, the esper in its block of ice, and Narshe with its lights far below. Tried in the game with Terra: over the bridge to the esper, and the way out to the cliffs and back. Not tried: the story scenes up there |
-| Time of day | The original keeps the same picture of Narshe all through the story and changes the mood with music and sound. Here the light follows the story too: the town, its upper end and the four houses with windows are dark until the heroes meet again before the battle on the cliffs. From then on it is day turning to evening: lanterns are out, windows are dark, only the furnaces burn. Tried in the game: the gate, the main street, Arvis's house, the upper end and the way to the cliffs and back by day, and the switch back to night. Not tried: the story scenes by day. Late in the story, when the original lays fog over the town, it is night again for now; the fog is still missing in 3D |
+| Time of day | The original keeps the same picture of Narshe all through the story and changes the mood with music and sound. Here the light follows the story's own events too. **Night:** the invasion at the beginning, until Terra and Locke escape from the mine. **Day:** from the moment they step out into the town, a low sun as day turns to evening; lanterns are out, windows are dark, only the furnaces burn. **World of Ruin:** a dull day without sun, with fog drifting through the streets. The town, its upper end and the four houses with windows have all three; the cliffs and the summit have their own light and turn dull and foggy in the World of Ruin. Tried in the game: all three in the town, by day and in the fog also the upper end and one house, and the cliffs and the summit in the fog. For the World of Ruin the story was moved forward by hand, nobody has played up to it yet. Not tried: the escape itself and the other story scenes in their new light |
 | Footprints | Whoever walks through snow outdoors leaves prints. The snow fills them in again after a minute and a half. Tried in the game on the cliffs and on the summit |
 | Story scenes with one painted picture, such as the fight with the frozen esper (map 580) | Shown as the original draws them, not tilted |
 | Everywhere else | The original flat map, tilted |
@@ -186,7 +190,7 @@ Back up your saves before you try a mod.
 | F9 | Save a screenshot |
 | F10 | Film the next 720 frames (raw pictures, together about 280 MB), or stop filming |
 
-Settings are in `BepInEx\config\ff6.twodhd.test.cfg`. `TimeOfDay` there can keep Narshe always by day or always by night. The folder for screenshots and films is set there too.
+Settings are in `BepInEx\config\ff6.twodhd.test.cfg`. `TimeOfDay` there can keep Narshe always by night, always by day or always dull and foggy. The folder for screenshots and films is set there too.
 
 ## How it works
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.

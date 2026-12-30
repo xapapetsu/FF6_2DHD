@@ -5,7 +5,7 @@ using BepInEx.Unity.IL2CPP;
 
 namespace FF6TwoDHD
 {
-    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.23.0")]
+    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.24.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource L;
@@ -29,7 +29,7 @@ namespace FF6TwoDHD
             FeetSouth = Config.Bind("Characters", "FeetSouth", 0f, "Moves characters south of the spot where the game puts their feet.");
             PrintSeconds = Config.Bind("Footprints", "Seconds", 90f, "How long footprints stay before the snow fills them in. 0 turns them off.");
             TerrainDir = Config.Bind("Landscape", "Folder", System.IO.Path.Combine(Paths.PluginPath, "FF6TwoDHD", "maps"), "Where the built landscapes are.");
-            TimeOfDay = Config.Bind("Landscape", "TimeOfDay", "story", "story: places such as the town of Narshe are shown by night or by day, as it fits the story. night or day: always like that.");
+            TimeOfDay = Config.Bind("Landscape", "TimeOfDay", "story", "story: places such as the town of Narshe are shown by night, by day or on a dull and foggy day, as it fits the story. night, day or gloom: always like that.");
             Cameras = Config.Bind("View", "Cameras", "auto", "auto, or a comma separated list of camera object names to tilt.");
             BlockTiles = Config.Bind("Block", "SizeInTiles", 2f, "Size of the test block, in map tiles.");
             TryMap = Config.Bind("Debug", "TryMap", "", "For testing: draw this rebuilt map (for example Map_30011_2) on whatever map the player is on. Empty is normal.");
