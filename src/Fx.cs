@@ -63,6 +63,12 @@ namespace FF6TwoDHD
             if (hooked[place] != cam) { StopWorld(place); cam.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, before[place]); hooked[place] = cam; }
             begun[place] = true;
         }
+        /// <summary>Call just before the map camera draws a story scene with a painted picture. The 3D place is finished at once, and after that nothing of it hides what the game draws.</summary>
+        public void DrawBehind(UnityEngine.Camera cam, Matrix4x4 toPicture, Vector3 eye, float focus, float[] people, int count)
+        {
+            BeginWorld(cam, toPicture, eye, focus, people, count); if (!begun[0]) return; begun[0] = false;
+            before[0].IssuePluginEvent(callback, 3 + slots[0] * 256); before[0].ClearRenderTarget(true, false, Color.clear); Asked++;
+        }
         /// <summary>Call when the map camera has drawn everything.</summary>
         public void EndWorld(int place = 0) { if (!begun[place]) return; begun[place] = false; GL.IssuePluginEvent(callback, 3 + place * 2 + slots[place] * 256); GL.InvalidateState(); Asked++; }
         public void StopWorld(int place = 0) { if (hooked[place] != null) hooked[place].RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, before[place]); hooked[place] = null; begun[place] = false; }

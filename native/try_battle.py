@@ -1,11 +1,12 @@
 """Draw a battlefield with the add-on, outside the game, cut out what the game shows of it, and stand fighters on it.  try_battle.py <work folder> <out.png>     fight.json in the work folder: [[picture, x, y of the feet, width of the body], ...] in the game's own battle units, 0, 0 = middle, y up"""
 import cv2, json, math, numpy as np, os, re, struct, subprocess, sys
-here = os.path.dirname(os.path.abspath(__file__)); work, dst = sys.argv[1:3]; tmp = os.path.splitext(dst)[0]; fight = json.load(open(work+'/fight.json')) if os.path.exists(work+'/fight.json') else []
+here = os.path.dirname(os.path.abspath(__file__)); work, dst = sys.argv[1:3]; tmp = os.path.splitext(dst)[0]; fight = json.load(open(work+'/fight.json')) if os.path.exists(work+'/fight.json') else []; flames = json.loads(os.environ.get('FLAMES', '[]'))      # FLAMES=[[x, y, height, strength], ...]: somebody flares up there
 pitch, fov, tall = struct.unpack('<3f', open(work+'/battle.world', 'rb').read(48)[28:40]); D = tall/2/math.tan(math.radians(fov/2)); r = math.radians(pitch); E = np.array((0, -D*math.cos(r), D*math.sin(r))); F, U = np.array((0, math.cos(r), -math.sin(r))), np.array((0, math.sin(r), math.cos(r)))
 def foot(x, y): d = F*D+U*y+np.array((x, 0, 0)); return E+d*(-E[2]/d[2])                                     # the place on the floor that is seen at this point
 with open(tmp+'.cast', 'wb') as f:
-    f.write(struct.pack('<i', len(fight)))
+    f.write(struct.pack('<i', len(fight)+len(flames)))
     for n, x, y, w in fight: p = foot(x, y); f.write(struct.pack('<2i4fi', int(w*2.2), 24, p[0], -p[1], -.5, 0, 0)+bytes(int(w*2.2)*24*4))
+    for x, y, z, power in flames: p = foot(x, y); f.write(struct.pack('<2i4fi', 1, 1, p[0], 6-p[1], z, 0, power)+bytes(4))
 env = dict(os.environ, BATTLE='1'); p = subprocess.run([here+'/bin/try_world.exe', os.environ.get('ADDON', here+'/bin/ff6fx.dll'), work+'/battle.world', tmp+'.cast', tmp+'.raw', '0', '0', '0'], capture_output=True, text=True, env=env); s = p.stdout+p.stderr
 print(' '.join(re.findall(r'loaded \d+ triangles|average [\d.]+ ms, slowest [\d.]+ ms|driver complaints: \d+|RESULT \w+', s)) or s[-500:])
 if os.path.exists(tmp+'.raw'):

@@ -10,6 +10,25 @@ using UObject = UnityEngine.Object;
 
 namespace FF6TwoDHD
 {
+    /// <summary>The camera of a battlefield: low, and looking at the spot where the middle of the fight stands. The place is measured as the fight is, with z up.</summary>
+    class Lens
+    {
+        readonly Vector3 ahead, up; readonly Matrix4x4 view; readonly float fov; public readonly Vector3 Eye; public readonly float Distance;
+
+        /// <summary>head: what the .world file says, see Fx.LoadWorld.</summary>
+        public Lens(float[] head)
+        {
+            float r = head[4] * Mathf.Deg2Rad; fov = head[5]; Distance = head[6] / 2f / Mathf.Tan(fov * Mathf.Deg2Rad / 2f); ahead = new Vector3(0f, Mathf.Cos(r), -Mathf.Sin(r)); up = new Vector3(0f, Mathf.Sin(r), Mathf.Cos(r)); Eye = ahead * -Distance;
+            view = Matrix4x4.identity; view.SetRow(1, new Vector4(up.x, up.y, up.z, -Vector3.Dot(up, Eye))); view.SetRow(2, new Vector4(-ahead.x, -ahead.y, -ahead.z, Vector3.Dot(ahead, Eye)));
+        }
+
+        /// <summary>part: which part of the painted background the picture shows. Unchanged it is all of it.</summary>
+        public Matrix4x4 ToPicture(Matrix4x4 part) => GL.GetGPUProjectionMatrix(part * Matrix4x4.Perspective(fov, 2f, Distance * .2f, Distance * 4f), true) * view;
+
+        /// <summary>The spot on the floor that is seen where the fight has x, y.</summary>
+        public Vector3 Floor(float x, float y) { var d = ahead * Distance + up * y + new Vector3(x, 0f, 0f); return d.z > -1f ? new Vector3(x, 400f, 0f) : Eye + d * (-Eye.z / d.z); }
+    }
+
     /// <summary>
     /// Fights in 3D places. The game takes a photo of its flat background with a camera of its own and shows that photo behind the fighters. Here the 3D place is drawn into the
     /// photo instead, so everything the game does with its background (waves, flashes, fading) goes on working, and heroes, enemies and menus stay as they are.
@@ -19,7 +38,7 @@ namespace FF6TwoDHD
         const string PhotoCamera = "CameraBattlebackGround", FightCamera = "CameraBattle"; const int Scale = 5, Nothing = 1 << 31;
         readonly float[] head = new float[7], people = new float[32 * 8]; readonly Dictionary<int, string> names = new Dictionary<int, string>(); readonly List<Fighter> fighters = new List<Fighter>(), flat = new List<Fighter>();
         readonly List<(RenderTexture rt, int w, int h, int depth, FilterMode f)> enlarged = new List<(RenderTexture, int, int, int, FilterMode)>();
-        readonly List<Backdrop> drops = new List<Backdrop>(); Task<int> loading; string wanted = "", place = "", shown = ""; bool on, ready, drawing; float nextLook, nextSearch, nextCount, asked; UCamera photo, stage; Rect whole; int mask; CameraClearFlags flags; Matrix4x4 toPicture; Vector3 eye, ahead, up; float distance;
+        readonly List<Backdrop> drops = new List<Backdrop>(); Task<int> loading; string wanted = "", place = "", shown = ""; bool on, ready, drawing; float nextLook, nextSearch, nextCount, asked; UCamera photo, stage; Rect whole; int mask; CameraClearFlags flags; Lens lens; Matrix4x4 toPicture;
 
         public bool Fighting => photo != null && photo.isActiveAndEnabled;
         public string Status => $"3D place '{place}' ready {ready}, fight on {Fighting}, showing '{Shown()}', {fighters.Count} fighters, larger pictures {enlarged.Count}";
@@ -41,7 +60,7 @@ namespace FF6TwoDHD
             if (loading != null && loading.IsCompleted)
             {
                 int n = loading.IsFaulted ? 0 : loading.Result; loading = null; ready = n > 0; if (!ready) place = "";
-                Plugin.L.LogInfo(ready ? $"Fight in 3D ready: {place}, {n} triangles, after {now - asked:F1} s." : "the 3D place for this fight could not be read"); if (ready) Aim();
+                Plugin.L.LogInfo(ready ? $"Fight in 3D ready: {place}, {n} triangles, after {now - asked:F1} s." : "the 3D place for this fight could not be read"); if (ready) { lens = new Lens(head); toPicture = lens.ToPicture(Matrix4x4.identity); }
             }
             if (on && now >= nextLook)
             {
@@ -59,17 +78,6 @@ namespace FF6TwoDHD
             if (on && ready && Fighting && shown == place) Enlarge(); else if (enlarged.Count > 0 && (!on || Fighting)) Restore(fx);
             if (!Fighting && fighters.Count > 0) { fighters.Clear(); Unhide(); }
         }
-
-        /// <summary>The camera of the 3D place: low, and looking at the spot where the middle of the fight stands. The place is measured as the fight is, with z up.</summary>
-        void Aim()
-        {
-            float r = head[4] * Mathf.Deg2Rad; distance = head[6] / 2f / Mathf.Tan(head[5] * Mathf.Deg2Rad / 2f); ahead = new Vector3(0f, Mathf.Cos(r), -Mathf.Sin(r)); up = new Vector3(0f, Mathf.Sin(r), Mathf.Cos(r)); eye = ahead * -distance;
-            var view = Matrix4x4.identity; view.SetRow(1, new Vector4(up.x, up.y, up.z, -Vector3.Dot(up, eye))); view.SetRow(2, new Vector4(-ahead.x, -ahead.y, -ahead.z, Vector3.Dot(ahead, eye)));
-            toPicture = GL.GetGPUProjectionMatrix(Matrix4x4.Perspective(head[5], 2f, distance * .2f, distance * 4f), true) * view;
-        }
-
-        /// <summary>The spot on the floor that is seen where the fight has x, y.</summary>
-        Vector3 Floor(float x, float y) { var d = ahead * distance + up * y + new Vector3(x, 0f, 0f); return d.z > -1f ? new Vector3(x, 400f, 0f) : eye + d * (-eye.z / d.z); }
 
         void Enlarge()
         {
@@ -99,11 +107,11 @@ namespace FF6TwoDHD
             {
                 if (n == 32) break; var r = e == null ? null : e.MeshRenderer; if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
                 var m = r.sharedMaterial; float there = m != null && m.HasProperty("_Alpha") ? Mathf.Clamp01(m.GetFloat("_Alpha")) : 1f;      // a defeated enemy stays, only invisible
-                var b = r.bounds; float wide = b.extents.x * .55f * there; if (wide < 1f || Mathf.Abs(b.center.x) > 220f) continue; var p = Floor(b.center.x, b.min.y); int k = n++ * 8;
+                var b = r.bounds; float wide = b.extents.x * .55f * there; if (wide < 1f || Mathf.Abs(b.center.x) > 220f) continue; var p = lens.Floor(b.center.x, b.min.y); int k = n++ * 8;
                 people[k] = p.x; people[k + 1] = p.y; people[k + 2] = .1f; people[k + 3] = wide; people[k + 4] = Mathf.Min(b.size.y * .75f, 60f); people[k + 5] = 0f; people[k + 6] = wide; people[k + 7] = people[k + 4];
             }
             mask = cam.cullingMask; flags = cam.clearFlags; cam.cullingMask = Nothing; cam.clearFlags = CameraClearFlags.SolidColor; drawing = true;      // the flat background stays out of the picture
-            fx.BeginWorld(cam, toPicture, eye, distance, people, n, 1); return true;
+            fx.BeginWorld(cam, toPicture, lens.Eye, lens.Distance, people, n, 1); return true;
         }
 
         /// <summary>After a camera has drawn.</summary>

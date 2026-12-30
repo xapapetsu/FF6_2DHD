@@ -17,20 +17,15 @@ namespace FF6TwoDHD
         /// <summary>What light a map has now: 0 = as it was built, 1 = day, 2 = a dull and foggy day. In maps.txt a line may end with rules such as "| day 1:14 | gloom 2:41". A rule holds once all its marks are set, and as long as none with a ! in front is; the last rule that holds counts.</summary>
         public static int Light(string folder, int mapId)
         {
-            var wish = Plugin.TimeOfDay.Value.Trim().ToLowerInvariant(); var list = Path.Combine(folder, "maps.txt"); if (wish == "night" || !File.Exists(list)) return 0;
-            foreach (var line in File.ReadAllLines(list))
+            var wish = Plugin.TimeOfDay.Value.Trim().ToLowerInvariant(); var parts = wish == "night" ? null : Terrain.LineFor(folder, mapId); int light = 0; if (parts == null) return 0;
+            for (int r = 1; r < parts.Length; r++)
             {
-                var parts = line.Split('|'); int eq = parts[0].IndexOf('='), light = 0; if (parts.Length < 2 || eq < 0 || parts[0].Substring(0, eq).Trim() != mapId.ToString()) continue;
-                for (int r = 1; r < parts.Length; r++)
-                {
-                    var words = parts[r].Split((char[])null, StringSplitOptions.RemoveEmptyEntries); if (words.Length == 0) continue;
-                    int kind = words[0] == "day" ? 1 : words[0] == "gloom" ? 2 : throw new FormatException($"'{words[0]}' is not a kind of light"); bool holds = wish == words[0];
-                    if (wish != "day" && wish != "gloom") { holds = true; for (int i = 1; i < words.Length; i++) { bool not = words[i][0] == '!'; if (Mark(not ? words[i].Substring(1) : words[i], out _, out _) == not) holds = false; } }
-                    if (holds) light = kind;
-                }
-                return light;
+                var words = parts[r].Split((char[])null, StringSplitOptions.RemoveEmptyEntries); if (words.Length == 0) continue;
+                int kind = words[0] == "day" ? 1 : words[0] == "gloom" ? 2 : throw new FormatException($"'{words[0]}' is not a kind of light"); bool holds = wish == words[0];
+                if (wish != "day" && wish != "gloom") { holds = true; for (int i = 1; i < words.Length; i++) { bool not = words[i][0] == '!'; if (Mark(not ? words[i].Substring(1) : words[i], out _, out _) == not) holds = false; } }
+                if (holds) light = kind;
             }
-            return 0;
+            return light;
         }
 
         /// <summary>A test help: set marks, for example "1:64=1 2:41=0".</summary>

@@ -15,16 +15,19 @@ namespace FF6TwoDHD
         readonly Mesh mesh; readonly Texture2D tex; readonly Material mat;
         readonly byte[] snow; readonly int pad, step, snowW, snowH;
 
-        /// <summary>Find the landscape for a map id through maps.txt, which holds lines like 19=Map_20030. What follows after a | is about the light, see Story.</summary>
+        /// <summary>What maps.txt says about a map id, cut at every |. It holds lines like 19=Map_20030. What follows after the first | is about the light, see Story, or for a painted scene about the camera, see Stage.</summary>
+        public static string[] LineFor(string folder, int mapId)
+        {
+            var list = Path.Combine(folder, "maps.txt"); if (!File.Exists(list)) return null;
+            foreach (var line in File.ReadAllLines(list)) { var parts = line.Split('|'); int eq = parts[0].IndexOf('='); if (eq > 0 && parts[0].Substring(0, eq).Trim() == mapId.ToString()) return parts; }
+            return null;
+        }
+
+        /// <summary>Find the landscape for a map id.</summary>
         public static string FileFor(string folder, int mapId)
         {
-            var list = Path.Combine(folder, "maps.txt");
-            if (!File.Exists(list)) return null;
-            foreach (var line in File.ReadAllLines(list))
-            {
-                var p = line.Split('|')[0].Split('=');
-                if (p.Length == 2 && p[0].Trim() == mapId.ToString()) { foreach (var end in new[] { ".world", ".terrain" }) { var f = Path.Combine(folder, p[1].Trim() + end); if (File.Exists(f)) return f; } return null; }
-            }
+            var parts = LineFor(folder, mapId); if (parts == null) return null; var name = parts[0].Substring(parts[0].IndexOf('=') + 1).Trim();
+            foreach (var end in new[] { ".world", ".terrain" }) { var f = Path.Combine(folder, name + end); if (File.Exists(f)) return f; }
             return null;
         }
 

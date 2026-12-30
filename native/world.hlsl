@@ -102,7 +102,8 @@ float body(float3 p, float3 l, int skip)
     float s = 1; float3 d = l - p;
     [loop] for (int i = 0; i < (int)Count.y; i++)
     {
-        if (i == skip || Look[i].w < 0) continue; float3 a = Who[i].xyz; float w = Who[i].w * .62, h = Look[i].w * .9; float2 m = a.xy - p.xy; float t = saturate(dot(m, d.xy) / max(dot(d.xy, d.xy), .01)); float3 c = p + d * t; float gap = length(c.xy - a.xy);
+        if (i == skip || Look[i].w < 0) continue; float3 a = Who[i].xyz; if (FIGHT && length(a.xy - l.xy) < 9) continue;      // somebody who flares up does not stand in their own light
+        float w = Who[i].w * .62, h = Look[i].w * .9; float2 m = a.xy - p.xy; float t = saturate(dot(m, d.xy) / max(dot(d.xy, d.xy), .01)); float3 c = p + d * t; float gap = length(c.xy - a.xy);
         float above = c.z - a.z - h; s = min(s, max(smoothstep(w * .55, w * 1.25, gap), smoothstep(-2, 1.5, above)));
     }
     return s;
@@ -160,6 +161,10 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
         float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? float3(.34, .66, 1) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
     }
     [branch] if (!FIGHT && Lens.x > .5) { [loop] for (int g = 0; g < (int)Count.y; g++) if (Look[g].w < -2.5) { float3 to, e = star(g, p, to); float c = saturate((dot(n, to) + wrap) / (1 + wrap)); if (c * e.b > .002) sum += e * c * body(p, p + to * 40, me); } }
+    [branch] if (FIGHT) { [loop] for (int m = 0; m < (int)Count.y; m++) if (Look[m].w < -8)                                                  // whoever flares up in a story scene lights the place: Look holds the colour, Who.w the strength
+    {
+        float3 d = Who[m].xyz - p; float r3 = dot(d, d); if (r3 > 300 * 300) continue; float c = saturate((dot(n, d) / sqrt(r3) + wrap) / (1 + wrap)), e = Who[m].w / (4 * PI * PI * max(r3, 420)) * c * smoothstep(300, 160, sqrt(r3)); if (e > .002) sum += Look[m].xyz * e * body(p, Who[m].xyz, me);
+    } }
     float3 l; float r2, k = shaftAt(p, l, r2); if (k > 0) sum += sun(float3(.55, .78, 1)) * ShaftA.w / (4 * PI * PI * r2) * k * saturate((dot(n, l) + wrap) / (1 + wrap)) * body(p, ShaftA.xyz, me);
     return sum;
 }
