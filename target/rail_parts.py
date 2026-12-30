@@ -1,27 +1,9 @@
 """What stands in the rail mine (map 323): the track with its turn plates, three timbered ways into the rock, the gate that the armour breaks down, fire baskets, the boards at the way in.  mine_scene.py loads this."""
-from mine_kit import *; from mine_place import *
+from mine_ways import *; from mine_place import *
 _in = dict(globals())
 def know(g): globals().update({k: v for k, v in g.items() if not k.startswith('__') and (k not in globals() or globals()[k] is _in.get(k))})      # everything mine_scene.py can do, but what is defined below stays
-def glow(bright): G.s[-1] = np.column_stack([np.full(len(G.s[-1]), bright), np.full(len(G.s[-1]), .05), np.full(len(G.s[-1]), 1.)])                       # what was built last burns
-log = lambda a, b, r, tone=.5: (lambda a, b: lathe(a, [(0, 0), (r, 0), (r*.9, np.linalg.norm(b-a)), (0, np.linalg.norm(b-a))], WOOD, 10, b-a, tone))(np.asarray(a, float), np.asarray(b, float))
 
 # ---- ways into the rock
-class Way:
-    def __init__(s, m): s.m = m; _, _, _, s.w, s.h, s.deep = MOUTHS[m]; s.w /= 2; s.r = unit(s.q(1, 0, 0)-s.q(0, 0, 0))*(1, 1, 0); s.o = np.cross(s.r, (0, 0, 1)); s.ax = np.stack([s.r, -s.o, (0, 0, 1.)])
-    def q(s, u, v, z): x, y = mouth_xy(s.m, 0, v); return P(*mouth_xy(s.m, u, v), z+(climb(y) if s.m != 'side' else Z_MID))
-    def frame(s, v, thick, tone, first):                                                                             # two posts, a cap over them, and at the front braces, bolts and stones under the feet
-        for sd in (-1, 1):
-            beam(s.q(sd*(s.w+2.4), v, -2), s.q(sd*(s.w+1.3), v, s.h-.4), thick, thick, up=s.o, tone=tone+R.uniform(-.06, .06)); beam(s.q(sd*(s.w+.6), v, s.h-(10 if first else 7)), s.q(sd*(s.w-(7 if first else 5)), v, s.h-.4), 2.1, 2.4, up=s.o, tone=tone-.12)
-            if first: boxes(s.q(sd*(s.w+2.5), v, .5), s.ax, (3.2, 3.2, 1.5), COBBLE, .4); [boxes(s.q(sd*(s.w+1.4)+a, v+thick/2+.4, s.h+1.8+b), s.ax, (.45, .3, .45), IRON, .1, .8) for a, b in ((-1, -1), (1, 1))]
-        e = 6.6 if first else 1.6; beam(s.q(-s.w-e, v, s.h+1.8), s.q(s.w+e, v, s.h+1.8+R.uniform(-.4, .4)), thick+.4, 4.6 if first else 3.4, tone=tone+.06)
-    def lining(s, vs):                                                                                               # boards behind the posts and over the caps
-        for a, b in zip(vs, vs[1:]):
-            for sd in (-1, 1):
-                for z in np.arange(2.6, s.h+1, 5.1): beam(s.q(sd*(s.w+4.9), a+R.uniform(.2, 1.2), z), s.q(sd*(s.w+4.8), b-R.uniform(.2, 1.2), z+R.uniform(-.4, .4)), 1.1, 4.7, tone=R.uniform(.15, .55))
-        n = max(4, round((2*s.w+7)/5.2)); d = (2*s.w+7)/n
-        for u in np.linspace(-s.w-3.5+d/2, s.w+3.5-d/2, n):
-            for a, b in zip(vs, vs[1:]): beam(s.q(u, (3.6 if a == vs[0] else a)+R.uniform(-1, .8), s.h+5), s.q(u+R.uniform(-.4, .4), b, s.h+5.1), d*R.uniform(.88, .98), 1.4, tone=R.uniform(.3, .75))
-    def lamp(s, u, v, z, power, chain=3.): hang(s.q(u, v, z), power, chain)
 def tunnel():                                                                                                        # through the ridge between the two rooms: short, so nobody is out of sight for long
     w = Way('tunnel'); w.frame(0, 4.6, .6, True); w.frame(-11.5, 3.4, .45, False); w.frame(-23, 4., .5, True); w.lining([1.4, -11.5, -23.5]); w.lamp(-w.w+5.5, -6.2, w.h-4.6, 1.9e4, 2.6)
 def side():                                                                                                          # the rails turn off into the rock here, towards the storerooms
@@ -62,16 +44,6 @@ def gate():
     G.part = 0
 
 # ---- fire, tools, stores
-def basket(x, y, power, h=14.):                                                                                      # an iron fire basket on three legs, as high as a hip
-    c = P(x, y, here(x, y)); G.name('fire baskets')
-    for k in range(3): t = k*2.094+.5; a = np.array((math.cos(t), math.sin(t), 0)); beam(c+a*5.4, c+a*2.2+(0, 0, h-1), 1., 1., IRON, tone=.5); beam(c+a*2.2+(0, 0, h-1), c+a*4.+(0, 0, h+4.6), .9, .9, IRON, tone=.5); boxes(c+a*5.4+(0, 0, .3), I3, (.9, .9, .35), IRON, .1, .6)
-    for z, r in ((h*.42, 3.95), (h-1.2, 2.6), (h+1.6, 3.5), (h+4.4, 4.3)): lathe(c, [(r-.35, z), (r+.35, z), (r+.35, z+.75), (r-.35, z+.75), (r-.35, z)], IRON, 20, tone=.6)
-    lathe(c, [(0, h-1.4), (2.6, h-1.4), (2.6, h-.8), (0, h-.8)], IRON, 14, tone=.3)
-    for k in range(12): t = k*math.pi/6; a = np.array((math.cos(t), math.sin(t), 0)); beam(c+a*2.5+(0, 0, h-1), c+a*4.2+(0, 0, h+4.8), .5, .42, IRON, tone=.7)
-    G.name('fire'); boxes(np.array([c+(math.cos(t)*r, math.sin(t)*r, h+R.uniform(-.3, 1.7)) for t, r in zip(R.uniform(0, 6.3, 46), R.uniform(0, 2.7, 46))]), I3, (.7, .65, .55), GLASS, .2); glow(.25)
-    for a, b in (((-3.4, .6, 1.4), (3., -.8, 3.6)), ((2.9, 1.7, 1.2), (-1.8, -1.9, 4.2)), ((-1.2, -2.8, 1.6), (1., 2.7, 3.4))): log(c+np.array(a)+(0, 0, h), c+np.array(b)+(0, 0, h), .85, .05)
-    for u, v, l, r in ((0, .2, 13., 2.1), (-1.9, -.5, 9.4, 1.6), (1.9, -.3, 10.4, 1.7), (.9, 1.3, 8., 1.5), (-1., 1.4, 7., 1.4), (.2, -2., 7.2, 1.5), (-2.9, .6, 5.4, 1.1), (3., .9, 6., 1.1)): lathe(c+(u, v, h+.8), [(.1, 0), (r*.8, l*.12), (r, l*.28), (r*.72, l*.52), (r*.34, l*.78), (.04, l)], GLASS, 9, squash=.8); glow(1.)
-    lamps.append((c+(0, 1.5 if False else 0, h+10.5), power))
 def plate(x, y):                                                                                                     # a turn plate: the tub is pushed onto it and swung round by hand
     c = P(x, y, here(x, y)); lathe(c, [(PLATE_R+.6, -1.), (PLATE_R+.6, .42), (PLATE_R, .5), (PLATE_R, .2), (PLATE_R-.5, .2)], IRON, 36, tone=.35); lathe(c, [(PLATE_R-.5, .1), (PLATE_R-.5, .55), (0, .62)], IRON, 36, tone=.75)
     for a in (0, math.pi/2): ax = flat_ax(a); [boxes(c+ax[1]*sd*o+(0, 0, .78), ax, (PLATE_R-1.1 if o < 4 else PLATE_R-2.1, .26, .2), STEEL, .08, .3) for o in (3.7, 5.3) for sd in (-1, 1)]
@@ -104,10 +76,6 @@ def way_in():                                                                   
     w = np.where(u < 42, z, top*(1-t)+np.maximum(bank(u, y), z)*t); steep = np.hypot(*np.gradient(w))[:-1, :-1]/2; n = fbm(x*.035, y*.035, 11)[:-1, :-1]
     rim = 45+13*np.clip(fbm(y*.05, x*0+np.sign(x-x0)*7, 12)-.25, 0, 1)[:-1, :-1]; k = (y[:-1, :-1] >= 748) & (u[:-1, :-1] > 40) | (u[:-1, :-1] > rim) & ((steep < 1.05) | (far[:-1, :-1] > .5)) & (n+(y[:-1, :-1]-672)/62 > .5); sheet(np.stack([x-OX, OY-y, w], 2)[::-1], SNOW, k[::-1])
     for x, y, r, k in ((227, 607, 4.6, .8), (285, 612, 4.2, .8), (223.5, 590, 2.2, .5), (288.5, 597, 2., .5), (287, 583, 1.4, .4)): pad(P(x, y, -.1), r, r*.6, k, .14)
-def ladder(x, y0, y1, z0, z1, w=6.4):
-    for sd in (-1, 1): beam(P(x+sd*w/2, y0, z0), P(x+sd*w/2, y1, z1), 1.2, 1.4, up=(0, 1, 0), tone=.55)
-    n = round((z1-z0)/4.4)
-    for i in range(n): t = (i+.6)/n; beam(P(x-w/2-.5, y0+(y1-y0)*t+.3, z0+(z1-z0)*t), P(x+w/2+.5, y0+(y1-y0)*t+.3, z0+(z1-z0)*t+R.uniform(-.2, .2)), 1., 1., tone=R.uniform(.5, .8))
 def bench(x, y, w, turn): c = P(x, y, here(x, y)); ax = flat_ax(turn); [boxes(c+ax[1]*q+(0, 0, 6.2), ax, (w/2, 1.45, .55), WOOD, .2, R.uniform(.5, .8)) for q in (-1.6, 1.6)]; [boxes(c+ax[0]*sd*(w/2-2.4)+(0, 0, 2.8), ax, (1.5, 2.6, 2.9), WOOD, .3, .35) for sd in (-1, 1)]
 def things():
     for q in ('tunnel', 'side', 'north'): G.name(q); {'tunnel': tunnel, 'side': side, 'north': north}[q]()
@@ -132,23 +100,17 @@ SOLID = [(x-5.5, y-5.5, x+5.5, y+5.5) for x, y, _ in FIRES]+[(x+sd*(w/2+2.5)-3, 
 SOLID += [(328+sd*u-3, GATE_Y-3, 328+sd*u+3, GATE_Y+3) for u in (27.4, 37.6) for sd in (-1, 1)]+[(256+sd*36-3, y-3, 256+sd*36+3, y+3) for y in (682, 656) for sd in (-1, 1)]
 TRACK = np.vstack([curve(q) for q in RAILS.values()]+[np.array([(x+math.cos(t)*4, y+math.sin(t)*4) for x, y in PLATES for t in np.arange(8)*math.pi/4])])
 def blocked(x, y, z):
-    b = np.zeros(len(x), bool); f = np.array([climb(v) for v in y])
-    for m, (_, _, _, w, h, deep) in MOUTHS.items(): u, v = mouth_uv(m, x, y); g = Z_MID if m == 'side' else f; b |= (np.abs(u) < w/2+5.6) & (v < 5) & (v > -deep-(5 if m == 'tunnel' else 0)) & (z > g-.8) & (z < g+h+6)
-    return b | (np.abs(x-256) < 39) & (y > 580) & (z > -7) & (z < 56) | (y > 753) & (z > 48)      # the last: south of the rock nothing hangs above the snow
+    return in_mouths(x, y, z, ('tunnel',)) | (np.abs(x-256) < 39) & (y > 580) & (z > -7) & (z < 56) | (y > 753) & (z > 48)      # the last: south of the rock nothing hangs above the snow
 def door_stones(FAMS):                                                                                               # rock over the timber of every way in and behind it, in one piece
     low = [stone(t, False) for t in (.8, 1., 1.2) for _ in range(10)]
-    def lay(w, us, vs, z, r0, r1, fam):
-        for u in np.arange(us[0], us[1], r0*1.05):
-            for v in np.arange(vs[0], vs[1], r0*1.05): BIG.put(fam[R.integers(0, len(fam))], w.q(u+R.uniform(-1.6, 1.6), v+R.uniform(-1.4, 1.4), z+R.uniform(0, 1.2)), R.uniform(r0, r1), .09)
-    t = Way('tunnel'); lay(t, (-t.w-12, t.w+13), (-t.deep-1, 3), t.h+6.3, 5.4, 7.6, low); lay(t, (-t.w-14, -t.w*.35), (-9, 1), t.h+11, 5, 7, low); lay(t, (t.w*.5, t.w+14), (-9, 1), t.h+11, 5, 7, low)
+    t = Way('tunnel'); t.lay((-t.w-12, t.w+13), (-t.deep-1, 3), t.h+6.3, 5.4, 7.6, low); t.lay((-t.w-14, -t.w*.35), (-9, 1), t.h+11, 5, 7, low); t.lay((t.w*.5, t.w+14), (-9, 1), t.h+11, 5, 7, low)
     for sd in (-1, 1):                                                                                               # outside, south of what mine_scene.py fills with rock: a bank on both sides under the snow, broken rock along the way
         for y in np.arange(672, 905, 8.):
             for u in np.arange(47., 150, 9.):
                 edge = u < 52 and y > 690
                 if R.random() < (.95 if edge else 0): r = R.uniform(5.5, 9.5); z = max(float(at('surface', 256+sd*u, y)), 12)+(2 if edge else 7) if y < 745 else float(bank(u, y))+(5 if edge else 4); BIG.put(low[R.integers(0, 30)], P(256+sd*(u+R.uniform(-2, 3)), y+R.uniform(-3, 3), z-r*R.uniform(.35, .8)), r, .2)
     for m, deep in (('side', 64), ('north', 72)):
-        w = Way(m); tall = [q for f in FAMS[:2] for q in f[1]]
-        for k, (z, back) in enumerate(((6.3, 3), (13, -3), (21, -10), (29, -18))): lay(w, (-w.w-14-k*3, w.w+15+k*3), (-deep, back), w.h+z, 7, 9.5, low if k < 2 else tall)
+        Way(m).cover(FAMS, low, deep)
 MATES = ({'coal', 'tub'}, {'rails', 'tub'}, {'rails', 'side'}, {'rails', 'boards'}, {'footing', 'rocks'}, {'fire', 'fire baskets'}, {'gate', 'broken gate'}, {'gate', 'shoulders'}, {'broken gate', 'shoulders'}, {'snow', 'boards'}, {'snow', 'way in'}, {'boards', 'way in'}, {'frost', 'north'}, {'coal', 'tools'}, {'plates', 'rails'}, {'rocks', 'tunnel'})      # these belong together
 MOVES = {'gate'}                                                             # it is gone when somebody walks there
 CAST = [('armor_up', 16, 36, 0), ('armor_up', 16, 31, 0), ('armor_up', 16, 25, 0), ('terra_up', 17, 22, 0), ('locke_front', 11, 26, 0), ('terra_front', 20, 23, 0), ('armor_up', 16, 18, 0), ('armor_up', 20, 13, 0), ('armor_up', 18, 11, 0), ('terra_front', 12, 24, 0)]

@@ -20,6 +20,7 @@ HIDDEN = {(c, r) for c in range(15, 19) for r in (27, 28, 29)}              # in
 MOUTHS = {'tunnel': (272., 498., 0., 66, 46, 24), 'side': (344., 371., math.radians(-30), 30, 41, 66), 'north': (328., 125., 0., 51, 48, 74)}
 def mouth_xy(m, u, v): x, y, a = MOUTHS[m][:3]; return x+u*math.cos(a)+v*math.sin(a), y-u*math.sin(a)+v*math.cos(a)                 # u to the right along the opening, v forward out of it
 def mouth_uv(m, x, y): x0, y0, a = MOUTHS[m][:3]; return (x-x0)*math.cos(a)-(y-y0)*math.sin(a), (x-x0)*math.sin(a)+(y-y0)*math.cos(a)
+def mouth_z(m, y): return Z_MID if m == 'side' else climb(y)                # how high its floor lies
 GATE_Y = 164.                                                               # the wooden gate, across all three tiles in front of the boss
 # more floor than the original shows, for things that stand beside the way: x0, y0, x1, y1, which ground
 NOOK = [(264, 158, 296, 180, LINE), (360, 158, 392, 180, LINE), (303, 48, 353, 114, LINE), (218, 322, 241, 368, LINE), (235, 284, 257, 306, LINE), (304, 384, 334, 404, LINE), (172, 344, 200, 370, NOOK_), (304, 494, 330, 518, LINE), (254, 180, 271, 208, LINE), (369, 184, 387, 212, LINE), (146, 350, 172, 370, NOOK_)]

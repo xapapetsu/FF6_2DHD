@@ -1,5 +1,5 @@
 """What stands in the cave of the frozen esper (map 324): the esper's block of ice, the frozen river with its two falls, crystals and icicles, steps cut into the rock, the miners' lanterns and tools.  mine_scene.py loads this."""
-from mine_kit import *; from mine_place import *
+from mine_ways import *; from mine_place import *
 _in = dict(globals())
 def know(g): globals().update({k: v for k, v in g.items() if not k.startswith('__') and (k not in globals() or globals()[k] is _in.get(k))})      # everything mine_scene.py can do, but what is defined below stays
 ICE = 15                                                                     # see-through, see native/world.hlsl.  Shades: how milky, worn edge, a number of its own.  Every piece has to be closed all around, or its thickness comes out wrong
@@ -51,22 +51,6 @@ def esper_gone():                                                             # 
     for _ in range(46): a, d = R.uniform(0, 6.3), R.uniform(.3, 1); shard(P(x+math.cos(a)*30*d, y+math.sin(a)*22*d, Z_SHELF-.6), (R.normal(), R.normal(), .5), R.uniform(.5, 1.1), R.uniform(1., 1.9), .5)
 
 # ---- steps and the way out
-def stone_steps(x, y0, y1, zt, zb, n, half=8.):                              # treads of cut stone, worn in the middle
-    d = (y1-y0)/n; h = (zt-zb)/n
-    for j in range(n):
-        y = y1-(j+.5)*d; z = zb+(j+.5)*h; e = -half
-        while e < half-.5: f = e+R.uniform(5, 9); f = half if f > half-3.5 else f; boxes(P(x+(e+f)/2, y+R.uniform(-.12, .12), z-2.9+R.uniform(-.12, .08)), I3, ((f-e)/2-.08, d/2+.45, 3.), COBBLE, .5, R.uniform(.25, .75)); e = f
-FRAME = 557                                                                 # where the first timbers of the way out stand
-def way_down():                                                               # out of the cave: steps down into the rock, towards us. Rock closes over them behind the first timbers
-    x, n, d = OUT_X, 16, 8.6; h = SLOPE_OUT*d; zz = lambda y: -SLOPE_OUT*(y-OUT_Y); stone_steps(x, OUT_Y, OUT_Y+n*d, 0, -n*h, n, 10.5)
-    for k, y in enumerate((FRAME, FRAME+22, FRAME+46)):
-        z = zz(y); th = (5., 3.6, 3.4)[k]
-        for sd in (-1, 1): beam(P(x+sd*14.4, y, z-4), P(x+sd*13.6, y, z+34), th, th, up=(0, 1, 0), tone=.55-.1*k); beam(P(x+sd*13, y, z+25), P(x+sd*6, y, z+33.6), 2., 2.2, up=(0, 1, 0), tone=.4)
-        beam(P(x-(21 if not k else 15), y, z+36), P(x+(21 if not k else 15), y, z+36.3), th+.4, 4.6, tone=.6-.1*k)
-    for u in np.linspace(-15, 15, 7): beam(P(x+u, FRAME-2+R.uniform(-1, 1), zz(FRAME)+39.4), P(x+u+R.uniform(-.4, .4), FRAME+54, zz(FRAME+52)+38.4), 4.3, 1.4, tone=R.uniform(.3, .75))
-    for sd in (-1, 1):
-        for q in np.arange(3, 33, 5.1): beam(P(x+sd*17, FRAME-1, zz(FRAME-1)+q), P(x+sd*17, FRAME+56, zz(FRAME+56)+q), 1.1, 4.7, tone=R.uniform(.15, .55))
-    storm_lantern(P(x-9.5, FRAME, zz(FRAME)+40.4)); lamps.append((P(x-5, FRAME-9, zz(FRAME)+49), 2.8e4))        # its lantern stands on the timber over the steps
 
 def on_barrel(x, y, power, dx=0, dy=8): z = here(x, y); G.up = z; barrel(x, y, False); G.up = 0.; storm_lantern(P(x, y, z+13.7)); lamps.append((P(x+dx, y+dy, z+27), power))
 def things():
@@ -94,8 +78,7 @@ FALLS = [(180, 54, 286, 152, lambda x, y: (5+9*ridge(x+14*fbm(x*.03, y*.02, 31),
 # ---- where no rock may be
 SOLID = [(X(87)-1.5, Y(12)-2, X(88)+1.5, Y(14.5)+1), (173, 467, 189, 481), (254, 408, 279, 436), (144, 242, 162, 257)]
 TRACK = np.array([(-900., -900.)])
-def blocked(x, y, z):                                                         # the tunnel itself, and all that would hide its first steps from us
-    f = -SLOPE_OUT*(y-OUT_Y); a = np.abs(x-OUT_X); return (a < 11.4+6.4*(y > FRAME-4)) & (y > OUT_Y-2) & (y < FRAME+60) & (z > f-1) & (z < f+np.where(y > FRAME-4, 40, 46)) | (a < 14) & (y > OUT_Y-2) & (y < 700) & (z > np.maximum(f, (.669*y-370)/.743))
+def blocked(x, y, z): return in_way_down(x, y, z)
 def door_stones(FAMS):                                                        # rock over the timbers of the way out, joined to the rock on both sides
     low = [stone(t, False) for t in (.8, 1., 1.2) for _ in range(10)]; n = 0
     for x0, y0, x1, y1, f in FALLS:                                           # the rock under a frozen fall stays inside it
@@ -108,18 +91,7 @@ def door_stones(FAMS):                                                        # 
         for k in range(3):
             x, y = 236+u+R.uniform(-2, 2), 53+abs(u)*.55+k*6-3+R.uniform(-2, 2)
             if k < 2 or abs(u) > 24: BIG.put(low[R.integers(0, 30)], P(x, y, top(x, y)+7-2*k), R.uniform(7, 11), .2)
-    for sd in (-1, 1):                                                        # and beside the steps, from where they begin
-        for y in np.arange(489, FRAME+8, 6.2):
-            for q in range(5):
-                z = -SLOPE_OUT*(y-OUT_Y)*.35-3+q*9.5; r = R.uniform(5.4, 7.4)
-                if z < min(6+.45*(y-489), 30): BIG.put(low[R.integers(0, 30)], P(OUT_X+sd*(19.5+q*2.2+R.uniform(0, 2)), y+R.uniform(-1.2, 1.2)+q, z), r, .1)
-                if q < 4 and y > 500: BIG.put(low[R.integers(0, 30)], P(OUT_X+sd*(18.6+R.uniform(0, 1.2)), y, -SLOPE_OUT*(y-OUT_Y)-3+q*8.5), r*.9, .1)
-    for k in range(11):
-        for y in np.arange(FRAME+11+k*6, 660, 7.5):
-            for u in np.arange(-34, 35, 7.5):
-                z = -SLOPE_OUT*(y-OUT_Y)+41+k*7
-                if z > 22 or z < -80: continue
-                r = R.uniform(5.2, 7.6); BIG.put(low[R.integers(0, 30)], P(OUT_X+u+R.uniform(-1.6, 1.6), y+R.uniform(-1.6, 1.6), z), r, .1)
+    cover_way_down(low)
 ICES = ('esper ice', 'esper shards', 'broken ice', 'river', 'back fall', 'ledge fall', 'icicles', 'crystals'); SMOOTH, EASY = {'esper ice', 'river', 'back fall', 'ledge fall', 'icicles'}, set(ICES) | {'frost'}      # rounded ice; what rock may touch
 MATES = [{a, b} for a in ICES for b in ICES+('rocks', 'footing', 'frost', 'steps')]+[{'frost', 'rocks'}, {'frost', 'steps'}, {'footing', 'rocks'}, {'way out', 'rocks'}]
 MOVES = {'esper ice', 'esper shards'}                                                        # it is gone when somebody walks there

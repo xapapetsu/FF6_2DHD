@@ -34,9 +34,10 @@ for x0, y0, x1, y1, how, za, zb in BRIDGES:
     e = 3; u = (x0, y0-e, x1, y1+e) if how == 'x' else (x0-e, y0, x1+e, y1)
     for y in range(int(u[1]), int(u[3])): q = box(cap, u[0], y, u[2], y+1); q[:] = np.minimum(q, (za if how == 'x' else ramp(y, y0, za, y1, zb))-9)
     box(under, x0, y0, x1, y1)[:] = True
-for c, r_, z in EXITS:
-    for y in range(int(Y(r_))+1, int(Y(r_))+92): q = box(cap, X(c)-3, y, X(c)+19, y+1); q[:] = np.minimum(q, z-6-.72*(y-Y(r_)))
-    box(under, X(c)-3, Y(r_)+1, X(c)+19, Y(r_)+92)[:] = True
+for c, r_, z, *w in EXITS:
+    w = w[0] if w else 0                                                    # how much wider than a tile, on both sides
+    for y in range(int(Y(r_))+1, int(Y(r_))+92): q = box(cap, X(c)-3-w, y, X(c)+19+w, y+1); q[:] = np.minimum(q, z-6-.72*(y-Y(r_)))
+    box(under, X(c)-3-w, Y(r_)+1, X(c)+19+w, Y(r_)+92)[:] = True
 for q in OPEN: box(under, *q)[:] = True; w = box(cap, *q); w[:] = np.minimum(w, -9)
 land &= ~under
 
