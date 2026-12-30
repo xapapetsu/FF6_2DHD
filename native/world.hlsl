@@ -13,6 +13,7 @@ cbuffer W : register(b0)
     float4 Lamp[LAMPS];                                 // position + power
     float4 Who[PEOPLE], Look[PEOPLE];                   // feet + half width of the body; height of the drawing, lean (tangent), half width of the drawing, height of the body
     float4 Dust[46];                                    // where on the picture, size, brightness
+    float4 Live[LAMPS];                                 // how bright each lamp burns right now (already part of its power), 1 for an open fire
     float4x4 MoonVP; float4 Moon;                       // outdoors: direction to the moon, brightness
     float4x4 SkyVP[SKY]; float4 Sky[SKY];               // outdoors: soft light from all over the sky, direction and share
 };
@@ -53,7 +54,13 @@ float3 skin(float3 p, float3 st, int kind)
     if (kind == 0) { if (fbm(q * .9 + 11, 0) * fbm(q * .12 + 5, 1) > .47) c = float3(.40, .19, .07); c *= lerp(1, .04, saturate((p.z - 24) / 42)); }
     return c;
 }
-float flicker(int i) { float t = Eye.w * 1.7 + i * 17.3; return 1 + .07 * (perlin(float3(t, i, 0)) * 1.6 + perlin(float3(t * 3.1, i, 5)) * .8); }
+// the bed of an open fire: flames that rise, as bright as the light the fire throws
+float3 embers(float3 p, float3 st)
+{
+    float live = 1, best = 900; [loop] for (int i = 0; i < (int)Count.x; i++) { float3 d = Lamp[i].xyz - p; float r2 = dot(d, d); if (Live[i].y > .5 && r2 < best) { best = r2; live = Live[i].x; } }
+    float2 g = floor(p.xz * 2) * .5; float lick = perlin(float3(g.x * .42, g.y * .26 - Eye.w * 1.5, 3 + Eye.w * .6)) + .6 * perlin(float3(g.x * .9, g.y * .6 - Eye.w * 3.2, 9 + Eye.w)); float hot = saturate((.46 + 1.15 * lick) * live * live);
+    return lerp(float3(.55, .07, .012), lerp(float3(2.6, .62, .09), float3(5.2, 2.5, .62), smoothstep(.45, 1, hot)), smoothstep(.05, .55, hot)) * (.55 + .45 * saturate(st.x * 1.6));
+}
 float2 disk(int i, float turn) { float r = sqrt((i + .5) / 8), a = i * 2.39996 + turn; return float2(cos(a), sin(a)) * r; }
 // how much of a small round light gets past a standing person
 float body(float3 p, float3 l, int skip)
@@ -92,7 +99,7 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     [loop] for (int i = 0; i < (int)Count.x; i++)
     {
         float3 d = Lamp[i].xyz - p; float r2 = dot(d, d); if (r2 > 190 * 190) continue; float3 l = d / sqrt(r2); float c = saturate((dot(n, l) + wrap) / (1 + wrap)); if (c <= 0) continue;
-        float e = Lamp[i].w / (4 * PI * PI * max(r2, 4)) * c * smoothstep(190, 120, sqrt(r2)); if (e < .003) continue; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += float3(1, .50, .20) * e * b * flicker(i) * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
+        float e = Lamp[i].w / (4 * PI * PI * max(r2, 4)) * c * smoothstep(190, 120, sqrt(r2)); if (e < .003) continue; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += float3(1, .50, .20) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
     }
     float3 l; float r2, k = shaftAt(p, l, r2); if (k > 0) sum += float3(.55, .78, 1) * ShaftA.w / (4 * PI * PI * r2) * k * saturate((dot(n, l) + wrap) / (1 + wrap)) * body(p, ShaftA.xyz, me);
     return sum;
@@ -105,7 +112,7 @@ float4 vsShadow(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return r
 float4 vsDepth(float3 p : POSITION) : SV_Position { return place(p); }
 [earlydepthstencil] float4 psWorld(VO i) : SV_Target
 {
-    int kind = (int)round(i.n.w * 127); if (kind == 4 && !OUT) return float4(float3(1, .36, .075) * 7, 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1), 1); } float3 n = normalize(i.n.xyz); float turn = hash(float3(i.p.xy, 3)) * 6.283;
+    int kind = (int)round(i.n.w * 127); if (kind == 4 && !OUT) return float4(float3(1, .36, .075) * 7, 1); if (kind == 4 && i.st.z > .5 && i.st.y < .1) return float4(embers(i.w, i.st.xyz), 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1), 1); } float3 n = normalize(i.n.xyz); float turn = hash(float3(i.p.xy, 3)) * 6.283;
     float foot = 1; [loop] for (int k = 0; k < (int)Count.y; k++) { float2 d = i.w.xy - Who[k].xy; if (abs(i.w.z - Who[k].z) < 5.4) foot *= 1 - .62 * exp(-dot(d, d) / (Who[k].w * Who[k].w * .55)); }      // people press a soft shadow into the floor
     return float4(skin(i.w, i.st.xyz, kind) * light(i.w, n, 0, -1, turn) * foot, 1);
 }
@@ -119,7 +126,7 @@ float3 lin(float3 c) { return c < .04045 ? c / 12.92 : pow((c + .055) / 1.055, 2
 float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
     float d = Depth.SampleLevel(Pt, uv, 0); float3 p = there(uv, d), dir = normalize(p - Eye.xyz); float t = length(p - Eye.xyz); float3 c = Scene.SampleLevel(Pt, uv, 0).rgb; float4 s = Sprites.SampleLevel(Pt, uv, 0); float a = sqrt(saturate(s.a));
-    if (a > .02 || max(s.r, max(s.g, s.b)) > .02)
+    if (a > .02 || max(s.r, max(s.g, s.b)) > .02)                      // people. Right beside a lamp they keep their colours: the light on them stops growing
     {
         int me = -1; float best = 1e9;
         [loop] for (int i = 0; i < (int)Count.y; i++)
@@ -127,7 +134,8 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
             float3 n = normalize(float3(0, -1, Look[i].y)); float k = dot(Who[i].xyz - Eye.xyz, n) / dot(dir, n); float3 q = Eye.xyz + dir * k - Who[i].xyz; if (abs(q.x) < Look[i].z + 1.5 && q.z > -1.5 && q.z < Look[i].x + 1.5 && k < best) { best = k; me = i; }
         }
         float3 q = me < 0 ? p : Eye.xyz + dir * best; if (me >= 0) { t = best; float3 f = q - Who[me].xyz; f = floor(f) + .5; f.y = f.z * Look[me].y; q = Who[me].xyz + f; }      // one shade for each pixel of the drawing
-        float3 face = lin(s.rgb / max(a, .02)); float3 lit = face * (.50 * light(q + float3(0, -3, 0), normalize(float3(0, -.75, .65)), .55, me, 1) + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
+        float3 face = lin(s.rgb / max(a, .02)); float3 fall = .50 * light(q + float3(0, -3, 0), normalize(float3(0, -.75, .65)), .55, me, 1); float top = max(fall.r, 1e-4), knee = .42; if (top > knee) { float t2 = knee + .38 * (1 - exp((knee - top) / .38)); fall = lerp(fall, float3(top, top, top) * float3(1, .62, .38), .45 * saturate((top - knee) / 1.2)) * t2 / top; }
+        float3 lit = face * (fall + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
     }
     if (OUT) return float4(lerp(float3(.020, .030, .058), c, exp(-max(t - Count.z - 20, 0) / 330)), t);
     c = lerp(float3(.003, .004, .008), c, exp(-max(t - Count.z - 10, 0) / 210));
@@ -142,6 +150,8 @@ float2 texel(Texture2D t) { float w, h; t.GetDimensions(w, h); return 1 / float2
 float4 psBlurX(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { return float4(row(uv, float2(texel(Scene).x, 0)), 1); }
 float4 psBlurY(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { return float4(row(uv, float2(0, texel(Scene).y)), 1); }
 
+// the place in the picture, counted from the top as people see it. Unity keeps its pictures upside down in memory, the test program can do both.
+float2 seen(float2 uv) { return float2(uv.x, mul(VP, float4(0, 0, 1, 0)).y > 0 ? uv.y : 1 - uv.y); }
 float coc(float t) { return t > Count.z ? saturate((t - Count.z - 34) / 130) : saturate((Count.z - t - 62) / 95); }
 float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
@@ -154,13 +164,13 @@ float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     c /= w; c += GlowA.SampleLevel(Lin, uv, 0).rgb * .62 + GlowB.SampleLevel(Lin, uv, 0).rgb * .85;
     if (OUT) [loop] for (int f = 0; f < 6; f++)                                                                                          // falling snow in six sheets, the near ones bigger, faster and softer
     {
-        float near = .55 + f * .27, big2 = Size.w / 1080; float2 cell = float2(105, 105) * near, at = uv * Size.zw / big2 + float2(Eye.x, -Eye.y * .67) * 4.5 * near; at += float2(26 * near * Eye.w + 14 * sin(Eye.w * .5 + f * 2 + at.y * .004), -62 * near * Eye.w); at.x += f * 517;
+        float near = .55 + f * .27, big2 = Size.w / 1080; float2 cell = float2(105, 105) * near, at = seen(uv) * Size.zw / big2 + float2(Eye.x, -Eye.y * .67) * 4.5 * near; at += float2(26 * near * Eye.w + 14 * sin(Eye.w * .5 + f * 2 + at.y * .004), -62 * near * Eye.w); at.x += f * 517;
         float2 id = floor(at / cell), in_ = at - id * cell; float3 h = float3(hash(float3(id, f)), hash(float3(id, f + 20)), hash(float3(id, f + 40))); float r = (.8 + 1.1 * h.z) * near * (f == 5 ? 2.6 : 1); float2 e = in_ - cell * (.2 + .6 * h.xy); float g = dot(e, e) / (r * r);
         [branch] if (g < 5 && h.z > .25) c += exp(-g) * (f == 5 ? .035 : .16) * (float3(.62, .74, .95) * .55 + GlowB.SampleLevel(Lin, uv, 0).rgb * 5);
     }
     else [loop] for (int j = 0; j < 46; j++)                                                                                                  // dust drifting between the lens and the cave
     {
-        float2 e = (uv - Dust[j].xy) * Size.zw * 1080 / Size.w; float g = dot(e, e) / (Dust[j].z * Dust[j].z); [branch] if (g < 5) c += exp(-g) * Dust[j].w * (float3(.30, .41, .55) + GlowB.SampleLevel(Lin, uv, 0).rgb * 6);
+        float2 e = (seen(uv) - Dust[j].xy) * Size.zw * 1080 / Size.w; float g = dot(e, e) / (Dust[j].z * Dust[j].z); [branch] if (g < 5) c += exp(-g) * Dust[j].w * (float3(.30, .41, .55) + GlowB.SampleLevel(Lin, uv, 0).rgb * 6);
     }
     float2 v = (uv - float2(.5, .5)) * float2(1.05, 1.12); c *= 1 - (OUT ? .50 : .72) * pow(saturate((length(v) - .28) / .46), 1.3);
     c *= 1.9; c = saturate(c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14)); float y = dot(c, float3(.2126, .7152, .0722)); c = saturate(y + (c - y) * 1.08); c = c < .0031308 ? c * 12.92 : 1.055 * pow(max(c, 1e-6), 1 / 2.4) - .055;

@@ -11,16 +11,16 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 **This is an early work in progress. There is no ready-made download yet.**
 
 ![The south gate of Narshe](docs/narshe_south_gate.jpg)
-| The crossing | The west side | The high bridge |
-|---|---|---|
-| ![The crossing](docs/narshe_crossing.jpg) | ![The west side](docs/narshe_west_side.jpg) | ![The high bridge](docs/narshe_high_bridge.jpg) |
+| The crossing | The west side | The high bridge | A way into the mine |
+|---|---|---|---|
+| ![The crossing](docs/narshe_crossing.jpg) | ![The west side](docs/narshe_west_side.jpg) | ![The high bridge](docs/narshe_high_bridge.jpg) | ![A way into the mine](docs/narshe_mine_door.jpg) |
 
 *Narshe as the mod's renderer draws it. The town is empty here because the characters are the game's own art. In the game they walk around in it.*
 
 ## What works
 | Place | State |
 |---|---|
-| Narshe, the town | Fully built in 3D, with real heights. Tried in the game: opening scene, south gate, main street, north end. Stairs and walking on the bridges are not tried yet |
+| Narshe, the town | Fully built in 3D, with real heights. Tried in the game: opening scene, south gate, main street, north end, the stairs, the high bridge and all three ways into the mine. The mine itself still looks like the original |
 | Moogle cave | Built in 3D. Tried in the game as a trial on another map, not yet in its real place |
 | Narshe Cliffs | An older 3D version with simpler lighting |
 | Everywhere else | The original flat map, tilted |

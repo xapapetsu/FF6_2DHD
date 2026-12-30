@@ -1,5 +1,6 @@
 """Narshe town (Map_20010): how high everything lies, and which houses stand where.  Used by town_prep.py and town_scene.py.
 x and y are places on the original map (16 to a tile), heights are real (15 units are one metre).  People keep their place on the map and are lifted by the height of the ground."""
+import math
 STREET, TERRACE, WEST, EAST, LEDGE, CLIFF, TOP = range(7)                   # the seven grounds
 def ramp(v, a, za, b, zb): t = min(max((v-a)/(b-a), 0), 1); return za+(zb-za)*t
 def street(x, y):                                                           # the main street climbs from the south gate to the mines in two flights of steps
@@ -31,6 +32,15 @@ def lane(x, y, upper):                                                      # wh
 # places where the ground belongs to a level although nobody walks there: x0, y0, x1, y1, level
 FORCE = [(510, 336, 541.5, 390, TERRACE), (496, 226, 548, 290, TERRACE), (646, 146, 737, 205, EAST), (676, 128, 737, 146, EAST), (737, 128, 900, 288, EAST), (786, 380, 852, 434, LEDGE), (740, 288, 786, 353, LEDGE), (238, 300, 322, 352, WEST), (270, 300, 322, 386, WEST), (800, 536, 866, 626, EAST), (786, 436, 818, 450, STREET), (640, 209, 720, 262, STREET)]
 CRAG = [(208, 640, 240, 672), (652, -100, 720, 54), (720, -100, 737, 38)]                           # bare rock beside the stairs, and at the north end where the original has a house on stilts (rock fits the scenery better)
+# the mountains over the ways into the mine: middle x, y of the foot, height of the foot, how far they reach to the left, to the right and to the back, how high they rise, over which length they rise from the front, and over which length the part to the left of the way in climbs in ledges, and whether they already rise over the timber of the door
+MOUNTAIN = [(434, 100, 54, 150, 104, 220, 124, 0, 140, False), (122, 664, 84, 96, 112, 270, 112, 110, 0, False), (350, 700, 40, 92, 62, 104, 118, 0, 0, True)]        # the second one stands where the original has a flat shelf of snow: seen from the side that left only a thin arch of rock over the door
+# ways into the mine. The original draws a timber frame around the tile where the way in begins, a barrel to the right of it and a lantern on the barrel: middle x, y of the opening and height of the ground
+MOUTHS = [(421.5, 126.5, 54), (165.5, 574.5, 84), (357.5, 702.5, 40)]
+DOOR_W, DOOR_H, DOOR_DEEP, DOOR_TURN, BARREL_AT = 24, 34, 64, math.radians(30), (24.5, -1.5)      # clear width and height, depth of the tunnel, turned this much to the right as in the original, place of the barrel (to the right, forward)
+def door_xy(m, u, v): return m[0]+u*math.cos(DOOR_TURN)+v*math.sin(DOOR_TURN), m[1]-u*math.sin(DOOR_TURN)+v*math.cos(DOOR_TURN)      # u to the right along the opening, v forward out of it
+def door_uv(m, x, y): return (x-m[0])*math.cos(DOOR_TURN)-(y-m[1])*math.sin(DOOR_TURN), (x-m[0])*math.sin(DOOR_TURN)+(y-m[1])*math.cos(DOOR_TURN)
+INSIDE = {(10, 35)}                                                                             # a tile behind a mine door, where nobody ever stands
+PICTURE = [(c*16-2, r*16-32, c*16+32, r*16-1) for c, r in ((26, 8), (10, 36), (22, 44))]         # there the picture shows the frame and the barrel before the rock, not snow
 COVERED = {(40, 8), (40, 9), (40, 10), (40, 11), (41, 9)}                       # tiles below the shield shop: the original shows a wall there
 # ---- houses: name, height, x0, x1, back, front, storeys, which way the roof faces, roof angle, what is on the front (kind, along, up), chimneys, other
 _house = lambda name, z, x0, x1, yb, yf, floors, roof='gable', ang=47, holes=(), chim=(), **o: dict(name=name, z=z, x0=x0, x1=x1, yb=yb, yf=yf, floors=floors, roof=roof, ang=ang, holes=holes, chim=chim, **o)
@@ -63,11 +73,10 @@ HOUSES = [
     _house('far house', 58, 913, 958, 345, 414, (40,), holes=[('dark', 22, 17)], posts=[(916, 412), (935, 412), (955, 412)], floor=True, plinth=False),
     _house('lonely house', 36, 817, 862, 692, 734, (36,), 'eaves', 42, [('dark', 15, 15)], posts=[(820, 732), (839, 732), (859, 732)], floor=True, plinth=False)]
 GONE = [_house('mine house', 60, 658, 702, 0, 50, (39,), holes=[('dark', 22, 17)], posts=[(661, 48), (680, 48), (699, 48)], feet=[-41.5, -41.5, -41.5], floor=True, plinth=False)]                                                                   # houses taken out again. They are still made and then dropped, so that the chance numbers of everything else stay the same
-REDO = [(636, -100, 760, 100)]                                                                   # x0, y0, x1, y1: corners whose stones are laid anew; all other stones come from town_stones.npz
+REDO = [(278, -100, 542, 128), (14, 344, 250, 636), (14, 636, 150, 672), (236, 572, 414, 712)]                                                                   # x0, y0, x1, y1: corners whose stones are laid anew; all other stones come from town_stones.npz
 ARCHES = [(616, 550, 511, 10), (712, 374, 338, 10)]                         # middle, front, back, height of the street
 GATE_FOOT = [(436, 804, 559, 880, 0), (498, 742, 588, 804, 0), (644, 742, 746, 804, 0), (560, 792, 590, 832, 0), (642, 792, 698, 814, 0), (640, 872, 722, 906, 0), (570, 832, 596, 850, 0), (722, 846, 782, 866, 0)]
 BOILERS = [(656, 886, 0), (592, 373.5, 10), (400, 500.5, 10), (700, 568, 0), (747, 619.5, 0)]
-GASLAMPS = [(436, 117, 54, -1), (186, 564, 84, 1), (374, 690, 40, -1)]                          # the last number is the side of the post
 YARDS = [(x-10, y-10, x+10, y+10, z) for x, y, z in BOILERS[1:]]+[(737, 354, 752, 412, 10), (592, 160, 608, 176, 20), (560, 380, 592, 402, 10), (686, 578, 702, 592, 0)]                          # only level ground
 FOOT = GATE_FOOT+[(h['x0']-1, h['yb']-1, h['x1']+1, h['yf']+2, h['z']) for h in HOUSES]+YARDS
 LOOSE = {tuple(q[:4]) for q in YARDS}|{(640, 872, 722, 906), (570, 832, 596, 850)}                                    # no walls here, so no snow drifts against them

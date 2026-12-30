@@ -49,7 +49,8 @@ for x, y, up in layer:
         for j in range(16): w_x = 6 if kind == 'stairs' else 0; long_ = (y == 8 and up) or (y == 36 and x > 12); q = box(cap, x*16-w_x, y*16+j-6*long_, x*16+16+w_x, y*16+j+1+6*long_); q[:] = np.minimum(q, z(y*16+j)-(23 if long_ else 7))
     if not hid and (x, y) not in DOORS | COVERED:
         for j in range(16): q = box(need, x*16-4, y*16+j, x*16+20, y*16+j+1); q[:] = np.minimum(q, z(y*16+j))
-for x, y, z, s_ in GASLAMPS: q = box(cap, min(x, x+15*s_)-7, y-6, max(x, x+15*s_)+7, y+6); q[:] = np.minimum(q, z+9)                                   # the hanging lamps need room
+for m_ in MOUTHS:                                                                                                                      # level ground under the timber of the mine doors and under the barrels
+    u_, v_ = door_uv(m_, xx, yy); q = ((np.abs(u_) < DOOR_W/2+6) & (v_ > -12) & (v_ < 12)) | ((np.abs(u_-BARREL_AT[0]) < 8) & (np.abs(v_-BARREL_AT[1]) < 8.5)); cap[q] = np.minimum(cap[q], m_[2]-.5)
 for c, a, b, zt, zb in STONE_STAIRS: box(area[STREET], c*16, a*16, c*16+16, b*16+16)[:] = True
 under = (cap < 900) & ~area.any(0); deck_ = np.zeros(snow.shape, bool); [box(deck_, x*16, y*16, x*16+16, y*16+16).fill(True) for x, y, u_ in layer if not isinstance(lane(x, y, u_)[0], int)]; under &= deck_
 for x0, y0, x1, y1, k in FORCE:
@@ -94,19 +95,29 @@ for i in range(1, n):                                                           
     q = lab == i
     if has[i] or st[i, 4] < 60: continue
     ring = cv2.dilate(q.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool) & rock; zg[q] = min(np.percentile(T[ring], 35), np.percentile((room-3)[q], 5)) if ring.any() else 40
+pocket, free = np.zeros(snow.shape, bool), anyarea.copy(); [box(free, x*16, y*16, x*16+16, y*16+16).fill(False) for x, y in INSIDE]; [box(pocket, *q).fill(True) for q in PICTURE]; pocket &= ~free; dl2 = dist(land & ~pocket)
+wob = 26*(fbm(.02, 120)-.5)+9*(fbm(.07, 123)-.5)                                                                                         # mountains come last and leave everything outside them as it is
+for cx, y0, z0, left_, right_, back, high, slow, ledges, over in MOUNTAIN:                                                                                   # a steep face first, then shoulders that fall back, in courses like all other crags
+    u_ = np.where(xx < cx, (cx-xx)/left_, (xx-cx)/right_)+wob/140; v_ = np.maximum((y0-yy)/back, 0); side = np.clip((cx-40-xx)/45, 0, 1)*(ledges > 0); front = y0+32*side; climb = 1-side*(1-np.clip((front-yy)/max(ledges, 1), .5, 1)); massif = np.clip(1.25*(1-np.maximum(u_, 0)**2.2-.5*v_**3), 0, 1)*(yy < front+1.2+.12*wob)*(np.clip((y0-yy)/slow, .12, 1) if slow else 1); on = (massif > .06) & ~(land & ~pocket if over else land)
+    face = np.maximum((dl2 if over else dl)-1.5-3*(fbm(.08, 130)-.3), 0); rise = np.where(face < 26, face*2.6, 67.6+(face-26)*1.05)+22*(fbm(.03, 133)-.5); q = np.minimum(rise, (high*(.62+.38*massif)+44*(fbm(.018, 136)-.5))*climb); q = z0+.8*12.5*np.floor(q/12.5+.35*(lump-.5))+.2*q
+    T = np.where(on, np.minimum(np.minimum(T+(np.maximum(q, T)-T)*np.clip(massif*2.2, 0, 1), room-2.5), cap), T); rock |= on; patch &= ~on
+rock |= pocket; land &= ~pocket; patch &= ~pocket; dl = dist(land)
+for m_ in MOUTHS:                                                                                                                      # rock that carries the mine: straight up behind the timber, then blending into the crag
+    u_, v_ = door_uv(m_, xx, yy); near_ = np.clip(1.6-np.hypot(np.maximum(np.abs(u_-4)-20, 0)/13, np.maximum(-v_-34, 0)/18), 0, 1)*(v_ < 6); up_ = np.maximum((dl-1)*2.7, np.where(np.abs(u_) < DOOR_W/2+7, (-v_-9.5)*14, 0)); lid = m_[2]+DOOR_H+15+16*(fbm(.05, 140)-.5)+.35*np.maximum(-v_-20, 0); lid = np.maximum(lid, np.minimum(lid+np.minimum(2.6*np.maximum(-v_-13, 0), 42), room-2.5)); q = np.minimum(m_[2]+up_, lid); on = (near_ > 0) & rock & ~land
+    T = np.where(on, np.minimum(np.minimum(T+(np.maximum(q, T)-T)*near_, np.where(v_ < -10, 999, room-2.5)), cap), T)
 _, nl = cv2.distanceTransformWithLabels(rock.astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); of = np.zeros(nl.max()+1, np.float32); of[nl[~rock]] = zg[~rock]; zg = of[nl]                      # below the rock the ground goes on as it is beside it
 S_ = np.where(rock, T, zg).astype(np.float32); K = lambda r: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*r+1, 2*r+1)); low = cv2.erode(S_, K(9)); lip = ~rock & (zg-cv2.erode(S_, K(4)) > 6)
 for x0, x1, y0, y1, a_, b_ in STEPS: box(lip, x0-3, y0-3, x1+3, y1+3)[:] = False
 for x0, x1, y, a_, b_ in WALLS: box(lip, x0-7, y-9, x1+7, y+9)[:] = False
 for x0, y0, x1, y1, z in FOOT: box(lip, x0+2, y0+2, x1-2, y1-2)[:] = False
 edge = lip & (zg-cv2.erode(np.where(~rock | under, S_, 999), K(4)) > 6)                                                              # a bare wall between two levels
-way2 = np.ones(snow.shape, np.uint8); sets = [{(x, y) for x, y, u_ in layer if u_ == q} for q in (False, True)]                       # the middle of every way, on both levels
+way2 = np.ones(snow.shape, np.uint8); sets = [{(x, y) for x, y, u_ in layer if u_ == q and (x, y) not in INSIDE} for q in (False, True)]                       # the middle of every way, on both levels
 for q in (0, 1):
     for x, y in sets[q]:
         for dx, dy in ((0, 0), (1, 0), (0, 1)):
             if (x+dx, y+dy) in sets[q]: cv2.line(way2, (x*16+8+PAD, y*16+8+PAD), ((x+dx)*16+8+PAD, (y+dy)*16+8+PAD), 0, 1)
 seen2 = need < 900; np.savez(out+'/fields.npz', surface=S_, ground=zg.astype(np.float32), rock=rock, low=low, lip=lip, edge=edge, room=np.minimum(room, 999), far=dist(seen2), level=pick.astype(np.uint8), patch=patch, inrock=dist(~rock), land=land, under=under, cap=np.minimum(cap, 999), allways=dist(way2 == 0), offall=dist(np.isfinite(need) & (need < 900)))
-json.dump(info, open(out+'/lanes.json', 'w')); print('heights: rock', round(float(rock.mean()), 2), 'top of the crags', round(float(T[rock].max())), 'patches', int((~has[1:]).sum()), 'edges', int(lip.sum()))
+json.dump([q for q in info if q[:2] not in INSIDE], open(out+'/lanes.json', 'w')); print('heights: rock', round(float(rock.mean()), 2), 'top of the crags', round(float(T[rock].max())), 'patches', int((~has[1:]).sum()), 'edges', int(lip.sum()))
 v = cv2.applyColorMap((np.clip(S_/130, 0, 1)*255).astype(np.uint8), cv2.COLORMAP_VIRIDIS); v[rock] = v[rock]*.75; v[lip] = (0, 0, 255)
 for x0, y0, x1, y1, z in FOOT: cv2.rectangle(v, (int(x0)+PAD, int(y0)+PAD), (int(x1)+PAD, int(y1)+PAD), (255, 255, 255), 1)
 cv2.imwrite(out+'/heights.png', v)

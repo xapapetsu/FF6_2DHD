@@ -19,7 +19,7 @@
 #include <math.h>
 #include <stddef.h>
 struct V3 { float x, y, z; };
-struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4]; };
+struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4]; };
 struct Cell { int from, count; float lo[3], hi[3]; };                  // a piece of the map, so that pieces outside the picture can be left out
 struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0; };
 static std::vector<Cell> wCells; static WorldFile* wNext; static bool wDrop; static WorldCb wIn[8]; static int wW, wH;                                      // written by the game's main thread, under gLock
@@ -128,6 +128,17 @@ static bool Open(ID3D11DeviceContext* x)                               // outdoo
     x->OMSetRenderTargets(0, 0, 0); memcpy(wc.moonVp, vp[0], 64); memcpy(wc.skyVp, vp[1], 12 * 64); memcpy(wc.sky, sky, sizeof sky); return true;
 }
 
+// Every lamp breathes a little. An open fire, marked in the map file by a power below zero, is livelier: it swells, licks and now and then sinks for a moment.
+static float Noise(float t, int seed) { auto g = [&](int i) { float v = sinf(i * 127.1f + seed * 311.7f) * 43758.547f; return (v - floorf(v)) * 2 - 1; }; int i = (int)floorf(t); float f = t - i, u = f * f * f * (f * (f * 6 - 15) + 10); return g(i) * f * (1 - u) + g(i + 1) * (f - 1) * u; }
+static void Breathe()
+{
+    for (int i = 0; i < wLamps; i++)
+    {
+        bool fire = wLamp[i][3] < 0; float t = wc.eye[3], v = 1 + .11f * Noise(t * 1.7f, i) + .055f * Noise(t * 5.3f, i + 40);
+        if (fire) { float low = std::min(1.f, std::max(0.f, (Noise(t * .8f, i + 160) - .16f) / .2f)); v = 1 + .50f * Noise(t * 1.6f, i) + .52f * Noise(t * 5.2f, i + 40) + .24f * Noise(t * 11.f, i + 80) - .20f * low * low * (3 - 2 * low); }
+        wc.lamp[i][3] = fabsf(wLamp[i][3]) * v; wc.live[i][0] = v; wc.live[i][1] = fire; wc.live[i][2] = wc.live[i][3] = 0;
+    }
+}
 static bool wTimed; static void WorldTimeStart(ID3D11DeviceContext* x)
 {
     if (timing) { D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj; UINT64 a, b; if (x->GetData(qd, &dj, sizeof dj, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && x->GetData(qa, &a, 8, 0) == S_OK && x->GetData(qb, &b, 8, 0) == S_OK) { if (!dj.Disjoint) gMs = (float)((b - a) * 1000.0 / dj.Frequency); timing = false; } }
@@ -160,6 +171,7 @@ static void WorldEvent(int code)                                       // code =
             if (id == 2)
             {
                 WorldTimeStart(x); { static WorldCb keep; memcpy(keep.moonVp, wc.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); wc = in; memcpy(wc.moonVp, keep.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); } wc.count[3] = wSkyPower > 0; memcpy(wc.moon, wMoon, 16); wc.size[0] = 1.f / w; wc.size[1] = 1.f / h; wc.size[2] = (float)w; wc.size[3] = (float)h; wc.count[0] = (float)wLamps; memcpy(wc.lamp, wLamp, sizeof wLamp); memcpy(wc.shaftA, wShaft, 32);
+                Breathe();
                 for (int j = 0; j < 46; j++)                            // dust drifts slowly and never repeats in step
                 {
                     auto rnd = [&](int s) { float v = sinf(j * 127.1f + s * 311.7f) * 43758.547f; return v - floorf(v); }; float a = rnd(1), b = rnd(2), e = rnd(3), t = wc.eye[3], u = a + sinf(t * .11f + j) * .02f + t * .004f * (a - .5f), v = b + t * .006f * (.4f + e); wc.dust[j][0] = u - floorf(u); wc.dust[j][1] = v - floorf(v);

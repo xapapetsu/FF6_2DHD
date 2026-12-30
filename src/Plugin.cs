@@ -5,14 +5,14 @@ using BepInEx.Unity.IL2CPP;
 
 namespace FF6TwoDHD
 {
-    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.8.1")]
+    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.8.2")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource L;
         internal static ConfigFile Cfg;
         internal static ConfigEntry<float> Tilt, Fov, BlockTiles, Zoom, LandTilt, LandZoom, SpriteLift, FeetBelow, FeetSouth, LeanBack, PrintSeconds, Sharp, Blur, BlurRange, Haze, HazeLength, Glow, GlowFrom, Vignette, Brightness;
         internal static ConfigEntry<int> ResolutionScale;
-        internal static ConfigEntry<string> Cameras, CaptureDir, TerrainDir, TryMap, TryAt, HazeColour, Tint; internal static ConfigEntry<bool> SlowPeople;
+        internal static ConfigEntry<string> Cameras, CaptureDir, TerrainDir, TryMap, TryAt, PutAt, HazeColour, Tint; internal static ConfigEntry<bool> SlowPeople;
 
         public override void Load()
         {
@@ -34,6 +34,7 @@ namespace FF6TwoDHD
             TryMap = Config.Bind("Debug", "TryMap", "", "For testing: draw this rebuilt map (for example Map_30011_2) on whatever map the player is on. Empty is normal.");
             SlowPeople = Config.Bind("Debug", "SlowPeople", false, "Only for comparing: look for new people four times a second, as before 0.8.1. They flash when they appear.");
             TryAt = Config.Bind("Debug", "TryAt", "15,14", "For testing with TryMap: the tile of that map where the player starts. Add \",upper\" to stand on the upper level, for example on a bridge.");
+            PutAt = Config.Bind("Debug", "PutAt", "", "For testing: F5 puts the player on this tile of the map they are on, for example 48,30 or 49,37,upper. Walls and stairs then work as always. Do not save the game after it. Empty is normal.");
             CaptureDir = Config.Bind("Debug", "CaptureFolder", System.IO.Path.Combine(Paths.PluginPath, "FF6TwoDHD", "captures"), "Where F9 screenshots go.");
             Blur = Config.Bind("Picture", "Blur", 9f, "Largest blur, in pixels of a 1080-line picture. 0 turns it off.");
             Sharp = Config.Bind("Picture", "SharpDistance", 50f, "How far in front of and behind the player stays sharp, in original pixels.");

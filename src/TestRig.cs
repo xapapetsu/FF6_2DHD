@@ -39,12 +39,12 @@ namespace FF6TwoDHD
         int mapId = -1;
         float nextSprites;
         readonly List<(Transform t, bool shadow, Transform root, SpriteRenderer r)> sprites = new List<(Transform, bool, Transform, SpriteRenderer)>();
-        readonly List<Transform> roots = new List<Transform>(); readonly HashSet<int> taken = new HashSet<int>(); int crowd, lookFrame, setups; (int, Vector3, float, string) setup; Transform leadRoot; Vector3 leadAt; bool leadMine;
+        readonly List<Transform> roots = new List<Transform>(); readonly HashSet<int> taken = new HashSet<int>(); int crowd, lookFrame, setups; (int, Vector3, float, string) setup; Transform leadRoot; Vector3 leadAt; Vector2 heldAt; float heldHeight, heldTime = -9f; bool leadMine, leadHeld;
         readonly List<Pose> posed = new List<Pose>();
         readonly List<(Transform t, Vector3 p, bool shadow, Transform root)> placing = new List<(Transform, Vector3, bool, Transform)>();
         readonly HashSet<int> ids = new HashSet<int>();
         readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
-        const int GameMapLayer = 8, EffectLayer = 17, PuffPictureLayer = 14;
+        const int GameMapLayer = 8, UpperMapLayer = 24, CeilingLayer = 25, EffectLayer = 17, PuffPictureLayer = 14;
         const float Tile = 16f;        // the game draws one unit per original pixel
         const float GroundZ = 250f;    // depth of the ground layer
         const float UpperZ = 200f;     // people on the game's upper level (bridges) are drawn at about 149, on the ground at 249
@@ -124,12 +124,22 @@ namespace FF6TwoDHD
 
             if (Key(KeyCode.F4) && fx != null) { fx.On = !fx.On; fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects " + (fx.On ? "on" : "off") + "."); }
             if (fx != null && fxLog > 0f && Time.unscaledTime > fxLog) { Plugin.L.LogInfo($"Picture effects {(fx.On ? "on" : "off")}: {(Time.frameCount - frames) / (Time.unscaledTime - framesFrom):F0} frames a second; {fx.Status()}"); fxLog = 0f; }
-            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); }
+            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); PutPlayer(); }
             if (Key(KeyCode.F6)) { fx?.Forget(); tilt = !tilt; announced = false; SetResolution(tilt); if (!tilt) ShowLand(false); Plugin.L.LogInfo("Tilt " + (tilt ? "on" : "off") + ", camera hook calls so far: " + preCalls); }
             if (Key(KeyCode.F7)) ToggleBlock();
             if (Key(KeyCode.F8)) Report();
             if (Key(KeyCode.F9)) Capture();
             if (Key(KeyCode.F10)) StartFilm();
+        }
+
+        /// <summary>A test help: put the player on a tile of the map they are on. The game itself then decides where they can walk.</summary>
+        void PutPlayer()
+        {
+            var a = Plugin.PutAt.Value.Split(','); if (player == null || a.Length < 2 || !int.TryParse(a[0], out int x) || !int.TryParse(a[1], out int y)) return;
+            if (world == null || !world.Ready) { Plugin.L.LogInfo("PutAt needs a map with a 3D world."); return; }
+            bool upper = a.Length > 2 && a[2].Trim() == "upper"; var was = player.transform.position;
+            player.transform.position = new Vector3(x * 16 + 8 - world.W * 0.5f, world.H * 0.5f - y * 16 - 8, upper ? 149f : 249f);
+            Plugin.L.LogInfo($"Player put on tile {x},{y} ({(upper ? "upper" : "ground")} level), was at {was}.");
         }
 
         static SpriteRenderer BiggestSprite(GameObject go)
@@ -270,8 +280,22 @@ namespace FF6TwoDHD
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
             }
-            leadMine = mine;
+            leadMine = mine; Hold(mine);
         }
+
+        /// <summary>
+        /// When a story scene swaps the player for a stand-in, nobody is there for a moment, and somebody far below would become the one to look at. So the camera
+        /// waits up to 0.6 seconds for the stand-in before it turns to another person.
+        /// </summary>
+        void Hold(bool mine)
+        {
+            leadHeld = false; if (fieldMain == null) return; var o = fieldMain.transform.position; float now = Time.unscaledTime;
+            var at = new Vector2(leadAt.x + o.x, leadAt.y + o.y);
+            if (!mine && now - heldTime < 0.6f && (leadRoot == null || (at - heldAt).sqrMagnitude > 24f * 24f)) { leadHeld = true; leadAt = new Vector3(heldAt.x - o.x, heldAt.y - o.y, leadAt.z); return; }
+            if (leadRoot == null) return; heldAt = at; heldHeight = HeightOf(leadRoot, leadAt); heldTime = now;
+        }
+
+        float LeadHeight() => leadHeld ? heldHeight : HeightOf(leadRoot, leadAt);
 
         // Nothing the game relies on stays changed: everything set here is put back as soon as the picture is drawn.
         void OnPre(UCamera cam)
@@ -309,11 +333,11 @@ namespace FF6TwoDHD
                 cam.transparencySortAxis = land ? fwd : new Vector3(0, 0, 1);
                 if (land)
                 {
-                    cam.cullingMask &= ~((1 << GameMapLayer) | (1 << 24));
+                    cam.cullingMask &= ~((1 << GameMapLayer) | (1 << UpperMapLayer) | (1 << CeilingLayer));     // all flat layers, or see-through ones would float in the air
                     if (cam.name == "CameraTileMap")
                     {
                         fxNear = dist * 0.2f; fxFar = dist * 4f; fxFocus = dist;
-                        if (leadRoot != null) fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y, GroundZ - (own ? HeightOf(leadRoot, leadAt) : 0f)) - pivot, fwd);
+                        if (leadRoot != null || leadHeld) fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y, GroundZ - (own ? LeadHeight() : 0f)) - pivot, fwd);
                         ShowLand(true); StandUp(fwd); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);
                     }
                 }
@@ -391,7 +415,7 @@ namespace FF6TwoDHD
                     world.TryUpper = a.Length > 2 && a[2].Trim() == "upper"; world.Sx = q.x - (x * 16 + 8 - world.W * 0.5f); world.Sy = q.y - (world.H * 0.5f - y * 16 - 8);
                 }
             }
-            float goal = world.Land == null ? 0f : leadRoot != null ? HeightOf(leadRoot, leadAt) : GroundAt(c.x + o.x, c.y + o.y, false);
+            float goal = world.Land == null ? 0f : leadRoot != null || leadHeld ? LeadHeight() : GroundAt(c.x + o.x, c.y + o.y, false);
             var at = new Vector2(c.x + o.x, c.y + o.y); float now = Time.unscaledTime;
             lift = !liftSet || (at - liftAt).sqrMagnitude > 48f * 48f ? goal : goal + (lift - goal) * MathF.Exp(-9f * Mathf.Min(0.1f, now - liftTime));
             liftSet = true; liftAt = at; liftTime = now;
