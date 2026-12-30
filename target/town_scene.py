@@ -509,7 +509,7 @@ def rocks():
                     f = tree.ray_cast(Vector((x_-OX, OY-y_-14, z)), ahead, 26)[0]
                     if f is None: continue
                     b = tree.ray_cast(Vector((f.x, f.y-.35, f.z+.3)), down)[0]; low_ = float(at('ground', x_, OY-f.y+3)); free = f.z-max(b.z if b is not None else -99, low_)
-                    if free < 5 or at('offall', x_, OY-f.y) < 1: continue
+                    if free < 5 or at('offall', x_, OY-f.y) < 3: continue
                     l = min(free*.6, R.uniform(1.3, 4.2)*(1.8 if R.random() < .2 else 1)); r = .20+.07*l; lathe((f.x, f.y-r*.35, f.z-l), [(.04, 0), (r*.55, l*.45), (r, l*.92), (r*.7, l*1.08), (0, l*1.12)], SNOW, 6, tone=.95); n += 1; break
         print('icicles', n)
 

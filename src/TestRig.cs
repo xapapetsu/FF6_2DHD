@@ -129,7 +129,7 @@ namespace FF6TwoDHD
 
             if (Key(KeyCode.F4) && fx != null) { fx.On = !fx.On; fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects " + (fx.On ? "on" : "off") + "."); }
             if (fx != null && fxLog > 0f && Time.unscaledTime > fxLog) { Plugin.L.LogInfo($"Picture effects {(fx.On ? "on" : "off")}: {(Time.frameCount - frames) / (Time.unscaledTime - framesFrom):F0} frames a second; {fx.Status()}"); fxLog = 0f; }
-            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (battle.Fighting) Plugin.L.LogInfo("A fight is on: GoTo, PutAt and Fight wait until it is over, or doors would stop working."); else if (!StartFight() && !Travel()) PutPlayer(); }
+            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; try { Story.Set(Plugin.Marks.Value); } catch (Exception e) { Plugin.L.LogError("marks: " + e.Message); } if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (battle.Fighting) Plugin.L.LogInfo("A fight is on: GoTo, PutAt and Fight wait until it is over, or doors would stop working."); else if (!StartFight() && !Travel()) PutPlayer(); }
             if (coarse) { coarse = false; if (tilt) { fx?.Forget(); SetResolution(true); } }
             if (Key(KeyCode.F6)) { fx?.Forget(); tilt = !tilt; announced = false; SetResolution(tilt); if (!tilt) ShowLand(false); Plugin.L.LogInfo("Tilt " + (tilt ? "on" : "off") + ", camera hook calls so far: " + preCalls); }
             if (Key(KeyCode.F7)) ToggleBlock();
@@ -201,10 +201,10 @@ namespace FF6TwoDHD
             if (model == null) return; if (model.mapId == mapId) { if (terrain == null && world == null) painted = GameTiles() == null; return; }
             var gameMat = GameTiles(); var file = Terrain.FileFor(Plugin.TerrainDir.Value, model.mapId); var attempt = Plugin.TryMap.Value.Trim(); if (attempt != "") file = Path.Combine(Plugin.TerrainDir.Value, attempt + ".world"); if (attempt != "" && !File.Exists(file)) file = null;
             if (gameMat == null && file != null) return;       // the map is still loading: try again shortly
-            mapId = model.mapId; painted = gameMat == null; DropLand();
-            Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape yet." : "loading " + Path.GetFileName(file)));
+            mapId = model.mapId; painted = gameMat == null; DropLand(); bool day = false; if (file != null) try { day = Story.Day(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("time of day: " + e.Message); }
+            Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape yet." : "loading " + Path.GetFileName(file) + (day ? ", by day." : "")));
             if (file == null) return;
-            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head)); world = w; } return; }
+            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head, 0, day)); world = w; } return; }
             try
             {
                 terrain = new Terrain(file, gameMat, 0);

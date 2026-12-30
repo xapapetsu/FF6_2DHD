@@ -27,7 +27,7 @@ def level_heights(xx, yy, one, like): z = snow_ways.field(_lanes, xx, yy, FAR); 
 def broad(x, y, up): return False
 STAIRS, STONE_STAIRS, DECKS, LOOSE_DECKS, DEEP, SHELF, FIELDS, FORCE, CRAG, MOUTHS, PICTURE, HOLLOWS, HOUSES, GONE, REDO, ARCHES, BOILERS, FOOT, WALLS, STEPS, SHOWN, STAIR_FEET, FREE, GRATES, GRATINGS, RUTS, STONES_MORE = [[] for _ in range(27)]
 COVERED, INSIDE, DOORS, LOOSE = set(), set(), {(24, 5)}, set(); FOOT = [(5000, 5000, 5010, 5010, 0)]; ROADS = [(5000, 5000, 5010, 5010)]; POLES, CAIRNS = [(440, 187), (330, 314), (336, 516), (278, 617), (150, 346)], [(438, 409), (200, 455)]
-SOLID_MORE = [(396, 55, 408, 65, 0), (293, 119, 303, 129, 0)]+[(x-3, y-3, x+3, y+3, 0) for x, y in POLES]+[(x-6, y-5, x+6, y+5, 0) for x, y in CAIRNS]; CLEARED = [(388, 54, 414, 68), (286, 114, 311, 134)]+[(x-9, y-8, x+9, y+8) for x, y in POLES+CAIRNS]     # the bucket stands on tile 24, 5, with a lantern behind it
+SOLID_MORE = [(396, 55, 408, 65, 0), (293, 119, 303, 129, 0)]+[(x-3, y-3, x+3, y+3, 0) for x, y in POLES]+[(x-6, y-5, x+6, y+5, 0) for x, y in CAIRNS]; CLEARED = [(388, 54, 414, 68), (286, 114, 311, 134), (376, 222, 390, 242)]+[(x-9, y-8, x+9, y+8) for x, y in POLES]+[(x-15, y-13, x+15, y+13) for x, y in CAIRNS]     # the bucket stands on tile 24, 5, with a lantern behind it
 MOUNTAIN = [(150, 130, 200, 210, 130, 240, 150, 0, 0, True)]
 SNOW_FINE, BREAK = 160, 12                                                  # BREAK: only where the ground drops this much at once does the snow end in a rim; everything else is a slope
 TERRACES = [(192, 190, 516, 524)]                                           # the maze

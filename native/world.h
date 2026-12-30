@@ -226,11 +226,19 @@ static void WorldEvent(int code)                                       // code =
     x->Release();
 }
 
+/// The same place by day: a low sun in the west, as town_scene.py writes it for the cliffs. Nobody burns oil now: the lamps are out, and lanterns and windows are dark glass. Only open fires burn on, such as the furnaces. One lamp has to stay, if need be without light.
+static void Daylight(WorldFile& w)
+{
+    const float s = sqrtf(.74f * .74f + .42f * .42f + .46f * .46f); w.moon[0] = -.74f / s; w.moon[1] = -.42f / s; w.moon[2] = .46f / s; w.moon[3] = .27f; w.skyPower = .20f; w.panes[3] = 1;
+    int left = 0; for (int i = 0; i < w.lamps; i++) if (w.lamp[i][3] < 0) memcpy(w.lamp[left++], w.lamp[i], 16); if (!left) w.lamp[left++][3] = 0; w.lamps = left;
+    for (int i = 0; i < w.count; i++) { unsigned char* v = &w.verts[(size_t)i * 20]; if ((v[15] & 15) == 4 && !(v[18] > 127 && v[17] < 26)) { v[16] = 26; v[17] = 128; v[18] = 77; } }
+}
 /// F6W4 is a battlefield, under the open sky if the brightness of the sky is above 0. After that number follow 11 more: 1 + how many of the last lamps shine white like the moon, how many of the first lamps are warm (those between are cold light from crystals), brightness of the light all around,
 ///     how far before and behind the sharp part the blur begins and how far it takes to grow, where the haze begins and how deep it is, colour of the haze, height at which the rock fades into the dark.
-/// F6W3 is a room in a house, with the direction and brightness of the moon and two windows (middle, half width; then both half heights and two unused numbers).
+/// F6W3 is a room in a house, with the direction and brightness of the moon and two windows (middle, half width; then both half heights, 1 if it is day, and an unused number).
 /// In a cave, and outdoors where the sixth of the eight numbers in the head of the file says so, material 15 is ice. It throws no shadows and is drawn after the people, see Ice().
 /// F6W1 is a cave; the sixth of the eight numbers after the size says how many of the last lamps are cold blue light, the seventh how much of the haze in the light shaft is left out (0 to 1). F6W2 is a place under the open sky and also holds the direction and brightness of the moon, and the brightness of the sky.
+/// place: 0 = the map, 1 = the battlefield; 2 more shows a place under the open sky or a house by day, although its file was built for the night.
 /// Reads a .world file on the calling thread; the drawing thread picks it up at the next event. Returns the number of triangles, or 0 if the file is no good. head gets: width, height of the map, centre x and y, camera pitch, field of view, picture height in map units.
 API int WorldLoadAt(int place, const wchar_t* path, float* head)
 {
@@ -238,6 +246,7 @@ API int WorldLoadAt(int place, const wchar_t* path, float* head)
     if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && (id[3] == '3' ? fread(w->panes, 4, 12, f) == 12 : fread(&w->skyPower, 4, 1, f) == 1) && (id[3] != '4' || fread(w->fight, 4, 11, f) == 11))) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; w->home = id[3] == '3'; if (id[3] == '4') memcpy(w->panes, g + 5, 12); if (id[3] == '2') w->panes[3] = g[6];      // a battlefield has no windows: their place holds the colour of the sun, black if it is the moon; on a map under the open sky the fourth number says how far it is from night (0) to a late afternoon (1)
          w->cold = id[3] == '1' ? (int)g[5] : 0; w->clear = id[3] == '1' ? g[6] : 0; w->bare = id[3] == '1' ? g[7] : 0; } fclose(f);
     if (!ok) { delete w; return 0; }
+    if ((place & 2) && id[3] == '2' && w->panes[3] == 0) Daylight(*w); if ((place & 2) && id[3] == '3') w->panes[10] = 1;      // in a house the windows then let in the sun instead of the moon
     struct Tri { unsigned char b[60]; }; Tri* t0 = (Tri*)w->verts.data(); int num = w->count / 3; std::vector<std::pair<int, int>> order(num); std::vector<Tri> sorted(num); const bool icy = id[3] == '1' || (id[3] == '2' && g[5] > .5f);
     for (int i = 0; i < num; i++) { float* p = (float*)t0[i].b; bool ice = icy && (t0[i].b[15] & 15) == 15; w->ice += ice * 3; order[i] = { ice ? 1 << 30 : (int)floorf((p[1] + 4096) / 48) * 1024 + (int)floorf((p[0] + 4096) / 48), i }; } std::sort(order.begin(), order.end());
     for (int i = 0; i < num; i++)

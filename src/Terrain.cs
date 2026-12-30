@@ -15,14 +15,14 @@ namespace FF6TwoDHD
         readonly Mesh mesh; readonly Texture2D tex; readonly Material mat;
         readonly byte[] snow; readonly int pad, step, snowW, snowH;
 
-        /// <summary>Find the landscape for a map id through maps.txt, which holds lines like 19=Map_20030.</summary>
+        /// <summary>Find the landscape for a map id through maps.txt, which holds lines like 19=Map_20030. What follows after a | is about the time of day, see Story.</summary>
         public static string FileFor(string folder, int mapId)
         {
             var list = Path.Combine(folder, "maps.txt");
             if (!File.Exists(list)) return null;
             foreach (var line in File.ReadAllLines(list))
             {
-                var p = line.Split('=');
+                var p = line.Split('|')[0].Split('=');
                 if (p.Length == 2 && p[0].Trim() == mapId.ToString()) { foreach (var end in new[] { ".world", ".terrain" }) { var f = Path.Combine(folder, p[1].Trim() + end); if (File.Exists(f)) return f; } return null; }
             }
             return null;

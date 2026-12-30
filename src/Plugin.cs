@@ -5,14 +5,14 @@ using BepInEx.Unity.IL2CPP;
 
 namespace FF6TwoDHD
 {
-    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.22.0")]
+    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.23.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource L;
         internal static ConfigFile Cfg;
         internal static ConfigEntry<float> Tilt, Fov, BlockTiles, Zoom, LandTilt, LandZoom, SpriteLift, FeetBelow, FeetSouth, LeanBack, PrintSeconds, Sharp, Blur, BlurRange, Haze, HazeLength, Glow, GlowFrom, Vignette, Brightness;
         internal static ConfigEntry<int> ResolutionScale;
-        internal static ConfigEntry<string> Cameras, CaptureDir, TerrainDir, TryMap, TryAt, PutAt, GoTo, Fight, HazeColour, Tint; internal static ConfigEntry<bool> SlowPeople;
+        internal static ConfigEntry<string> Cameras, CaptureDir, TerrainDir, TryMap, TryAt, PutAt, GoTo, Fight, Marks, TimeOfDay, HazeColour, Tint; internal static ConfigEntry<bool> SlowPeople;
 
         public override void Load()
         {
@@ -29,6 +29,7 @@ namespace FF6TwoDHD
             FeetSouth = Config.Bind("Characters", "FeetSouth", 0f, "Moves characters south of the spot where the game puts their feet.");
             PrintSeconds = Config.Bind("Footprints", "Seconds", 90f, "How long footprints stay before the snow fills them in. 0 turns them off.");
             TerrainDir = Config.Bind("Landscape", "Folder", System.IO.Path.Combine(Paths.PluginPath, "FF6TwoDHD", "maps"), "Where the built landscapes are.");
+            TimeOfDay = Config.Bind("Landscape", "TimeOfDay", "story", "story: places such as the town of Narshe are shown by night or by day, as it fits the story. night or day: always like that.");
             Cameras = Config.Bind("View", "Cameras", "auto", "auto, or a comma separated list of camera object names to tilt.");
             BlockTiles = Config.Bind("Block", "SizeInTiles", 2f, "Size of the test block, in map tiles.");
             TryMap = Config.Bind("Debug", "TryMap", "", "For testing: draw this rebuilt map (for example Map_30011_2) on whatever map the player is on. Empty is normal.");
@@ -37,6 +38,7 @@ namespace FF6TwoDHD
             PutAt = Config.Bind("Debug", "PutAt", "", "For testing: F5 puts the player on this tile of the map they are on, for example 48,30 or 49,37,upper. Walls and stairs then work as always. Do not save the game after it. Empty is normal.");
             GoTo = Config.Bind("Debug", "GoTo", "", "For testing: F5 takes the player to this map and entrance, the way a door does, for example 8,1 for the inn of Narshe. The game may save by itself on the way. Empty is normal.");
             Fight = Config.Bind("Debug", "Fight", "", "For testing: F5 starts this fight (a number from the game's own list of monster parties). Empty is normal.");
+            Marks = Config.Bind("Debug", "Marks", "", "For testing: F5 sets these marks of the story, for example 1:64=1 2:41=0. Do not save the game after it. Empty is normal.");
             CaptureDir = Config.Bind("Debug", "CaptureFolder", System.IO.Path.Combine(Paths.PluginPath, "FF6TwoDHD", "captures"), "Where F9 screenshots go.");
             Blur = Config.Bind("Picture", "Blur", 9f, "Largest blur, in pixels of a 1080-line picture. 0 turns it off.");
             Sharp = Config.Bind("Picture", "SharpDistance", 50f, "How far in front of and behind the player stays sharp, in original pixels.");

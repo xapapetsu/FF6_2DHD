@@ -15,7 +15,7 @@ def wood(seed=7):                                                               
         if thick < .50-.05*near or R.random() > (thick-.40)*1.5: continue
         h = (34+88*R.random()**1.3)*(.55+.45*near)*(.8+.7*(thick-.45)); r = h*.2
         if any((x-a)**2+(y-b)**2 < (r*.62+c*.62)**2 for a, b, c in put): continue
-        if any(at('rock', x+math.cos(a)*r*1.25, y+math.sin(a)*r*1.25) for a in np.arange(12)*math.pi/6) or min(abs(surf_(x+a, y+b)-surf_(x, y)) for a, b in ((7, 0), (-7, 0), (0, 7), (0, -7))) > 7: continue
+        if any(at('rock', x+math.cos(a)*r*k, y+math.sin(a)*r*k) for k in (.35, .7, 1.05, 1.4, 1.75) for a in np.arange(16)*math.pi/8) or min(abs(surf_(x+a, y+b)-surf_(x, y)) for a, b in ((7, 0), (-7, 0), (0, 7), (0, -7))) > 7: continue
         if any(float(at('offall', x+math.cos(a)*r*1.15, y+math.sin(a)*r*1.15)) < 13 for a in np.arange(12)*math.pi/6) or hides(x, y, h, W): continue
         put.append((x, y, r)); fir(P(x, y, surf_(x, y)-1), h, R.uniform(.45, .75)); n += 1
     planted(); print('firs', n)

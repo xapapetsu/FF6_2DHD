@@ -30,6 +30,11 @@ def height(q, y, py):                                                         # 
     return a+u*s+u*u*(3*d-2*s-t)+u*u*u*(s+t-2*d)
 def save(H, file): json.dump([[*k, *v] for k, v in H.items()], open(file, 'w'))
 def load(file): return {(int(q[0]), int(q[1])): tuple(q[2:]) for q in json.load(open(file))}
+def beside(on, v):                                                             # how far away the nearest marked place is, and how high the land is there.  Where two places are equally near the height would jump, and low sunlight shows even a small step: so the further away, the more it is blended.  Needs cv2 too
+    import cv2
+    d, lab = cv2.distanceTransformWithLabels((~on).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); of = np.zeros(lab.max()+1, np.float32); of[lab[on]] = v[on]; s = of[lab]
+    for r in (.7, 1.5, 3., 6.): t = np.clip(d/(2*r)-.2, 0, 1); s = s*(1-t)+cv2.GaussianBlur(s, (0, 0), r)*t
+    return d, s
 def field(H, xx, yy, far):                                                    # the height everywhere: beside a way as high as the way, further out a smooth land through all ways and the points in far (x, y, height).  Needs cv2, so only town_prep.py can ask
     import cv2
     h, w = xx.shape; x0, y0 = int(xx[0, 0]), int(yy[0, 0]); free = np.ones((h, w), np.uint8); own = np.zeros((h, w), np.float32)
@@ -44,7 +49,10 @@ def field(H, xx, yy, far):                                                    # 
         small = (max(1, (k.shape[1]+1)//2), max(1, (k.shape[0]+1)//2)); k2 = cv2.resize(k, small, interpolation=cv2.INTER_AREA); v2 = cv2.resize(v, small, interpolation=cv2.INTER_AREA); on = k2 > 1e-6; z = cv2.resize(fill(np.where(on, v2/np.maximum(k2, 1e-6), 0).astype(np.float32), on.astype(np.float32)), k.shape[::-1], interpolation=cv2.INTER_LINEAR)
         for _ in range(24): z = np.where(k > 0, v, cv2.blur(z, (3, 3)))
         return z.astype(np.float32)
-    z = fill(v, k); z = np.where(free == 0, own, z); t = np.clip((d-1)/12, 0, 1); t = t*t*(3-2*t); return (z*(1-t)+cv2.GaussianBlur(z, (0, 0), 5)*t).astype(np.float32)
+    z = fill(v, k); z = np.where(free == 0, own, z)
+    side = beside(free == 0, own)[1]                                          # the land leaves a way level and bends away softly: a kink right at the edge would show as a ruler line in low sunlight
+    t = np.clip((d-1)/20, 0, 1); t = t*t*(3-2*t); z = z+(side-z)*(1-t)*np.clip((14-np.abs(z-side))/7, 0, 1)
+    t = np.clip((d-1)/12, 0, 1); t = t*t*(3-2*t); return (z*(1-t)+cv2.GaussianBlur(z, (0, 0), 5)*t).astype(np.float32)
 def value(x, y, seed):                                                         # the numbers at the corners come from a small table: the same as working them out for every pixel, but much faster
     xi, yi = np.floor(x), np.floor(y); f, g = x-xi, y-yi; u, v = f*f*(3-2*f), g*g*(3-2*g); a, b = np.arange(xi.min(), xi.max()+2), np.arange(yi.min(), yi.max()+2); n = len(a)
     A, B = np.broadcast_arrays(a[None], b[:, None]); t = ((np.sin(A*127.1+B*311.7+seed*74.7)*43758.5453) % 1).ravel(); i = ((yi-b[0])*n+(xi-a[0])).astype(np.int64)
@@ -65,11 +73,11 @@ def terraces(z, tiles, boxes, fbm, xx, yy):                                    #
     for y in range(h-2, -1, -1): ds[y] = np.where(tiles[y+1], 1, ds[y+1]+1)
     for x0, y0, x1, y1 in boxes: q |= (xx >= x0) & (xx < x1) & (yy >= y0) & (yy < y1)
     q &= ~tiles & (dn < 130) & (ds < 130); m = q.astype(np.float32); soft = cv2.GaussianBlur(zu*m, (0, 0), 7)/np.maximum(cv2.GaussianBlur(m, (0, 0), 7), 1e-4); t = np.clip(dn/14, 0, 1); top = zu*(1-t)+soft*t; t = np.clip(dn/4, 0, 1); top = top*(1-t)+t*cv2.GaussianBlur(top*m, (0, 0), 3.5)/np.maximum(cv2.GaussianBlur(m, (0, 0), 3.5), 1e-4)
-    d, lab = cv2.distanceTransformWithLabels((~tiles).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); of = np.zeros(lab.max()+1, np.float32); of[lab[tiles]] = z[tiles]; side = of[lab]; t = np.clip(d/15, 0, 1); t = t*t*(3-2*t); top = np.where(np.abs(top-side) < 5.5, side*(1-t)+top*t, top)      # where a way beside it lies nearly as high, the snow runs down to it without a step
+    d, side = beside(tiles, z); t = np.clip(d/15, 0, 1); t = t*t*(3-2*t); top = np.where(np.abs(top-side) < 5.5, side*(1-t)+top*t, top)      # where a way beside it lies nearly as high, the snow runs down to it without a step
     deep = np.full((h, w), 999, np.float32); below = top.copy(); step = 3.
     for k in range(int(z[tiles].min()//step), int(top[q].max()//step)+1):      # how far away the nearest way is that lies clearly lower, and how low that one is
         a = q & (np.floor((top-4.5)/step) == k); lower = tiles & (z < k*step)
-        if a.any() and lower.any(): d, lab = cv2.distanceTransformWithLabels((~lower).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); of = np.zeros(lab.max()+1, np.float32); of[lab[lower]] = z[lower]; deep[a] = d[a]; below[a] = of[lab][a]
+        if a.any() and lower.any(): d, side_ = beside(lower, z); deep[a] = d[a]; below[a] = side_[a]
     n = lambda k, s, a, b: np.clip((fbm(k, s)-a)/(b-a), 0, 1); tall = top-below; foot = 8*n(.055, 181, .48, .72)*(tall > 9); wide = foot+8.5+12*n(.032, 180, .3, .72); u = (deep-foot)/(wide-foot); wall = q & (u >= 0) & (u < 1); drift = q & (u < 0)      # the wall stands back from the way here and there, with drifted snow at its foot
     b1, b2 = .62*n(.05, 182, .34, .66), .25+.6*n(.044, 183, .3, .7); part = np.where((u < b1) & (tall > 13), .22+.30*fbm(.06, 185), np.where((u < b2) & (tall > 9), .55+.30*fbm(.05, 187), 1.)); lump = n(.075, 184, .5, .8); crop = q & (fbm(.05, 188) > .60) & (dn > 9) & (u > 1) & (deep < 60)       # and it goes up in broken courses
     high = below+tall*part+2.4*(fbm(.09, 186)-.3)+(9*lump*np.clip((dn-4)/10, 0, 1)+8*crop)*(part == 1); z = np.where(drift, below+.12*deep, z)

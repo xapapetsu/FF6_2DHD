@@ -19,6 +19,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|---|
 | ![The big mine gate behind the rope bridge](docs/narshe_upper_gate.jpg) | ![The long stairs](docs/narshe_upper_stairs.jpg) | ![Two ways into the mine](docs/narshe_upper_doors.jpg) |
 
+| The town by day: the south gate | The town by day: the square |
+|---|---|
+| ![The south gate in low sunlight, with the furnace burning and the lantern out](docs/narshe_day_gate.jpg) | ![Roofs and streets in low sunlight](docs/narshe_day_square.jpg) |
+
 | The cliffs: the snow field | The cliffs: the maze of ways |
 |---|---|
 | ![The snow field with a dead tree and a lantern that is off by day](docs/narshe_cliffs_top.jpg) | ![Ways and steps between bare rocks](docs/narshe_cliffs_maze.jpg) |
@@ -104,8 +108,9 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | The hall of lights behind the shaft (map 320) | Fully built in 3D, with real heights: three terraces with steps between them, crystals, and a door that opens. The light that shows the safe path really lights up the stones and crystals it passes, and so do the lights that circle you after a wrong step. Tried in the game with four heroes: the light, the whole safe path, a wrong step and the fight that follows (twice), the door, and both ways out and back. Not tried: stopping the golden light at the right moment, and the talk with Banon on the first visit |
 | The moogles' home (map 319) | Fully built in 3D, with real heights: the hall with straw beds, quilts, mats and a fire, the hidden passage behind the rock, the treasure cave with its chest, and the small room above it. Tried in the game with four heroes: the hall with the moogles walking around in it, the passage, the whole treasure cave, and both ways out. The passage runs behind the rock, so people are out of sight there for a moment. Not tried: opening the chest, which the save used for the test had already emptied, and the scene with Mog |
 | The mine late in the story (maps 632 to 639) | The game switches to second copies of the maps 323 to 327, 317, 322 and 321 then. They show the same 3D places. Tried in the game: going into each of them, the walk up through the gate, which is broken open by then, the walk to the frozen fall, and one fight with the enemies of that time. Not tried: their chests |
-| Narshe Cliffs (map 19) | Fully built in 3D, with real heights: the way up from the town, the maze of ways and steps between bare rocks, and the snow field at the top. It is lit by a low sun, as day turns to evening, and the lantern is off. Tried in the game with Terra: the snow field, and the way to the summit and back. Not tried: walking through the maze, the way down to the town, and the battle against Kefka's soldiers |
+| Narshe Cliffs (map 19) | Fully built in 3D, with real heights: the way up from the town, the maze of ways and steps between bare rocks, and the snow field at the top. It is lit by a low sun, as day turns to evening, and the lantern is off. Tried in the game with Terra: the snow field, the way to the summit and back, and the way down to the town and back. Not tried: walking through the maze, and the battle against Kefka's soldiers |
 | The summit with the frozen esper (map 20) | Fully built in 3D, with real heights: two crags, the rope bridge between them, the esper in its block of ice, and Narshe with its lights far below. Tried in the game with Terra: over the bridge to the esper, and the way out to the cliffs and back. Not tried: the story scenes up there |
+| Time of day | The original keeps the same picture of Narshe all through the story and changes the mood with music and sound. Here the light follows the story too: the town, its upper end and the four houses with windows are dark until the heroes meet again before the battle on the cliffs. From then on it is day turning to evening: lanterns are out, windows are dark, only the furnaces burn. Tried in the game: the gate, the main street, Arvis's house, the upper end and the way to the cliffs and back by day, and the switch back to night. Not tried: the story scenes by day. Late in the story, when the original lays fog over the town, it is night again for now; the fog is still missing in 3D |
 | Footprints | Whoever walks through snow outdoors leaves prints. The snow fills them in again after a minute and a half. Tried in the game on the cliffs and on the summit |
 | Story scenes with one painted picture, such as the fight with the frozen esper (map 580) | Shown as the original draws them, not tilted |
 | Everywhere else | The original flat map, tilted |
@@ -181,7 +186,7 @@ Back up your saves before you try a mod.
 | F9 | Save a screenshot |
 | F10 | Film the next 720 frames (raw pictures, together about 280 MB), or stop filming |
 
-Settings are in `BepInEx\config\ff6.twodhd.test.cfg`. The folder for screenshots and films is set there too.
+Settings are in `BepInEx\config\ff6.twodhd.test.cfg`. `TimeOfDay` there can keep Narshe always by day or always by night. The folder for screenshots and films is set there too.
 
 ## How it works
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
