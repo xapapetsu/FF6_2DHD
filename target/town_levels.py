@@ -1,6 +1,7 @@
 """Narshe town (Map_20010): how high everything lies, and which houses stand where.  Used by town_prep.py and town_scene.py.
 x and y are places on the original map (16 to a tile), heights are real (15 units are one metre).  People keep their place on the map and are lifted by the height of the ground."""
-import math
+import math, numpy as np
+MAP, PAVED, SIZE, COVERS, AREA = 'Map_20010', True, None, 0, (-90, -90, 1114, 1114)                              # SIZE: where the drawing of the map ends, if that is before 1024; COVERS: how much of a tile the picture above it has to fill to hide somebody; AREA: from where to where the ground is built
 STREET, TERRACE, WEST, EAST, LEDGE, CLIFF, TOP = range(7)                   # the seven grounds
 def ramp(v, a, za, b, zb): t = min(max((v-a)/(b-a), 0), 1); return za+(zb-za)*t
 def street(x, y):                                                           # the main street climbs from the south gate to the mines in two flights of steps
@@ -37,8 +38,9 @@ MOUNTAIN = [(434, 100, 54, 150, 104, 220, 124, 0, 140, False), (122, 664, 84, 96
 # ways into the mine. The original draws a timber frame around the tile where the way in begins, a barrel to the right of it and a lantern on the barrel: middle x, y of the opening and height of the ground
 MOUTHS = [(421.5, 126.5, 54), (165.5, 574.5, 84), (357.5, 702.5, 40)]
 DOOR_W, DOOR_H, DOOR_DEEP, DOOR_TURN, BARREL_AT = 24, 34, 64, math.radians(30), (24.5, -1.5)      # clear width and height, depth of the tunnel, turned this much to the right as in the original, place of the barrel (to the right, forward)
-def door_xy(m, u, v): return m[0]+u*math.cos(DOOR_TURN)+v*math.sin(DOOR_TURN), m[1]-u*math.sin(DOOR_TURN)+v*math.cos(DOOR_TURN)      # u to the right along the opening, v forward out of it
-def door_uv(m, x, y): return (x-m[0])*math.cos(DOOR_TURN)-(y-m[1])*math.sin(DOOR_TURN), (x-m[0])*math.sin(DOOR_TURN)+(y-m[1])*math.cos(DOOR_TURN)
+def hand(m): return m[3] if len(m) > 3 else 1                                                       # 1: barrel on the right, way in turned to the right, -1: the other way round
+def door_xy(m, u, v): t = DOOR_TURN*hand(m); return m[0]+u*math.cos(t)+v*math.sin(t), m[1]-u*math.sin(t)+v*math.cos(t)      # u to the right along the opening, v forward out of it
+def door_uv(m, x, y): t = DOOR_TURN*hand(m); return (x-m[0])*math.cos(t)-(y-m[1])*math.sin(t), (x-m[0])*math.sin(t)+(y-m[1])*math.cos(t)
 INSIDE = {(10, 35)}                                                                             # a tile behind a mine door, where nobody ever stands
 PICTURE = [(c*16-2, r*16-32, c*16+32, r*16-1) for c, r in ((26, 8), (10, 36), (22, 44))]         # there the picture shows the frame and the barrel before the rock, not snow
 COVERED = {(40, 8), (40, 9), (40, 10), (40, 11), (41, 9)}                       # tiles below the shield shop: the original shows a wall there
@@ -84,3 +86,20 @@ LOOSE = {tuple(q[:4]) for q in YARDS}|{(640, 872, 722, 906), (570, 832, 596, 850
 WALLS = [(513, 540.5, 391, 10, 34), (647, 685.6, 207.5, 9, 54), (706.4, 737, 207.5, 9, 54), (739.6, 751, 350.6, 9, 38), (787.4, 850, 435, 9, 38)]
 # the stone steps in the street: x0, x1, top y, bottom y, height at the top and at the bottom
 STEPS = [(590.6, 643, 576, 608, 10, 0), (590.6, 643, 256, 304, 20, 10), (687, 768, 528, 560, 10, 0), (495.5, 513, 336, 400, 34, 10)]
+
+# ---- what town_prep.py and town_scene.py have to know about this place
+LAYERS, SOFTNESS, ORDER, GROUND_LEVELS = 7, [0, 1.4, 2.4, 2, 1.6, 1.5, 3], (TOP, WEST, EAST, LEDGE, CLIFF, TERRACE), (10, 34, 38, 54, 66)
+def level_heights(xx, yy, one, like):                                       # the height each of the grounds would have everywhere
+    flat = {TERRACE: 34, WEST: 66, EAST: 54, LEDGE: 38, TOP: 84}
+    return [np.where(xx < 546, one(lambda v: street(500, v)), np.where((xx > 666) | ((xx > 645) & (yy > 205) & (yy < 400)), one(lambda v: street(700, v)), one(lambda v: street(616, v))))]+[one(lambda v: ground(CLIFF, 0, v))+0*xx if k == CLIFF else np.full(like, flat[k], np.float32) for k in range(1, 7)]
+def broad(x, y, up): return (y == 8 and up) or (y == 36 and x > 12)          # below these bridges the rock stays further down, for their timber
+SHOWN, FIELDS, LOOSE_DECKS, HOLLOWS, STAIR_FEET, FREE = [(DECKS[-1][0]*16-4, DECKS[-1][3]*16+17, DECKS[-1][2]*16+24, DECKS[-1][3]*16+20, DECKS[-1][4]-15)], [], [], [], (0, 10, 40), [(440, 118, 684, 132)]
+DEEP, STONES_MORE, SNOW_FINE = [], [], 100                                 # places where the rock stays low; single big stones; how far from the ways the snow is modelled finely
+# snow fields with a level of their own; decks nobody walks on; holes in the rock; heights where stairs end on the ground; no stones in the wall there: the railing of the high bridge
+GRATES = [(38, r) for r in (7, *range(9, 15), *range(19, 25), *range(26, 35), *range(38, 42))]+[(37, 12), (39, 12)]+[(c, 25) for c in range(31, 46)]+[(c, 28) for c in range(25, 31)]+[(27, 27), (31, 32), (33, 32)]
+GRATINGS = [(608, 754, 624, 834), (592, 864, 640, 912)]                      # the big gratings at the gate
+ROADS = [(589, 100, 643, 838), (556, 846, 702, 914), (527, 874, 568, 906), (497, 396, 742, 420), (398, 440, 500, 466), (690, 340, 738, 420)]
+RUTS = [(602, 2.5), (626, 2.5)]                                              # wheel ruts of the ore carts
+PRINTS = [(607, 1036, .06, -1, 12), (642, 1030, -.12, -1, 10), (560, 985, -.22, -1, 11), (520, 1010, 1, -.35, 9), (520, 384, -.05, -1, 9), (232, 352, .5, 1, 5), (262, 400, .3, -.6, 3), (150, 590, 1, .1, 5), (376, 744, -1, .25, 5), (330, 780, -.3, 1, 5), (818, 400, 0, -1, 2), (846, 380, -.25, -1, 6), (806, 470, .3, -1, 5), (800, 560, .05, -1, 6)]
+SOLID_MORE = [(462, 313, 490, 321, 34), (470, 246, 497, 254, 34), (750, 611, 768, 621, 0), (662, 120, 684, 132, 54)]                    # pipes and the like
+CAST = [('terra_up', 38, 58, 0, 0), ('locke_up', 37, 60, 0, 0), ('locke_front', 33, 57, 0, 0), ('terra_front', 38, 51, 0, 0), ('locke_front', 38, 39, 0, 0), ('terra_up', 37, 26, 0, 0), ('locke_front', 40, 28, 0, 0), ('terra_front', 32, 20, 0, 0), ('locke_up', 23, 22, 0, 0), ('terra_front', 18, 25, 0, 0), ('locke_front', 49, 15, 0, 1), ('terra_up', 43, 15, 0, 0), ('locke_front', 34, 8, 0, 1), ('terra_front', 38, 12, 0, 0), ('locke_front', 53, 27, 0, 1), ('terra_front', 47, 22, 0, 0), ('locke_front', 27, 31, 0, 0), ('terra_front', 12, 38, 0, 0), ('locke_front', 16, 36, 0, 0), ('terra_front', 19, 45, 0, 0), ('locke_front', 44, 38, 0, 0), ('terra_front', 51, 39, 0, 1)]                    # who stands where in the test pictures

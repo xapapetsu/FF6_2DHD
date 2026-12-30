@@ -102,8 +102,8 @@ def house(h):
         for q, a, b in ((e, 0, D), (w, D, 0)): G.add(np.array([q.p(0, top, -.15), q.p(D, top, -.15), q.p(b, H, -.15)])[None], PLASTER, (.45, 0, .5)); q.bar((a, top+.6), (b, H-.4), 2.2, -.4, 1.1)
     for x, y in h['chim']: chimney(x, y, top+4, H+9)
     G.up = 0.
-def arch(cx, yf, yb, z):                                                                                                                           # a roofed timber gateway between two houses, with the sun sign over the road
-    G.name('archway %d' % cx); G.up = z; x0, x1 = (587.6, 645.4) if cx < 650 else (683.2, 742.4); f = Face(P(x0, yf), P(x1, yf)); W = f.len; A, B = 38, 53; c = cx-x0; framed(f, A, B, [(c, 14)], step=13, rail=False); b = Face(P(x1, yb), P(x0, yb)); framed(b, A, B, step=14)
+def arch(cx, yf, yb, z, span=None, A=38, B=53):                                                                                                                           # a roofed timber gateway between two houses, with the sun sign over the road
+    G.name('archway %d' % cx); G.up = z; x0, x1 = span or ((587.6, 645.4) if cx < 650 else (683.2, 742.4)); f = Face(P(x0, yf), P(x1, yf)); W = f.len; c = cx-x0; framed(f, A, B, [(c, 14)], step=13, rail=False); b = Face(P(x1, yb), P(x0, yb)); framed(b, A, B, step=14)
     sun_sign(f, c, (A+B)/2+.3, A+2.2, B-1.6); boxes(P((x0+x1)/2, (yf+yb)/2, A-.8), np.eye(3), (W/2, (yf-yb)/2+.6, 1), WOOD, .2, .3); [beam(P(x, yb+1, A-2.6), P(x, yf-1, A-2.6), 2.2, 2.2, WOOD) for x in np.linspace(x0+4, x1-4, 5)]
     for y in (yf-1.2, yb+1.2):
         for x, sd in ((x0+.9, 1), (x1-.9, -1)): beam(P(x, y, -1), P(x, y, A-1), 2.4, 1.8, WOOD, (1, 0, 0), .3); beam(P(x+sd*.8, y, A-8.4), P(x+sd*9, y, A-1.6), 2., 2.2, WOOD, (0, 1, 0), .3)
@@ -136,7 +136,7 @@ def stairs(c, r0, r1, zt, zb):                                                  
     slope_ = unit(P(x, ya, zt)-P(x, yb, zb)); nose = np.cross((1., 0, 0), slope_)
     for sx in (-1, 1):
         a, b = P(x+sx*7.3, yb-1.7, zz(yb-1.7)-1.85), P(x+sx*7.3, ya+1.9, zz(ya+1.9)-1.85); beam(a, b, .96, 4.9, WOOD, tone=.32); snow_line(a+nose*2.38, b+nose*2.38, .44, .55, .5)
-    if zb in (0, 10, 40): boxes(P(x, yb+1.6, zb-.45), np.eye(3), (7.6, 1.9, .95), COBBLE, .35, .7)                                                   # a flat stone where the flight meets the ground
+    if zb in STAIR_FEET: boxes(P(x, yb+1.6, zb-.45), np.eye(3), (7.6, 1.9, .95), COBBLE, .35, .7)                                                   # a flat stone where the flight meets the ground
     m = max(1, round((yb-ya)/34))
     for j in range(m):
         y = ya+6+j*34; g = min(float(at('low', x+sx, y)) for sx in (-6.6, 6.6))-1.5; t = zz(y)-4; was = G.names[G.now]; G.name('posts')
@@ -185,7 +185,7 @@ def scaffold(c0, r0, c1, r1, z):                                                
             g = float(at('low', x, y))-1.5; was = G.names[G.now]; G.name('posts'); beam(P(x, y, g), P(x, y, z-4.8), 2.4, 2.4, WOOD) if not blocked(x, y, g, z) else None; G.name(was)
         if not (c0 == 28 and 588 < x < 660): beam(P(x, y0+1.6, z-17), P(x, y1-1.6, z-5), 1.4, 1.4, WOOD)
 def minedoor(m):                                                                                                                                    # a way into the mine: two posts and a beam before the rock, a roof of poles with snow on it, more timber inside, and a barrel with a lantern beside it
-    cx, cy, z0 = m; Q = lambda u, v, z: P(*door_xy(m, u, v), z0+z); w, h = DOOR_W/2, DOOR_H; R3, O3 = unit(Q(1, 0, 0)-Q(0, 0, 0)), unit(Q(0, -1, 0)-Q(0, 0, 0)); ax = np.stack([R3, O3, (0, 0, 1.)]); G.name('posts')
+    cx, cy, z0 = m[:3]; Q = lambda u, v, z: P(*door_xy(m, u, v), z0+z); w, h = DOOR_W/2, DOOR_H; R3, O3 = unit(Q(1, 0, 0)-Q(0, 0, 0)), unit(Q(0, -1, 0)-Q(0, 0, 0)); ax = np.stack([R3, O3, (0, 0, 1.)]); G.name('posts')
     for k, v in enumerate((0, -11.5, -27, -43)):
         t = (.62, .4, .25, .1)[k]; q = 3.7 if k < 2 else 3; e = 0 if k < 2 else -2.6
         for sd in (-1, 1): beam(Q(sd*(w+2.1+e), v, -2), Q(sd*(w+1.1+e), v, h-.4), q, q, WOOD, up=O3, tone=t+R.uniform(-.06, .06))
@@ -196,9 +196,9 @@ def minedoor(m):                                                                
         for k, z in enumerate(np.arange(2.6, h-1, 5.1)): beam(Q(sd*(w+4.3), -.6+R.uniform(-.8, .6), z), Q(sd*(w+4.1), -13, z+R.uniform(-.4, .4)), 1.1, 4.7, WOOD, tone=R.uniform(.15, .5))
     for u in np.linspace(-w-4.6, w+4.6, 8): v = 3.1+R.uniform(-1.2, 1.1); beam(Q(u+R.uniform(-.3, .3), v, h+5.1), Q(u+R.uniform(-.5, .5), -15.5, h+5.9), 4.0*R.uniform(.88, 1.02), 2.2, WOOD, tone=R.uniform(.3, .75))
     for u, v, rx, ry, q in ((-11.5, -6.6, 6.2, 6.6, 3.3), (.5, -7.8, 8.6, 5.6, 3.9), (12.2, -6.2, 5.8, 6.9, 3.1), (5.6, -3.2, 4.4, 3.4, 2.3), (-4.8, -2.6, 3.8, 3.1, 1.9)): pad(Q(u, v, h+6.1), rx, ry, q, .16, ax)
-    x, y = door_xy(m, *BARREL_AT); G.name('mine barrels'); G.up = z0; barrel(x, y, False); G.up = 0.; c = P(x, y, z0+12.7); storm_lantern(c)
+    x, y = door_xy(m, BARREL_AT[0]*hand(m), BARREL_AT[1]); G.name('mine barrels'); G.up = z0; barrel(x, y, False); G.up = 0.; c = P(x, y, z0+12.7); storm_lantern(c)
     for t in (2.2, 3.4, 4.3): pad(c+(4.0*math.cos(t), 4.0*math.sin(t), .7), 1.3, .9, .6, .2)                                                         # a little snow left on the rim, away from the warm lantern
-    lamps.append((Q(BARREL_AT[0]-1, BARREL_AT[1]+9.5, 23), 2.1e4))
+    lamps.append((Q((BARREL_AT[0]-1)*hand(m), BARREL_AT[1]+9.5, 23), 2.1e4))
 def steps(x0, x1, y0, y1, zt, zb):                                                                                                                  # worn stone steps: pale front edges, snow swept into the corners
     n = round((zt-zb)/2.); y0, y1 = y0+.4, y1-.7; d = (y1-y0)/n; W = x1-x0
     for j in range(n):
@@ -215,7 +215,6 @@ def steps(x0, x1, y0, y1, zt, zb):                                              
 def wall(x0, x1, y, z0, z1): f = Face(P(x0, y), P(x1, y)); masonry(f, 0, f.len, z0, z1, w=1.4); boxes(P((x0+x1)/2, y-3.4, (z0+z1)/2-.6), np.eye(3), ((x1-x0)/2, 3, (z1-z0)/2-.6), COBBLE, .2, .2)
 def valve_pipe(x0, x1, y, z, turn=True, wall=True):                                                                                                            # a brass pipe out of a wall, with a hand wheel, that goes into the ground
     G.up = z; a, b = P(x0, y, 10), P(x1, y, 10); pipe(a, b, 1.4); lathe(b, [(0, -1.5), (1.9, -1.5), (1.9, 1.5), (0, 1.5)], BRASS, 14, b-a, .7); pipe(b, b-(0, 0, 11), 1.4); [(pipe(a, a-(0, 0, 11), 1.4), lathe(a, [(0, -1.5), (1.9, -1.5), (1.9, 1.5), (0, 1.5)], BRASS, 14, a-b, .7)) for _ in range(not wall)]; valve(P((x0+x1)/2, y, 11.3)) if turn else None; G.up = 0.
-GRATES = [(38, r) for r in (7, *range(9, 15), *range(19, 25), *range(26, 35), *range(38, 42))]+[(37, 12), (39, 12)]+[(c, 25) for c in range(31, 46)]+[(c, 28) for c in range(25, 31)]+[(27, 27), (31, 32), (33, 32)]
 def shelf(c, r, z):                                                                                                                              # a small landing over the street, held up by struts from the cliff on its right
     x0, y0, x1, y1 = c*16-1, r*16+.4, c*16+16, r*16+16; planks(x0, y0, x1+3.5, y1+3.5, z, 'x')
     for y in (y0+2, y1-2.5): beam(P(x0+.5, y, z-3), P(x1-1, y, z-3), 2, 3, WOOD, tone=.25); G.name('posts'); beam(P(x1-.5, y, z-14), P(x0+3, y, z-4.4), 1.6, 1.8, WOOD); G.name('landing %d %d' % (c, r))
@@ -241,8 +240,7 @@ def things():
     G.name('street steps'); x0, x1, y0, _, zt, _ = STEPS[-1]; [boxes(P((a+b)/2, y0-1.6, zt-3), np.eye(3), ((b-a)/2-.12, 2, 3), PAVING, .5, t) for a, b, t in ((x0, x0+9.5, .62), (x0+9.5, x1, .5))]                      # the top stone reaches back to the snow
 
 # ---- the street and the snow, lifted to the height of the ground
-RX0, RY0, RX1, RY1 = -90, -90, 1114, 1114; GR = [(608, 754, 624, 834), (592, 864, 640, 912)]+[(c*16, r*16, c*16+16, r*16+16) for c, r in GRATES]
-ROADS = [(589, 100, 643, 838), (556, 846, 702, 914), (527, 874, 568, 906), (497, 396, 742, 420), (398, 440, 500, 466), (690, 340, 738, 420)]
+RX0, RY0, RX1, RY1 = AREA; GR = GRATINGS+[(c*16, r*16, c*16+16, r*16+16) for c, r in GRATES]
 
 def widest(a, n, f):
     for _ in range(n): b = np.pad(a, 1, mode='edge'); a = f.reduce([b[1:-1, 1:-1], b[:-2, 1:-1], b[2:, 1:-1], b[1:-1, :-2], b[1:-1, 2:]])
@@ -289,9 +287,9 @@ def ground():
         L = math.hypot(dx, dy); dx, dy = dx/L, dy/L
         for i in range(n):
             s = side if i % 2 else -side; cx, cy = x+dx*gap*i-dy*s+R.normal(0, .5), y+dy*gap*i+dx*s+R.normal(0, .5); k = (slice(int(cy-RY0-8), int(cy-RY0+9)), slice(int(cx-RX0-8), int(cx-RX0+9))); u, v = (X[k]-cx)*dx+(Y[k]-cy)*dy, -(X[k]-cx)*dy+(Y[k]-cy)*dx; q = (u/ry)**2+(v/rx)**2; h[k] = np.where((q < 2.6) & (sd[k] > 1), np.maximum(h[k]-deep*np.exp(-q*q*.9)+.16*np.exp(-(q-1.9)**2*4), np.minimum(h[k], FLOOR[k])), h[k])
-    for x0, am in ((602, 2.5), (626, 2.5)):                                                                                                        # wheel ruts of the ore carts
+    for x0, am in RUTS:                                                                                                        # wheel ruts of the ore carts
         q = np.abs(X-x0-am*np.sin(Y*.035)-1.2*np.sin(Y*.11)); fade = smooth((Y-930)/20)*(sd > 1); h = np.where(q < 5, np.maximum(h-(.85*np.exp(-(q/1.7)**4)-.16*np.exp(-((q-3)/1.)**2))*fade, np.minimum(h, FLOOR)), h)
-    for q in ((607, 1036, .06, -1, 12), (642, 1030, -.12, -1, 10), (560, 985, -.22, -1, 11), (520, 1010, 1, -.35, 9), (520, 384, -.05, -1, 9), (232, 352, .5, 1, 5), (262, 400, .3, -.6, 3), (150, 590, 1, .1, 5), (376, 744, -1, .25, 5), (330, 780, -.3, 1, 5), (818, 400, 0, -1, 2), (846, 380, -.25, -1, 6), (806, 470, .3, -1, 5), (800, 560, .05, -1, 6)): prints(*q)
+    for q in PRINTS: prints(*q)
     rock = at('inrock', X, Y); keep = np.maximum.reduce([h[:-1, :-1], h[1:, :-1], h[:-1, 1:], h[1:, 1:]]) > -.35; keep &= (rock[:-1, :-1] < 5) & ~at('under', X, Y)[:-1, :-1].astype(bool)
     for x0, y0, x1, y1 in GR: keep &= ~((X[:-1, :-1] > x0-1) & (X[:-1, :-1] < x1) & (Y[:-1, :-1] > y0-1) & (Y[:-1, :-1] < y1))
     G.name('snow'); F = zones(1, (X, Y)); S_ = at('surface', X, Y).astype(float); may = (rock < 5) & ~at('under', X, Y).astype(bool) & ~((rock > 0) & (Z-S_ > 3.5)); corners4 = lambda w: [w[:-1, :-1], w[1:, :-1], w[:-1, 1:], w[1:, 1:]]
@@ -365,15 +363,15 @@ def near_sight(t): c = t.mean(1); return at('far', c[:, 0]+OX, OY-c[:, 1]) < 170
 
 # ---- crags: courses of broken stone that follow the height of the rock
 def solid_built(x, y, m): return np.any([(x > a-m) & (x < c+m) & (y > b-m) & (y < d+m) for a, b, c, d, z in SOLID], axis=0)
-SOLID = FOOT+[(a-1, y-7, b+1, y+2, z0) for a, b, y, z0, z1 in WALLS]+[(462, 313, 490, 321, 34), (470, 246, 497, 254, 34), (750, 611, 768, 621, 0), (662, 120, 684, 132, 54)]+[(c*16, q*16, c*16+16, q*16+16, 0) for c, q in GRATES]+[(q[0]-1, q[2]-1, q[1]+1, q[3]+1, 0) for q in STEPS]
+SOLID = FOOT+[(a-1, y-7, b+1, y+2, z0) for a, b, y, z0, z1 in WALLS]+SOLID_MORE+[(c*16, q*16, c*16+16, q*16+16, 0) for c, q in GRATES]+[(q[0]-1, q[2]-1, q[1]+1, q[3]+1, 0) for q in STEPS]
 def gap(x, y): return np.min([np.hypot(np.maximum(np.maximum(a-x, x-c), 0), np.maximum(np.maximum(b-y, y-d), 0)) for a, b, c, d, z in SOLID], axis=0)
-KEPT, KEPT_FACES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), n) for n in ('town_stones.npz', 'town_faces.npz')]                        # the approved stones of the crags and of the bare walls.  A change to one corner only lays the stones of that corner anew (REDO in town_levels.py)
+KEPT, KEPT_FACES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), n) for n in (PLACE+'_stones.npz', PLACE+'_faces.npz')]                        # the approved stones of the crags and of the bare walls.  A change to one corner only lays the stones of that corner anew (REDO in town_levels.py)
 def keep(p, file): j = [j for j, t in enumerate(p.t) if t[..., 2].max() > -300]; np.savez_compressed(file, n=[len(p.t[i]) for i in j], t=np.concatenate([p.t[i] for i in j]), k=np.concatenate([p.k[i] for i in j]).astype(np.uint8), s=np.concatenate([p.s[i] for i in j]).astype(np.float32)); print('kept', os.path.basename(file), len(j))
 def kept(p, file):                                                                                                                                 # "town_scene.py -- <work folder> rocks keep" (or faces keep) writes down how the stones lie now
     if os.path.exists(file):
         q = np.load(file); cut = np.cumsum(q['n'])[:-1]; new = [p.t, p.k, p.s]; old = [np.split(q[c], cut) for c in 'tks']; c = lambda t: (float(t[..., 0].mean())+OX, OY-float(t[..., 1].mean())); redo = lambda t: any(a <= c(t)[0] < d and b <= c(t)[1] < e for a, b, d, e in REDO)
         a, b = [j for j in range(len(old[0])) if not redo(old[0][j])], [j for j in range(len(new[0])) if redo(new[0][j])]; p.t, p.k, p.s = [[o[j] for j in a]+[w[j] for j in b] for o, w in zip(old, new)]; print('stones as before', len(a), 'laid anew', len(b))
-    if 'keep' in sys.argv or not os.path.exists(file): keep(p, file)
+    if 'keep' in sys.argv or (PLACE == 'town' and not os.path.exists(file)): keep(p, file)
 def stones():
     def spread(step, zone):
         gx, gy = np.meshgrid(np.arange(RX0, RX1, step), np.arange(RY0, RY1, step*.88)); gx = gx+(np.arange(gx.shape[0]) % 2)[:, None]*step/2; x, y = (gx+R.uniform(-.3, .3, gx.shape)*step).ravel(), (gy+R.uniform(-.3, .3, gy.shape)*step).ravel(); f = at('far', x, y); k = (f >= zone[0]) & (f < zone[1]); return x[k], y[k]
@@ -394,17 +392,19 @@ def in_mouth(x, y, z, grow=1.):                                                 
     hit = np.zeros(np.shape(x), bool)
     for m in MOUTHS:
         (u, v), q = door_uv(m, x, y), z-m[2]; t = np.abs(u)/(DOOR_W/2*grow)
-        hit |= (t < 1) & (v < -9) & (v > -DOOR_DEEP) & (q > 1) & (q < DOOR_H*grow*arch_top(t)); hit |= (np.abs(u) < DOOR_W/2+6.4+4*(v > 1)) & (v >= -12) & (v < 20) & (q > 1) & (q < DOOR_H+11); hit |= (np.abs(u-BARREL_AT[0]) < 7.6) & (v > -10.5) & (v < 12) & (q > -.6) & (q < 28)
+        hit |= (t < 1) & (v < -9) & (v > -DOOR_DEEP) & (q > 1) & (q < DOOR_H*grow*arch_top(t)); hit |= (np.abs(u) < DOOR_W/2+6.4+4*(v > 1)) & (v >= -12) & (v < 20) & (q > 1) & (q < DOOR_H+11); hit |= (np.abs(u*hand(m)-BARREL_AT[0]) < 7.6) & (v > -10.5) & (v < 12) & (q > -.6) & (q < 28)
+    for x0, x1, y0, y1, z0, z1 in HOLLOWS: X_, Y_ = x, y; hit |= (X_ > x0) & (X_ < x1) & (Y_ > y0) & (Y_ < y1) & (z > z0) & (z < z1)
     return hit
 def portal():                                                                                                                                      # big stones round every mine door, stacked at the sides and leaning over the roof
     w, h = DOOR_W/2, DOOR_H
     for m in MOUTHS:
-        big = lambda u, v, z, r, f: ROCKS.put(FAM[f][1][R.integers(0, 16)], P(*door_xy(m, u, v), m[2]+z-r*FAM[f][0]), r, .07)                               # z is the top of the stone
+        big = lambda u, v, z, r, f: ROCKS.put(FAM[f][1][R.integers(0, 16)], P(*door_xy(m, u*hand(m), v), m[2]+z-r*FAM[f][0]), r, .07)                               # z is the top of the stone
         for k in range(5):
             r = R.uniform(8.4, 10.5); big(-(w+7+r*.92), -4-k*1.6, 9+k*10, r, 1); r = R.uniform(8.4, 10.5); big(w+6.5+r*.6, -13.5-r*.75-k*.8, 10+k*10, r, 1); r = R.uniform(8.4, 10.5); big(w+22+r*.5, -11-r*.7-k*1.2, 9+k*9.5, r, R.integers(0, 2))
         big(w+27, -3, 7.5, 6.5, 0); big(w+29, 2.5, 4.6, 4, 0); big(-(w+9.5), 3.5, 4.6, 3.6, 0)
         for u, v, z, r, f in ((-.62, -22, 17, 11.5, 0), (.05, -23, 19, 12, 0), (.70, -22, 16.5, 11.5, 0), (-.30, -30, 29, 13, 1), (.45, -31, 31, 13, 1), (-1.05, -27, 26, 12, 1), (1.2, -28, 27, 12.5, 1)): big(u*DOOR_W, v, h+z, r, f)
         for u, v, z, r in ((-19, -7, 50, 12), (-6, -3.5, 54, 12.5), (8, -2.5, 55, 13), (21, -4, 53, 12.5), (33, -8, 49, 11.5), (-13, -17, 62, 14), (3, -15, 66, 15), (18, -15, 65, 14.5), (31, -19, 60, 13.5), (-4, -29, 74, 15), (14, -29, 75, 15)): big(u+R.uniform(-1.5, 1.5), v+R.uniform(-1, 1), h+z, r, 0)      # a heavy brow of rock that hangs out over the timber: seen from above at this angle it covers the crag behind it, never the way below
+    for x, y, z, r, f in STONES_MORE: ROCKS.put(FAM[f][1][R.integers(0, 16)], P(x, y, z-r*FAM[f][0]), r, .07)
 def tunnel():                                                                                                                                      # the walls of the way into the mine: rough hewn, and black where the lantern does not reach
     w, h = DOOR_W/2, DOOR_H
     for m in MOUTHS:
@@ -441,13 +441,32 @@ def faces():                                                                    
         n /= l; top = Z[i, j]-(5.4 if under[i, j] else 1.7)-(3.4 if any(c*16-6 < X[i, j] < c*16+26 and r*16-6 < Y[i, j] < r*16+26 for c, r, _ in SHELF) else 0)                       # room for the boards of the landings
         while top > deep[i, j]+1:
             r = R.uniform(4, 6.8); out_ = R.uniform(-.9, -.2) if under[i, j] else R.uniform(-.2, .8); x, y = np.array((X[i, j], Y[i, j]))+n*(1.12*r-out_); g = gap(x, y)/1.12-.6
-            if g > 2.6 and not (440 < x < 684 and 118 < y < 132):                                                                                       # the railing of the high bridge stands there
+            if g > 2.6 and not any(a < x < c and b < y < d for a, b, c, d in FREE):
                 r = min(r, g); f = R.integers(0, 3); E.put(FAM[f][1][R.integers(0, 16)], P(x, y, top+R.normal(0, .4)-r*FAM[f][0]), r, .05); way.append(n)
             top -= R.uniform(5, 7.5)
     for turn in range(9):
         hit = touching(*flat(E)); f, own = flat(E); hit |= set(np.repeat(own, 3)[above_deck(f) > 0].tolist())
         for j in hit: E.t[j][..., 2] -= 900*(turn == 7); E.t[j][..., 0] += way[j][0]; E.t[j][..., 1] -= way[j][1]
     print('FACES', len(E.t), 'taken out', sum(t[..., 2].max() < -300 for t in E.t), 'left touching', len(hit)); kept(E, KEPT_FACES); G.name('rock faces'); rr = rail_room(); off = [at_rail(t, rr) for t in E.t]; print('left out beside hand rails', sum(off)); [G.add(t, k, s) for t, k, s, o in zip(E.t, E.k, E.s, off) if t[..., 2].max() > -300 and not o]
+def settle(p):                                                                                                                                     # a stone whose neighbours were lowered or taken out must not hang in the air: it falls until it lies on something
+    js = [j for j, t in enumerate(p.t) if len(t) and t[..., 2].max() > -300]; B = {j: np.r_[p.t[j].reshape(-1, 3).min(0), p.t[j].reshape(-1, 3).max(0)] for j in js}; b = np.array([B[j] for j in js]); mid = (b[:, :3]+b[:, 3:])/2; half = (b[:, 3:]-b[:, :3])/2; floor = at('low', mid[:, 0]+OX, OY-mid[:, 1]).astype(float); held = b[:, 2] <= floor+1
+    cells = {}; trees = {}
+    for i, c in enumerate(np.floor(mid[:, :2]/40).astype(int).tolist()): cells.setdefault(tuple(c), []).append(i)
+    def close(i): c = np.floor(mid[i, :2]/40).astype(int); return np.array([k for dx in (-1, 0, 1) for dy in (-1, 0, 1) for k in cells.get((c[0]+dx, c[1]+dy), ()) if k != i], int)
+    def tree(i): trees[i] = trees.get(i) or bvh(p.t[js[i]]); return trees[i]
+    def spread(q, exact):
+        while q:
+            i = q.pop(); n = close(i); n = n[~held[n]]; n = n[(np.abs(mid[n]-mid[i]) < (half[n]+half[i])*(1 if exact else .78)).all(1)]
+            for k in n.tolist():
+                if not exact or tree(i).overlap(tree(k)): held[k] = True; q.append(k)
+    spread(np.flatnonzero(held).tolist(), False); near_loose = {k for i in np.flatnonzero(~held).tolist() for k in close(i).tolist() if held[k]}; spread(sorted(near_loose), True); loose = sorted(np.flatnonzero(~held).tolist(), key=lambda i: b[i, 2]); fell, gone = [], 0
+    for i in loose:
+        j = js[i]; v = p.t[j].reshape(-1, 3); n = [k for k in close(i).tolist() if held[k] and (np.abs(mid[k, :2]-mid[i, :2]) < half[k, :2]+half[i, :2]).all()]; gap_ = [b[i, 2]-floor[i]]
+        if n:
+            t = bvh(np.concatenate([p.t[js[k]] for k in n])); gap_ += [r[3] for q in np.unique(v.round(2), axis=0) for r in [t.ray_cast(Vector(q)+Vector((0, 0, .01)), Vector((0, 0, -1)))] if r[0] is not None]
+        d = max(min(gap_), 0)+.12*half[i, 2]*2; fell.append((round(float(mid[i, 0]+OX)), round(float(OY-mid[i, 1])), round(float(mid[i, 2])), round(float(d)))); p.t[j][..., 2] -= d; b[i, [2, 5]] -= d; mid[i, 2] -= d; held[i] = True; trees.pop(i, None)
+        if touching(p.t[j], np.full(len(p.t[j]), j)): p.t[j][..., 2] -= 900; gone += 1; held[i] = False
+    print('SETTLE fell', len(fell), 'of them taken out', gone, 'farthest', sorted(fell, key=lambda q: -q[3])[:8])
 def rocks():
     setup(); stones(); kept(ROCKS, KEPT); print('stones', len(ROCKS.t)); state = R.bit_generator.state; reseed(800); G.name('rocks'); tunnel(); R.bit_generator.state = state
     for again in range(5):
@@ -461,10 +480,10 @@ def rocks():
         if not low and not left: break
     f, own = flat(ROCKS); up = above_deck(f); own = np.repeat(own, 3)
     for j in np.unique(own[up > 0]): ROCKS.t[j][..., 2] -= up[own == j].max()+.2
-    ROCKS.t = [t if t[..., 2].max() > -300 else t[:0] for t in ROCKS.t]; keep_ = [j for j, t in enumerate(ROCKS.t) if len(t)]; lo, hi = np.array([ROCKS.t[j].reshape(-1, 3).min(0) for j in keep_]), np.array([ROCKS.t[j].reshape(-1, 3).max(0) for j in keep_]); mid = (lo+hi)/2
+    settle(ROCKS); ROCKS.t = [t if t[..., 2].max() > -300 else t[:0] for t in ROCKS.t]; keep_ = [j for j, t in enumerate(ROCKS.t) if len(t)]; lo, hi = np.array([ROCKS.t[j].reshape(-1, 3).min(0) for j in keep_]), np.array([ROCKS.t[j].reshape(-1, 3).max(0) for j in keep_]); mid = (lo+hi)/2
     G.name('rocks'); [G.add(ROCKS.t[j], ROCKS.k[j], ROCKS.s[j]) for j in keep_]
     rt = flat(ROCKS)[0]; tree = bvh(rt); down = Vector((0, 0, -1)); G.name('snow on rocks')
-    for g, zone in ((1., (0, 100)), (2., (100, 999))):                                                                                                # snow lies on every ledge of the finished rocks
+    for g, zone in ((1., (0, SNOW_FINE)), (2., (SNOW_FINE, 999))):                                                                                                # snow lies on every ledge of the finished rocks
         X, Y = np.meshgrid(np.arange(RX0, RX1+g, g), np.arange(RY0, RY1+g, g)); far = at('far', X, Y); on = (far >= zone[0]-4*g) & (far < zone[1]+4*g) & ((at('inrock', X, Y) > 0) | (widest(at('lip', X, Y), int(4/g), np.maximum))); top = np.full(X.shape, -99.)
         for i, j in np.argwhere(on):
             q = tree.ray_cast(Vector((X[i, j]-OX, OY-Y[i, j], 400)), down)[0]
@@ -481,7 +500,7 @@ def join(what):                                                                 
     names, tri, kind, shade, own = [], [], [], [], []
     for p in ('gate', 'west', 'east', 'things', 'ground', 'rocks', 'faces'):
         q = np.load(f'{out}/part_{p}.npz', allow_pickle=False); m = np.array([(names.index(n) if n in names else (names.append(n), len(names)-1)[1]) for n in q['names'].tolist()]); tri.append(q['tri']); kind.append(q['kind']); shade.append(q['shade']); own.append(m[q['own']].astype(np.int32)); [list.append(lamps, (l[:3], float(l[3]))) for l in q['lamps']]
-    tri, kind, shade, own = map(np.concatenate, (tri, kind, shade, own)); setup(); idx = names.index; tight = lambda n: n.startswith(('stairs', 'deck', 'posts', 'street', 'brick')) or n in ('rock faces', 'snow', 'ground', 'snow on rocks'); soft_ = np.isin(own, [idx(n) for n in ('street', 'ground', 'snow', 'rocks', 'rock faces', 'snow on rocks')]); hard = ~soft_; close = np.isin(own, [idx(n) for n in names if tight(n)])
+    tri, kind, shade, own = map(np.concatenate, (tri, kind, shade, own)); setup(); idx = names.index; tight = lambda n: n.startswith(('stairs', 'deck', 'posts', 'street', 'brick', 'bridge')) or n in ('rock faces', 'snow', 'ground', 'snow on rocks'); soft_ = np.isin(own, [idx(n) for n in ('street', 'ground', 'snow', 'rocks', 'rock faces', 'snow on rocks')]); hard = ~soft_; close = np.isin(own, [idx(n) for n in names if tight(n)])
     if what == 'ways':
         hit = touching(tri[hard & ~close], own[hard & ~close]); wide = (LANES, OWN_U, room, FEET); setup(7.9); hit |= touching(tri[hard & close], own[hard & close]); tight_ = (LANES, OWN_U, room, FEET); print('CHECK built things in the walkway:', sorted(names[j] for j in hit) or 'none')
         def use(q): global LANES, OWN_U, room, FEET; LANES, OWN_U, room, FEET = q
@@ -509,11 +528,11 @@ def join(what):                                                                 
     MOON, MOONPOWER, SKYPOWER = unit((-.46, -.64, .62)), .098, .072; assert len(lamps) <= 24
     with open(out+'/town.world', 'wb') as f:
         f.write(b'F6W2'+struct.pack('<4i', len(rec), len(lamps), 1024, 1024)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, 0, 0, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lamps]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<5f', *MOON, MOONPOWER, SKYPOWER)); f.write(rec.tobytes())
-    CAST = [('terra_up', 38, 58, 0, 0), ('locke_up', 37, 60, 0, 0), ('locke_front', 33, 57, 0, 0), ('terra_front', 38, 51, 0, 0), ('locke_front', 38, 39, 0, 0), ('terra_up', 37, 26, 0, 0), ('locke_front', 40, 28, 0, 0), ('terra_front', 32, 20, 0, 0), ('locke_up', 23, 22, 0, 0), ('terra_front', 18, 25, 0, 0), ('locke_front', 49, 15, 0, 1), ('terra_up', 43, 15, 0, 0), ('locke_front', 34, 8, 0, 1), ('terra_front', 38, 12, 0, 0), ('locke_front', 53, 27, 0, 1), ('terra_front', 47, 22, 0, 0), ('locke_front', 27, 31, 0, 0), ('terra_front', 12, 38, 0, 0), ('locke_front', 16, 36, 0, 0), ('terra_front', 19, 45, 0, 0), ('locke_front', 44, 38, 0, 0), ('terra_front', 51, 39, 0, 1)]
     assert all((x, y, bool(u)) in SET for _, x, y, _, u in CAST), [q for q in CAST if (q[1], q[2], bool(q[4])) not in SET]; json.dump([(n, x, y, fl, round(float(lane(x, y, u)[1](y*16+8)), 2)) for n, x, y, fl, u in CAST], open(out+'/cast.json', 'w'))
     print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {k: int((own == i).sum()) for i, k in enumerate(names)})
 
 WESTERN = lambda q: q['x1'] < 600; order = ['gate', 'west', 'east', 'things', 'ground', 'rocks', 'faces']
+if PLACE != 'town': import upper_parts; upper_parts.know(globals()); gate, things = upper_parts.gate, upper_parts.things
 if part in ('write', 'ways', 'cuts0', 'cuts1', 'cuts2', 'sight'): join(part)
 else:
     if part != 'gate': reseed(100+order.index(part))

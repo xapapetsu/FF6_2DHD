@@ -32,7 +32,7 @@ namespace FF6TwoDHD
         Terrain terrain;
         Footprints prints;
         /// <summary>A map drawn by our own renderer, with real lamps.</summary>
-        class World { public float W, H, Ox, Oy, Pitch, Fov, Tall; public System.Threading.Tasks.Task<int> Loading; public float[] Head = new float[7]; public bool Ready, Moved, TryUpper; public float Sx, Sy; public Heights Land; public Smoke Smoke; public Parts Parts; }
+        class World { public float W, H, Ox, Oy, Pitch, Fov, Tall; public System.Threading.Tasks.Task<int> Loading; public float[] Head = new float[7]; public bool Ready, Moved, TryUpper; public float Sx, Sy, GameW, GameH; public Heights Land; public Smoke Smoke; public Parts Parts; }
         World world; readonly float[] people = new float[32 * 8]; readonly List<(float far, SpriteRenderer r)> nearby = new List<(float, SpriteRenderer)>(); readonly List<SpriteRenderer> faces = new List<SpriteRenderer>();
         bool Rebuilt => terrain != null || (world != null && world.Ready);
         readonly Battle battle = new Battle();
@@ -119,7 +119,7 @@ namespace FF6TwoDHD
             {
                 int n = world.Loading.IsFaulted ? 0 : world.Loading.Result; var h = world.Head;
                 if (n == 0) { Plugin.L.LogError("the 3D map file could not be read"); world = null; }
-                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; world.Ready = true; liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}."); }
+                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; if (world.GameW > 0f && world.GameH > 0f) { world.Sx = (world.W - world.GameW) * 0.5f; world.Sy = (world.GameH - world.H) * 0.5f; } world.Ready = true; liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}, moved by {world.Sx:F0},{world.Sy:F0}."); }
             }
             if (player != null && Time.unscaledTime >= nextSprites) { nextSprites = Time.unscaledTime + 0.25f; FindSprites(); FollowMap(); }
             if (player != null && !reported && Time.unscaledTime > foundAt + 3f) { reported = true; Report(); }
@@ -159,7 +159,7 @@ namespace FF6TwoDHD
             var a = Plugin.PutAt.Value.Split(','); if (player == null || a.Length < 2 || !int.TryParse(a[0], out int x) || !int.TryParse(a[1], out int y)) return;
             if (world == null || !world.Ready) { Plugin.L.LogInfo("PutAt needs a map with a 3D world."); return; }
             bool upper = a.Length > 2 && a[2].Trim() == "upper"; var was = player.transform.position;
-            player.transform.position = new Vector3(x * 16 + 8 - world.W * 0.5f, world.H * 0.5f - y * 16 - 8, upper ? 149f : 249f);
+            player.transform.position = new Vector3(x * 16 + 8 - world.W * 0.5f + world.Sx, world.H * 0.5f - y * 16 - 8 + world.Sy, upper ? 149f : 249f);
             Plugin.L.LogInfo($"Player put on tile {x},{y} ({(upper ? "upper" : "ground")} level), was at {was}.");
         }
 
@@ -202,7 +202,7 @@ namespace FF6TwoDHD
             var file = Terrain.FileFor(Plugin.TerrainDir.Value, mapId); var attempt = Plugin.TryMap.Value.Trim(); if (attempt != "") file = Path.Combine(Plugin.TerrainDir.Value, attempt + ".world"); if (attempt != "" && !File.Exists(file)) file = null;
             Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape, using the tilted flat map." : "loading " + Path.GetFileName(file)));
             if (file == null) return;
-            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head)); world = w; } return; }
+            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head)); world = w; } return; }
             try
             {
                 terrain = new Terrain(file, gameMat, 0);
@@ -211,6 +211,18 @@ namespace FF6TwoDHD
                 Plugin.L.LogInfo($"Landscape {terrain.Name} ready, region {terrain.RegionW}x{terrain.RegionH}" + (cf == null ? "" : $", game says {cf.mapSizeWidth}x{cf.mapSizeHeight}"));
             }
             catch (Exception e) { Plugin.L.LogError("landscape: " + e); DropLand(); }
+        }
+
+        /// <summary>The game leaves out empty tiles at the edge of a map and puts the middle of what is left at 0,0. The 3D map has all tiles, so it has to be moved by half the difference.</summary>
+        [HideFromIl2Cpp] void GameSize(FieldMap fm, World w)
+        {
+            try
+            {
+                var fc = fm.fieldController; if (fc == null) { Plugin.L.LogWarning("the game's map size is not known"); return; }
+                w.GameW = fc.GetCollisionLayerWidth() * Tile; w.GameH = fc.GetCollisionLayerHeight() * Tile; var cf = UObject.FindObjectOfType<CameraFollowing>(); var c = fc.ConvertCellPositionToWorldPosition(new Vector3(0f, 0f, 0f));
+                Plugin.L.LogInfo($"The game's map is {w.GameW}x{w.GameH}, its camera says {(cf == null ? "nothing" : cf.mapSizeWidth + "x" + cf.mapSizeHeight)}, first tile at {c.x:F0},{c.y:F0}.");
+            }
+            catch (Exception e) { w.GameW = w.GameH = 0f; Plugin.L.LogError("map size: " + e.Message); }
         }
 
         void DropLand()

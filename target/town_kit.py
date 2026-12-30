@@ -3,7 +3,7 @@ import bmesh, json, math, os, struct, sys
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from town_levels import *
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); PLACE = os.environ.get('PLACE', 'town'); exec(f'from {PLACE}_levels import *')                       # which part of Narshe: town_levels.py or upper_levels.py
 out = sys.argv[sys.argv.index('--')+1]
 R = np.random.default_rng(11); PITCH, FOV, TALL = 42, 24, 240; M = np.load(out+'/masks.npz'); PAD = int(M['pad']); OX, OY = [int(v) for v in M['mid']] if 'mid' in M.files else (512, 512); mask = {k: M[k] for k in M.files if k not in ('pad', 'mid')}; M = np.load(out+'/fields.npz'); mask.update({k: M[k] for k in M.files})
 STONE, COBBLE, WOOD, IRON, GLASS, SNOW, SLATE, PLASTER, BRASS, PAVING, PAINT, STEEL = range(12)

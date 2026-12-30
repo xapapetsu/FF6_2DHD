@@ -1,6 +1,6 @@
 """Writes the height table the mod reads: how high people stand anywhere on the map, on both of the game's levels.  town_heights.py <work folder> <out.heights>"""
 import json, numpy as np, os, struct, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from town_levels import lane
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); lane = __import__(os.environ.get('PLACE', 'town')+'_levels').lane
 work, dst = sys.argv[1:3]; W = H = 64; S = {(x, y, bool(u)) for x, y, u, *_ in json.load(open(work+'/lanes.json'))}
 own = lambda x, y, u, at: [float(lane(x, y, u)[1](v)) for v in at]; out = np.zeros((2, W, H*16), np.float32)
 for u in (False, True):

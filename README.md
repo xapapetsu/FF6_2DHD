@@ -15,6 +15,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|---|---|
 | ![The crossing](docs/narshe_crossing.jpg) | ![The west side](docs/narshe_west_side.jpg) | ![The high bridge](docs/narshe_high_bridge.jpg) | ![A way into the mine](docs/narshe_mine_door.jpg) |
 
+| The upper end: the big mine gate | The upper end: the long stairs | The upper end: two ways into the mine |
+|---|---|---|
+| ![The big mine gate behind the rope bridge](docs/narshe_upper_gate.jpg) | ![The long stairs](docs/narshe_upper_stairs.jpg) | ![Two ways into the mine](docs/narshe_upper_doors.jpg) |
+
 | The mine: the entrance | The mine: stairs, bridge and lantern |
 |---|---|
 | ![The mine's entrance](docs/narshe_mine_entrance.jpg) | ![Stairs and a bridge in the mine](docs/narshe_mine_stairs.jpg) |
@@ -44,9 +48,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | Narshe mine, the first part (map 317) | Fully built in 3D: stairs, bridges, chests that open, the floor that breaks under Terra. Tried in the game: both chests, random battles, saving, the story scene, and the exits to the town and to the next part of the mine. The parts behind it still look like the original |
 | Arvis's house (map 17) | Fully built in 3D: hall, fireplace room and bedroom, with moonlight through the windows and doors that open. Tried in the game: walking through all rooms, both doors, the scene with the guards at the front door, and the way out of the back door into the town |
 | The other 13 interiors of Narshe (maps 4 to 16): school with three lesson rooms, inn, five shops, elder's house, old man's house, treasure house | Fully built in 3D, with counters, stairs, doors and chests that open. Tried in the game: every room was entered, plus the stairs, the inn's and the elder's inner doors, one chest, buying menu, and leaving and entering from the town |
-| Moogle cave | Built in 3D. Tried in the game as a trial on another map, not yet in its real place |
+| The upper end of Narshe (map 18) | Fully built in 3D, with real heights: railway, corner houses, rope bridge, long stairs, the big mine gate and three more ways into the mine. Tried in the game: the whole way from the town to the cliffs, over and under the rope bridge, the long stairs, the big gate and one of the three doors. The mine behind them still looks like the original |
+| Moogle cave (map 318) | Built in 3D, with two doorways into the rock. Tried in the game in its real place: both doorways and the path from the lower room up to the hall. That path runs behind the rock for a few steps, where people are out of sight. Not tried: the story scenes and the moogle battle |
 | Narshe Cliffs | An older 3D version with simpler lighting |
-| The upper end of Narshe (map 18), the rest of the mine (maps 319 to 327) | Not built yet: the original flat map, tilted |
+| The rest of the mine (maps 319 to 327) | Not built yet: the original flat map, tilted |
 | Everywhere else | The original flat map, tilted |
 | Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, winning, losing, and switching the 3D view during a fight. Not tried: several heroes, back attacks, bosses |
 | All other battle backgrounds | The original flat picture |
@@ -70,13 +75,14 @@ You need Windows, the game, and:
 - Blender (made with 5.3), Python with `numpy` and `opencv-python`, and Git Bash
 
 1. Build the renderer: `native\build.cmd`
-2. Build the town, the mine and the houses, in Git Bash. The town and the mine take about a minute each, a house a few seconds, the battlefields half a minute; together they write about 830 MB to `worlds/`:
+2. Build the town, the mine and the houses, in Git Bash. The town, its upper end and the mine take one to two minutes each, a house a few seconds, the battlefields half a minute; together they write about 1.1 GB to `worlds/`:
    ```bash
    export FF6_GAME="<your game folder>"
    export FF6_MAPS="<an empty folder for work files>"
    export FF6_PYTHON=python
    export FF6_BLENDER="<path to blender.exe>"
    bash target/town_build.sh
+   PLACE=upper bash target/town_build.sh
    bash target/mine_build.sh
    for house in arvis school lesson1 lesson2 lesson3 inn weapons smith relics items armour elder oldman treasure; do
      bash target/house_build.sh $house

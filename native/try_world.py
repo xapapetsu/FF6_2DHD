@@ -1,7 +1,7 @@
 """Draw a rebuilt map with the add-on, outside the game, and measure it. The work folder holds one .world file and, for anything but the cave, a cast.json.  try_world.py <work folder> <out.png> [centre x] [centre y] [flip] [height of the ground there]"""
 import cv2, glob, json, numpy as np, os, re, struct, subprocess, sys
-here = os.path.dirname(os.path.abspath(__file__)); work, dst = sys.argv[1:3]; cx, cy = (sys.argv[3:5]+['238', '236'])[:2] if len(sys.argv) > 4 else ('238', '236'); flip = [v for v in sys.argv[5:] if v == 'flip']; cz = ([v for v in sys.argv[5:] if v != 'flip']+['0'])[0]
-spots = json.load(open(work+'/cast.json')) if os.path.exists(work+'/cast.json') else eval(re.search(r'SPOTS = (\[.*?\]) ', open(here+'/../target/cave_scene.py', encoding='utf-8').read()).group(1)); tmp = os.path.splitext(dst)[0]; spots = [q for q in spots if os.path.exists(f'{work}/{q[0]}.png')]
+here = os.path.dirname(os.path.abspath(__file__)); work, dst = sys.argv[1:3]; cx, cy = (sys.argv[3:5]+['222', '236'])[:2] if len(sys.argv) > 4 else ('222', '236'); flip = [v for v in sys.argv[5:] if v == 'flip']; cz = ([v for v in sys.argv[5:] if v != 'flip']+['0'])[0]
+spots = json.load(open(work+'/cast.json')) if os.path.exists(work+'/cast.json') else eval(re.search(r'SPOTS = (\[.*?\]) ', open(here+'/../target/cave_scene.py', encoding='utf-8').read()).group(1)); spots = spots if os.path.exists(work+'/cast.json') else [(q[0], q[1]-1, *q[2:]) for q in spots]; tmp = os.path.splitext(dst)[0]; spots = [q for q in spots if os.path.exists(f'{work}/{q[0]}.png')]
 with open(tmp+'.cast', 'wb') as f:
     f.write(struct.pack('<i', len(spots)))
     for n, x, y, fl, *z in spots:   # the people from the target picture
