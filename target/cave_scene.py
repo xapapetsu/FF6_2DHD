@@ -1,5 +1,5 @@
 """The moogle cave under Narshe, lit and built as the look the mod has to reach.  blender -b --factory-startup --python cave_scene.py -- <work folder>   then cave_post.py"""
-import bpy, bmesh, math, sys
+import bpy, bmesh, math, os, sys
 import numpy as np
 from mathutils import Vector, Matrix
 out = sys.argv[sys.argv.index('--')+1]; EXPORT = 'export' in sys.argv; R = np.random.default_rng(7); X0, Y0, OX, OY = -180, -60, 232, 220
@@ -203,7 +203,7 @@ iv = n.new('ShaderNodeMath'); iv.operation = 'SUBTRACT'; iv.inputs[0].default_va
 d = bpy.data.lights.new('fill', 'SUN'); d.energy = .42; d.color = (.40, .50, 1); d.angle = .2; add('fill', d).rotation_euler = Vector((-.45, .55, .70)).to_track_quat('Z', 'Y').to_euler()
 w = bpy.data.worlds.new('w'); s.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (.16, .17, .34, 1); w.node_tree.nodes['Background'].inputs[1].default_value = .22
 def person(name, x, y, flip=False, z=0, lying=False):                                                            # one sprite pixel is one unit, the same as in the game
-    im = bpy.data.images.load(f'{out}/{name}.png'); wd, tall = im.size; p = P(x, y, .5+z); lean = math.radians(72 if lying else 16); up = Vector((0, math.sin(lean), math.cos(lean)))*tall; h = Vector((wd/2, 0, 0)); me = bpy.data.meshes.new(name); me.from_pydata([p-h, p+h, p+h+up, p-h+up], [], [(0, 1, 2, 3)]); me.uv_layers.new().data.foreach_set('uv', [1, 0, 0, 0, 0, 1, 1, 1] if flip else [0, 0, 1, 0, 1, 1, 0, 1])
+    im = bpy.data.images.load(f'{out}/{name}.png') if os.path.exists(f'{out}/{name}.png') else bpy.data.images.new(name, *((26, 17) if lying else (18, 27))); wd, tall = im.size; p = P(x, y, .5+z); lean = math.radians(72 if lying else 16); up = Vector((0, math.sin(lean), math.cos(lean)))*tall; h = Vector((wd/2, 0, 0)); me = bpy.data.meshes.new(name); me.from_pydata([p-h, p+h, p+h+up, p-h+up], [], [(0, 1, 2, 3)]); me.uv_layers.new().data.foreach_set('uv', [1, 0, 0, 0, 0, 1, 1, 1] if flip else [0, 0, 1, 0, 1, 1, 0, 1])
     m = bpy.data.materials.new(name); m.use_nodes = True; n, l = m.node_tree.nodes, m.node_tree.links; b = n['Principled BSDF']; i = n.new('ShaderNodeTexImage'); i.image = im; i.interpolation = 'Closest'; sc = n.new('ShaderNodeVectorMath'); sc.operation = 'SCALE'; sc.inputs[3].default_value = .62; l.new(i.outputs[0], sc.inputs[0]); l.new(sc.outputs[0], b.inputs['Base Color']); l.new(i.outputs[1], b.inputs['Alpha']); l.new(i.outputs[0], b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = .10; b.inputs['Roughness'].default_value = 1; b.inputs['Specular IOR Level'].default_value = 0; me.materials.append(m); add(name, me)
 SPOTS = [('terra_down', 13, 11, 0), ('lockeA', 15, 13, 0), ('mogA', 11, 12, 1), ('mogC', 13, 13, 0), ('mogE', 16, 12, 0), ('mogA', 15, 10, 1), ('mogD', 14, 15, 0), ('mogF', 15, 17, 1), ('mogA', 12, 19, 0), ('mogC', 17, 18, 1), ('mogE', 20, 19, 0)]   # tiles, as the game would place them
 assert all((x, y) in walk for _, x, y, _ in SPOTS), 'somebody stands where the game does not let them'
@@ -221,8 +221,10 @@ for again in range(5):                                                  # moving
 rock = pile.done('rock', ROCK); bpy.context.view_layer.update()
 bad = touching([shape(o) for o in props], people); print('CHECK timber and lanterns in the walkway:', len(bad), [tuple(round(k) for k in (props[j].location.x+OX, OY-props[j].location.y, props[j].location.z)) for j in sorted(bad)][:8])
 solid = [rock, s.objects['cobbles']]+props; T = [BVHTree.FromPolygons(q.tolist(), [tuple(f) for f in np.split(l, np.cumsum(n)[:-1])]) for q, l, n in map(shape, solid)]
+met = []
 for n_, o in cast:
-    q, l, n = shape(o); t = BVHTree.FromPolygons(q.tolist(), [(0, 1, 2, 3)]); hits = [solid[j].name for j, k in enumerate(T) if k.overlap(t)]; print('CHECK', n_, 'touches', hits or 'nothing')
+    q, l, n = shape(o); t = BVHTree.FromPolygons(q.tolist(), [(0, 1, 2, 3)]); hits = [solid[j].name for j, k in enumerate(T) if k.overlap(t)]; met += [(n_, hits)] if hits else []
+print('CHECK people who touch something:', met or 'none')
 c = add('cam', bpy.data.cameras.new('cam')); s.camera = c; c.data.sensor_fit = 'VERTICAL'; c.data.angle = math.radians(FOV); c.data.clip_start = 5; c.data.clip_end = 4000; D = TALL/2/math.tan(math.radians(FOV/2)); r = math.radians(PITCH); c.location = P(*LOOK)+Vector((0, -D*math.cos(r), D*math.sin(r))); c.rotation_euler = (math.pi/2-r, 0, 0)
 s.render.engine = 'BLENDER_EEVEE'; s.eevee.taa_render_samples = 64; s.render.filter_size = .8; s.view_settings.view_transform = 'Standard'; s.render.resolution_x, s.render.resolution_y = 1920, 1080; s.render.image_settings.file_format = 'OPEN_EXR'; s.render.image_settings.color_depth = '32'
 def shot(name):

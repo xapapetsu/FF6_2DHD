@@ -116,7 +116,7 @@ You need Windows, the game, and:
    export FF6_BLENDER="<path to blender.exe>"
    "$FF6_PYTHON" tools/extract_maps.py "$FF6_GAME/FINAL FANTASY VI_Data/StreamingAssets/aa" "$FF6_MAPS"
    ```
-3. Build the places, in the same window. The town, its upper end and the mine take one to two minutes each, the rail mine, the esper's cave, the way out, the shaft, the hall of lights and the battlefields half a minute, a house a few seconds; together they write about 1.5 GB to `worlds/` and 3 GB of work files to `FF6_MAPS`:
+3. Build the places, in the same window. The town, its upper end, the mine and the moogle cave take one to two minutes each, the rail mine, the esper's cave, the way out, the shaft, the hall of lights and the battlefields half a minute, a house a few seconds; together they write about 1.7 GB to `worlds/` and 3 GB of work files to `FF6_MAPS`:
    ```bash
    bash target/town_build.sh
    PLACE=upper bash target/town_build.sh
@@ -126,6 +126,7 @@ You need Windows, the game, and:
    MINE=wayout bash target/mine_build.sh
    MINE=shaft bash target/mine_build.sh
    MINE=trial bash target/mine_build.sh
+   bash target/cave_build.sh      # the moogle cave
    for house in arvis school lesson1 lesson2 lesson3 inn weapons smith relics items armour elder oldman treasure; do
      bash target/house_build.sh $house
    done
@@ -135,7 +136,6 @@ You need Windows, the game, and:
    Every line that starts with `CHECK` must say 0 or "none" after the colon. `CHECK walkway done` has no colon: it only counts what was looked at. The upper end of Narshe is the exception: it still lists the mine's rails, which lie on the ground, and 28 pairs of parts that touch, mostly supports and walls that stand in the rock or two parts of one building.
 4. Build the mod and copy it into the game, in PowerShell: `.\build.ps1 -GameDir "<your game folder>"`
 
-The moogle cave cannot be built from this repository alone yet: some of its input files came from one-off scripts that are not in here.
 Back up your saves before you try a mod.
 
 ## Keys in the game
