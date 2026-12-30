@@ -5,7 +5,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from town_levels import *
 out = sys.argv[sys.argv.index('--')+1]
-R = np.random.default_rng(11); OX = OY = 512; PITCH, FOV, TALL = 42, 24, 240; M = np.load(out+'/masks.npz'); PAD = int(M['pad']); mask = {k: M[k] for k in M.files if k != 'pad'}; M = np.load(out+'/fields.npz'); mask.update({k: M[k] for k in M.files})
+R = np.random.default_rng(11); PITCH, FOV, TALL = 42, 24, 240; M = np.load(out+'/masks.npz'); PAD = int(M['pad']); OX, OY = [int(v) for v in M['mid']] if 'mid' in M.files else (512, 512); mask = {k: M[k] for k in M.files if k not in ('pad', 'mid')}; M = np.load(out+'/fields.npz'); mask.update({k: M[k] for k in M.files})
 STONE, COBBLE, WOOD, IRON, GLASS, SNOW, SLATE, PLASTER, BRASS, PAVING, PAINT, STEEL = range(12)
 def at(k, x, y): m = mask[k]; return m[np.clip((np.asarray(y)+PAD).astype(int), 0, m.shape[0]-1), np.clip((np.asarray(x)+PAD).astype(int), 0, m.shape[1]-1)]
 P = lambda x, y, z=0.: np.array((x-OX, OY-y, z), float); unit = lambda v: np.asarray(v, float)/np.linalg.norm(v)
@@ -17,9 +17,9 @@ smooth = lambda t: (lambda q: q*q*(3-2*q))(np.clip(t, 0, 1))
 
 # ---- everything ends up as triangles with a material, three shades and the name of the thing they belong to
 class Store:
-    def __init__(s): s.t, s.k, s.s, s.g, s.names, s.up = [], [], [], [], [], 0.; s.name('ground')                                                 # up: everything is built at 0 and lifted by this
+    def __init__(s): s.t, s.k, s.s, s.g, s.names, s.up, s.part = [], [], [], [], [], 0., 0; s.name('ground')                                                 # up: everything is built at 0 and lifted by this
     def name(s, n): s.names += [n]*(n not in s.names); s.now = s.names.index(n)
-    def add(s, tri, kind, shade): n = len(tri); s.t.append((np.asarray(tri, float)+(0, 0, s.up)).astype(np.float32)); s.k.append(np.broadcast_to(np.asarray(kind, np.uint8), n)); s.s.append(np.array(np.broadcast_to(np.asarray(shade, np.float32), (n, 3)))); s.g.append(np.full(n, s.now, np.int32))
+    def add(s, tri, kind, shade): n = len(tri); s.t.append((np.asarray(tri, float)+(0, 0, s.up)).astype(np.float32)); s.k.append(np.broadcast_to(np.asarray(kind, np.uint8)+np.uint8(16*s.part), n)); s.s.append(np.array(np.broadcast_to(np.asarray(shade, np.float32), (n, 3)))); s.g.append(np.full(n, s.now, np.int32))
     def all(s): return np.concatenate(s.t), np.concatenate(s.k), np.concatenate(s.s), np.concatenate(s.g)
 G = Store()
 # a box with worn edges, thousands at a time
@@ -36,7 +36,7 @@ for k in range(3):
 for c in range(8): _t.append((_v(c, 0), _v(c, 1), _v(c, 2))); _w.append(1); _p.append(_p[-1]+1)
 BT, BW, BP = np.array(_t), np.array(_w, float), np.array(_p); _q = np.array([SIGN[c]*(1-.1*(1-np.eye(3)[i])) for c in range(8) for i in range(3)])[BT]; _f = (np.cross(_q[:, 1]-_q[:, 0], _q[:, 2]-_q[:, 0])*_q.mean(1)).sum(1) < 0; BT[_f] = BT[_f][:, ::-1]
 def boxes(c, ax, half, kind, bevel=.18, tone=None, spread=.35):
-    c, half = np.atleast_2d(np.asarray(c, float)), np.atleast_2d(np.asarray(half, float)); n = len(c); half = np.broadcast_to(half, (n, 3)); ax = np.broadcast_to(np.asarray(ax, float), (n, 3, 3)); bv = np.minimum(np.broadcast_to(np.asarray(bevel, float), n), half.min(1)*.6)
+    c, half = np.atleast_2d(np.asarray(c, float)), np.atleast_2d(np.asarray(half, float)); n = len(c); half = np.broadcast_to(half, (n, 3)); ax = np.broadcast_to(np.asarray(ax, float), (n, 3, 3)); ax = np.where((np.linalg.det(ax) < 0)[:, None, None]*np.array([1, 0, 0])[None, :, None] > 0, -ax, ax); bv = np.minimum(np.broadcast_to(np.asarray(bevel, float), n), half.min(1)*.6)
     loc = SIGN[None, :, None, :]*(half[:, None, None, :]-bv[:, None, None, None]*(1-np.eye(3))[None, None]); w = (loc.reshape(n, 24, 3) @ ax)+c[:, None]; t = np.broadcast_to(R.random(n)*spread*2+.5-spread if tone is None else np.asarray(tone, float), n)
     sh = np.stack([np.repeat(t[:, None], len(BT), 1), np.repeat(BW[None], n, 0), R.random((n, 26))[:, BP]], 2); G.add(w[:, BT].reshape(-1, 3, 3), kind, sh.reshape(-1, 3))
 def beam(a, b, w, h, kind=WOOD, up=(0, 0, 1), tone=None, bevel=.22):                                                                           # w across, h along `up`
@@ -191,6 +191,12 @@ def lantern(p, power, chain=2.2):
     p = np.asarray(p, float)
     for z, w, h in ((2.6, 3.5, .7), (3.3, 2.2, .7), (-2.6, 3.1, .6)): boxes(p+(0, 0, z), np.eye(3), (w/2, w/2, h/2), IRON, .1)
     beam(p+(0, 0, 3.5), p+(0, 0, 3.5+chain), .4, .4, IRON); [beam(p+(a, b, -2.4), p+(a, b, 2.4), .34, .34, IRON) for a in (-1.25, 1.25) for b in (-1.25, 1.25)]; boxes(p, np.eye(3), (1.05, 1.05, 2.1), GLASS, .1, .85); G.s[-1] = np.column_stack([G.s[-1][:, 0], np.full(len(G.s[-1]), .3), np.zeros(len(G.s[-1]))]); pad(p+(0, 0, 3.6), 1.5, 1.5, .9); lamps.append((p, power))
+def storm_lantern(c):                                                                                                                               # an iron storm lantern, a good half metre high, standing at c: the glass is bright only where the flame is
+    lathe(c, [(0, 0), (2.8, 0), (2.8, .6), (2.3, 1), (2.3, 2), (1.5, 2.4)], IRON, 16, tone=.1)
+    for lo, hi, bright in (((1.5, 2.3), (2.1, 3.1), .0), ((2.1, 3.1), (2.35, 3.9), .10), ((2.35, 3.9), (2.2, 5.1), .30), ((2.2, 5.1), (1.8, 5.9), .10), ((1.8, 5.9), (1.4, 6.5), .0)): lathe(c, [lo, hi], GLASS, 16, tone=.5); G.s[-1] = np.column_stack([np.full(len(G.s[-1]), bright), np.full(len(G.s[-1]), .5), np.zeros(len(G.s[-1]))])
+    lathe(c, [(1.4, 6.4), (2.7, 6.5), (2.5, 7.1), (1.3, 7.9), (1.3, 8.6), (.6, 9.2), (0, 9.2)], IRON, 16, tone=.1)
+    for k in range(4): t = k*math.pi/2+.4; q = [c+(math.cos(t)*a, math.sin(t)*a, b) for a, b in ((2.6, .5), (3, 3.2), (2.9, 5), (2.5, 6.7))]; [beam(a, b, .5, .5, IRON) for a, b in zip(q, q[1:])]
+    h = [c+(math.cos(t)*3, .5, 5.4+math.sin(t)*6) for t in np.linspace(0, math.pi, 9)]; [beam(a, b, .36, .36, IRON) for a, b in zip(h, h[1:])]
 def pipe(a, b, r=1.5):
     a, b = np.asarray(a, float), np.asarray(b, float); d = b-a; L = np.linalg.norm(d); lathe(a, [(r, 0), (r, L)], BRASS, 14, d, .55)
     for t in np.arange(0, L+.1, max(L/max(1, round(L/17)), 1)): lathe(a+unit(d)*(min(t, L)-.7), [(r, 0), (r+.9, .05), (r+.9, 1.35), (r, 1.4)], BRASS, 14, d, .8)

@@ -15,18 +15,23 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|---|---|
 | ![The crossing](docs/narshe_crossing.jpg) | ![The west side](docs/narshe_west_side.jpg) | ![The high bridge](docs/narshe_high_bridge.jpg) | ![A way into the mine](docs/narshe_mine_door.jpg) |
 
-*Narshe as the mod's renderer draws it. The town is empty here because the characters are the game's own art. In the game they walk around in it.*
+| The mine: the entrance | The mine: stairs, bridge and lantern |
+|---|---|
+| ![The mine's entrance](docs/narshe_mine_entrance.jpg) | ![Stairs and a bridge in the mine](docs/narshe_mine_stairs.jpg) |
+
+*Narshe as the mod's renderer draws it. The places are empty here because the characters are the game's own art. In the game they walk around in them.*
 
 ## What works
 | Place | State |
 |---|---|
-| Narshe, the town | Fully built in 3D, with real heights. Tried in the game: opening scene, south gate, main street, north end, the stairs, the high bridge and all three ways into the mine. The mine itself still looks like the original |
+| Narshe, the town | Fully built in 3D, with real heights. Tried in the game: opening scene, south gate, main street, north end, the stairs, the high bridge and all three ways into the mine. |
+| Narshe mine, the first part (map 317) | Fully built in 3D: stairs, bridges, chests that open, the floor that breaks under Terra. Tried in the game: both chests, random battles, saving, the story scene, and the exits to the town and to the next part of the mine. The parts behind it still look like the original |
 | Moogle cave | Built in 3D. Tried in the game as a trial on another map, not yet in its real place |
 | Narshe Cliffs | An older 3D version with simpler lighting |
 | Everywhere else | The original flat map, tilted |
 | Battles | Unchanged |
 
-Known gaps: doors do not open, and save points still look like the original.
+Known gaps: doors do not open, and save points are still the original's small sparkle, now with real light.
 
 ## How AI is used
 - Claude Opus 5.6 wrote the mod, the renderer, the shaders and the scripts that build the maps.
@@ -45,13 +50,14 @@ You need Windows, the game, and:
 - Blender (made with 5.3), Python with `numpy` and `opencv-python`, and Git Bash
 
 1. Build the renderer: `native\build.cmd`
-2. Build Narshe, in Git Bash. This takes about a minute and writes about 320 MB to `worlds/`:
+2. Build the town and the mine, in Git Bash. Each takes about a minute; together they write about 540 MB to `worlds/`:
    ```bash
    export FF6_GAME="<your game folder>"
    export FF6_MAPS="<an empty folder for work files>"
    export FF6_PYTHON=python
    export FF6_BLENDER="<path to blender.exe>"
    bash target/town_build.sh
+   bash target/mine_build.sh
    ```
    Every line that starts with `CHECK` must end in 0 or "none".
 3. Build the mod and copy it into the game: `.\build.ps1 -GameDir "<your game folder>"`
@@ -76,7 +82,7 @@ Settings are in `BepInEx\config\ff6.twodhd.test.cfg`.
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
 - `src/` is the mod. It finds the player, the other people and the camera, and lifts them to the height of the 3D ground.
 - `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly.
-- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together.
+- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together. The `mine_` scripts do the same for the mine.
 - The build checks itself: nothing may stand where people walk, houses may not cut through each other, and it counts the tiles where scenery hides a person.
 - `tools/` reads map layouts from the installed game and holds helpers for testing.
 

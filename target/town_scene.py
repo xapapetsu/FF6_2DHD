@@ -184,12 +184,6 @@ def scaffold(c0, r0, c1, r1, z):                                                
         for y in (y0+1.6, y1-1.6):
             g = float(at('low', x, y))-1.5; was = G.names[G.now]; G.name('posts'); beam(P(x, y, g), P(x, y, z-4.8), 2.4, 2.4, WOOD) if not blocked(x, y, g, z) else None; G.name(was)
         if not (c0 == 28 and 588 < x < 660): beam(P(x, y0+1.6, z-17), P(x, y1-1.6, z-5), 1.4, 1.4, WOOD)
-def storm_lantern(c):                                                                                                                               # an iron storm lantern, a good half metre high, standing at c: the glass is bright only where the flame is
-    lathe(c, [(0, 0), (2.8, 0), (2.8, .6), (2.3, 1), (2.3, 2), (1.5, 2.4)], IRON, 16, tone=.1)
-    for lo, hi, bright in (((1.5, 2.3), (2.1, 3.1), .0), ((2.1, 3.1), (2.35, 3.9), .10), ((2.35, 3.9), (2.2, 5.1), .30), ((2.2, 5.1), (1.8, 5.9), .10), ((1.8, 5.9), (1.4, 6.5), .0)): lathe(c, [lo, hi], GLASS, 16, tone=.5); G.s[-1] = np.column_stack([np.full(len(G.s[-1]), bright), np.full(len(G.s[-1]), .5), np.zeros(len(G.s[-1]))])
-    lathe(c, [(1.4, 6.4), (2.7, 6.5), (2.5, 7.1), (1.3, 7.9), (1.3, 8.6), (.6, 9.2), (0, 9.2)], IRON, 16, tone=.1)
-    for k in range(4): t = k*math.pi/2+.4; q = [c+(math.cos(t)*a, math.sin(t)*a, b) for a, b in ((2.6, .5), (3, 3.2), (2.9, 5), (2.5, 6.7))]; [beam(a, b, .5, .5, IRON) for a, b in zip(q, q[1:])]
-    h = [c+(math.cos(t)*3, .5, 5.4+math.sin(t)*6) for t in np.linspace(0, math.pi, 9)]; [beam(a, b, .36, .36, IRON) for a, b in zip(h, h[1:])]
 def minedoor(m):                                                                                                                                    # a way into the mine: two posts and a beam before the rock, a roof of poles with snow on it, more timber inside, and a barrel with a lantern beside it
     cx, cy, z0 = m; Q = lambda u, v, z: P(*door_xy(m, u, v), z0+z); w, h = DOOR_W/2, DOOR_H; R3, O3 = unit(Q(1, 0, 0)-Q(0, 0, 0)), unit(Q(0, -1, 0)-Q(0, 0, 0)); ax = np.stack([R3, O3, (0, 0, 1.)]); G.name('posts')
     for k, v in enumerate((0, -11.5, -27, -43)):

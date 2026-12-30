@@ -11,7 +11,7 @@ namespace FF6TwoDHD
     unsafe class Fx
     {
         readonly delegate* unmanaged<void*> getEvent; readonly delegate* unmanaged<void*, int, int, float*, void> set; readonly delegate* unmanaged<byte*, int, int*, int*, float*, void> status;
-        readonly delegate* unmanaged<char*, float*, int> worldLoad; readonly delegate* unmanaged<void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet;
+        readonly delegate* unmanaged<char*, float*, int> worldLoad; readonly delegate* unmanaged<void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts;
         readonly CommandBuffer before = new CommandBuffer { name = "FF6TwoDHD world" }; UnityEngine.Camera hooked; int slot; bool begun;
         readonly IntPtr callback; CommandBuffer buffer; bool useBuffer, broken; IntPtr picture; int pictureId, pictureW;
         public bool On = true; public int Asked;
@@ -23,7 +23,7 @@ namespace FF6TwoDHD
             getEvent = (delegate* unmanaged<void*>)NativeLibrary.GetExport(lib, "FxEvent"); set = (delegate* unmanaged<void*, int, int, float*, void>)NativeLibrary.GetExport(lib, "FxSet");
             status = (delegate* unmanaged<byte*, int, int*, int*, float*, void>)NativeLibrary.GetExport(lib, "FxStatus"); callback = (IntPtr)getEvent();
             worldLoad = (delegate* unmanaged<char*, float*, int>)NativeLibrary.GetExport(lib, "WorldLoad"); worldUnload = (delegate* unmanaged<void>)NativeLibrary.GetExport(lib, "WorldUnload");
-            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet");
+            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet"); worldParts = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldParts");
         }
 
         /// <summary>Call while the map camera's picture is still the one being drawn to.</summary>
@@ -49,6 +49,8 @@ namespace FF6TwoDHD
         /// <summary>Reads a rebuilt map. Safe to call away from the main thread, because nothing in it touches Unity.</summary>
         public int LoadWorld(string file, float[] head) { fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(f, h); }
         public void DropWorld() { StopWorld(); worldUnload(); }
+        /// <summary>Which movable parts of the map stay unseen: one bit for each part, 1 to 7.</summary>
+        public void SetParts(int hide) => worldParts(hide);
 
         /// <summary>Call just before the map camera draws. The cave is drawn first, then the game adds its people on top.</summary>
         public void BeginWorld(UnityEngine.Camera cam, Matrix4x4 toPicture, Vector3 eye, float focus, float[] people, int count)

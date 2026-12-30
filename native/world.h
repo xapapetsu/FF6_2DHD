@@ -19,11 +19,11 @@
 #include <math.h>
 #include <stddef.h>
 struct V3 { float x, y, z; };
-struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4]; };
+struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4], more[4]; };
 struct Cell { int from, count; float lo[3], hi[3]; };                  // a piece of the map, so that pieces outside the picture can be left out
 struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0; };
-static std::vector<Cell> wCells; static WorldFile* wNext; static bool wDrop; static WorldCb wIn[8]; static int wW, wH;                                      // written by the game's main thread, under gLock
-static WorldCb wc; static int wCount, wLamps; static float wLamp[24][4], wShaft[8], wMoon[4], wSkyPower; static ID3D11Texture2D *wMoonT, *wSkyT; static ID3D11ShaderResourceView *wMoonS, *wSkyS; static bool wReady, wShade, wDrawn;   // drawing thread only
+static std::vector<Cell> wCells; static WorldFile* wNext; static bool wDrop; static WorldCb wIn[8]; static int wW, wH, wHide = 0x54;                                      // written by the game's main thread, under gLock
+static WorldCb wc; static int wCount, wLamps; static float wLamp[24][4], wShaft[8], wMoon[4], wSkyPower; static ID3D11Texture2D *wMoonT, *wSkyT; static ID3D11ShaderResourceView *wMoonS, *wSkyS; static bool wReady, wShade, wDrawn; static int wHidden = -1;   // drawing thread only
 static ID3D11Buffer *wVb, *wCb, *wCb2; static ID3D11InputLayout* wIl; static ID3D11VertexShader *wvW, *wvS, *wvF, *wvD; static ID3D11PixelShader *wpW, *wpN, *wpJ, *wpH, *wpD, *wpX, *wpY, *wpL, *wpM;
 static ID3D11SamplerState* wCmp; static ID3D11RasterizerState *wRs, *wRsShade; static ID3D11DepthStencilState *wFar, *wNear, *wSame; static ID3D11BlendState* wBs; static ID3D11Texture2D* wCube; static ID3D11ShaderResourceView* wCubeS;
 struct Pic { ID3D11Texture2D* t = nullptr; ID3D11ShaderResourceView* s = nullptr; ID3D11RenderTargetView* r = nullptr; int w = 0, h = 0; void Free() { Drop(t); Drop(s); Drop(r); } };
@@ -148,7 +148,7 @@ static bool wTimed; static void WorldTimeStart(ID3D11DeviceContext* x)
 static void WorldEvent(int code)                                       // code = event + 256 * slot: the drawing thread runs behind, so each frame has its own slot
 {
     int id = code & 255, slot = (code >> 8) & 7;
-    AcquireSRWLockExclusive(&gLock); WorldFile* fresh = wNext; wNext = nullptr; bool drop = wDrop; wDrop = false; WorldCb in = wIn[slot]; int w = wW, h = wH; void* expect = gExpect; ReleaseSRWLockExclusive(&gLock);
+    AcquireSRWLockExclusive(&gLock); WorldFile* fresh = wNext; wNext = nullptr; bool drop = wDrop; wDrop = false; WorldCb in = wIn[slot]; int w = wW, h = wH, hide = wHide; void* expect = gExpect; ReleaseSRWLockExclusive(&gLock);
     if (!dev) { if (!expect) { gSkips++; Say("world: no picture handed over"); delete fresh; return; } ID3D11Device* d = nullptr; ((ID3D11Resource*)expect)->GetDevice(&d); bool ok = d && Fixed(d); if (d) d->Release(); if (!ok) { gSkips++; delete fresh; return; } }
     if (drop || fresh) { Drop(wVb); Drop(wMoonT); Drop(wMoonS); Drop(wSkyT); Drop(wSkyS); wCount = 0; wShade = wDrawn = false; }
     if (fresh)
@@ -170,7 +170,8 @@ static void WorldEvent(int code)                                       // code =
             x->PSSetShaderResources(0, 9, none); x->GSSetShader(0, 0, 0); x->HSSetShader(0, 0, 0); x->DSSetShader(0, 0, 0); x->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); x->OMSetBlendState(wBs, zero, ~0u); x->PSSetSamplers(0, 3, sa); x->VSSetConstantBuffers(0, 1, &wCb); x->PSSetConstantBuffers(0, 1, &wCb);
             if (id == 2)
             {
-                WorldTimeStart(x); { static WorldCb keep; memcpy(keep.moonVp, wc.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); wc = in; memcpy(wc.moonVp, keep.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); } wc.count[3] = wSkyPower > 0; memcpy(wc.moon, wMoon, 16); wc.size[0] = 1.f / w; wc.size[1] = 1.f / h; wc.size[2] = (float)w; wc.size[3] = (float)h; wc.count[0] = (float)wLamps; memcpy(wc.lamp, wLamp, sizeof wLamp); memcpy(wc.shaftA, wShaft, 32);
+                WorldTimeStart(x); { static WorldCb keep; memcpy(keep.moonVp, wc.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); wc = in; memcpy(wc.moonVp, keep.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); } wc.count[3] = wSkyPower > 0; memcpy(wc.moon, wMoon, 16); wc.more[0] = (float)hide; if (hide != wHidden) { wHidden = hide; wShade = false; } x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0);       // a lid that opened throws another shadow
+                wc.size[0] = 1.f / w; wc.size[1] = 1.f / h; wc.size[2] = (float)w; wc.size[3] = (float)h; wc.count[0] = (float)wLamps; memcpy(wc.lamp, wLamp, sizeof wLamp); memcpy(wc.shaftA, wShaft, 32);
                 Breathe();
                 for (int j = 0; j < 46; j++)                            // dust drifts slowly and never repeats in step
                 {
@@ -216,8 +217,10 @@ API int WorldLoad(const wchar_t* path, float* head)
         for (int k = 0; k < 3; k++) { float* p = (float*)(sorted[i].b + k * 20); for (int j = 0; j < 3; j++) { c.lo[j] = std::min(c.lo[j], p[j]); c.hi[j] = std::max(c.hi[j], p[j]); } }
     }
     memcpy(t0, sorted.data(), (size_t)num * 60); head[0] = (float)n[2]; head[1] = (float)n[3]; head[2] = g[0]; head[3] = g[1]; head[4] = g[2]; head[5] = g[3]; head[6] = g[4]; int t = n[0] / 3;
-    AcquireSRWLockExclusive(&gLock); delete wNext; wNext = w; wDrop = false; ReleaseSRWLockExclusive(&gLock); return t;
+    AcquireSRWLockExclusive(&gLock); delete wNext; wNext = w; wDrop = false; wHide = 0x54; ReleaseSRWLockExclusive(&gLock); return t;
 }
+/// Movable parts, for example the lids of chests: bit k set = part k is not there. A map starts with the even parts (the open lids) hidden.
+API void WorldParts(int hide) { AcquireSRWLockExclusive(&gLock); wHide = hide & 0xFE; ReleaseSRWLockExclusive(&gLock); }
 API void WorldUnload() { AcquireSRWLockExclusive(&gLock); delete wNext; wNext = nullptr; wDrop = true; ReleaseSRWLockExclusive(&gLock); }
 /// vp and inv are column by column, as Unity keeps them. people: feet x, y, z, half width of the body, height of the drawing, lean (tangent), half width of the drawing, height of the body.
 API void WorldSet(int slot, void* picture, int w, int h, const float* vp, const float* inv, const float* eye, float seconds, float focus, int people, const float* who)

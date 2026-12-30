@@ -6,7 +6,7 @@ with open(tmp+'.cast', 'wb') as f:
     f.write(struct.pack('<i', len(spots)))
     for n, x, y, fl, *z in spots:   # the people from the target picture
         im = cv2.cvtColor(cv2.imread(f'{work}/{n}.png', -1), cv2.COLOR_BGRA2RGBA); f.write(struct.pack('<2i4fi', im.shape[1], im.shape[0], x*16+8, y*16+8, z[0] if z else 0, 72 if 'down' in n else 16, fl)+im.tobytes())
-p = subprocess.run([here+'/bin/try_world.exe', here+'/bin/ff6fx.dll', glob.glob(work+'/*.world')[0], tmp+'.cast', tmp+'.raw', cx, cy, cz]+flip, capture_output=True, text=True); print(p.stdout, p.stderr)
+p = subprocess.run([here+'/bin/try_world.exe', os.environ.get('ADDON', here+'/bin/ff6fx.dll'), glob.glob(work+'/*.world')[0], tmp+'.cast', tmp+'.raw', cx, cy, cz]+flip, capture_output=True, text=True); print(p.stdout, p.stderr)
 if os.path.exists(tmp+'.raw'):
     o = np.fromfile(tmp+'.raw', np.uint8); film = o[1080*1920*4:]; o = o[:1080*1920*4].reshape(1080, 1920, 4); film.tofile(tmp+'.film') if len(film) else None; cv2.imwrite(dst, cv2.cvtColor(o, cv2.COLOR_RGBA2BGR)); y = o[:, :, :3]/255@np.array([.2126, .7152, .0722]); h, w = y.shape
     print('mean %.2f  dark %.0f%%  very bright %.1f%%  centre %.2f  alpha %d-%d'%(y.mean(), (y < .1).mean()*100, (y > .6).mean()*100, y[h//3:2*h//3, w//3:2*w//3].mean(), o[:, :, 3].min(), o[:, :, 3].max())); os.remove(tmp+'.raw'); os.remove(tmp+'.cast')

@@ -1,0 +1,88 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using UnityEngine;
+using Box = Last.Entity.Field.FieldTresureBox;
+using Moving = Last.Entity.Field.FieldTileAnimRegionEntity;
+using UObject = UnityEngine.Object;
+
+namespace FF6TwoDHD
+{
+    /// <summary>
+    /// Things on a rebuilt map that look different once something has happened: the lid of a chest, a floor that breaks. The 3D map holds both looks, and this decides
+    /// which one is drawn, by asking the game's own objects. The table is written by target/mine_heights.py: what, place on the original map, part before, part after.
+    /// </summary>
+    public sealed class Parts
+    {
+        sealed class Part { public bool Chest; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
+        readonly List<Part> parts = new List<Part>(); float next; int sent = -1;
+
+        /// <summary>Null when nothing on the map can change.</summary>
+        public static Parts Load(string file)
+        {
+            if (!File.Exists(file)) return null;
+            var s = new Parts(); var c = CultureInfo.InvariantCulture;
+            foreach (var line in File.ReadAllLines(file))
+            {
+                var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue;
+                if (a.Length != 5 || (a[0] != "chest" && a[0] != "floor")) throw new InvalidDataException(file + ": " + line);
+                var p = new Part { Chest = a[0] == "chest", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
+                if (p.Before < 1 || p.Before > 7 || p.After < 1 || p.After > 7) throw new InvalidDataException(file + ": parts go from 1 to 7: " + line);
+                s.parts.Add(p);
+            }
+            return s;
+        }
+
+        /// <summary>place: where one of the game's objects stands on the original map. Returns what to hide, one bit for each part, or -1 when nothing changed.</summary>
+        public int Look(Func<Vector3, Vector2> place)
+        {
+            if (Time.unscaledTime >= next)
+            {
+                next = Time.unscaledTime + 1f; bool search = false;
+                foreach (var p in parts) search |= p.Chest ? p.Box == null : p.Moving == null;
+                if (search)
+                {
+                    foreach (var b in UObject.FindObjectsOfType<Box>()) { var p = Nearest(true, place(b.transform.position), 14f); if (p != null) p.Box = b; }
+                    foreach (var m in UObject.FindObjectsOfType<Moving>()) { var p = Nearest(false, place(m.transform.position), 60f); if (p != null) p.Moving = m; }
+                }
+            }
+            int hide = 0;
+            foreach (var p in parts)
+            {
+                if (p.Chest) { if (p.Box != null) p.Done = p.Box.isOpen; }
+                else if (p.Moving != null) p.Done = p.Moving.IsPlaying || p.Moving.GetElapsedFrame() > 0;
+                hide |= 1 << (p.Done ? p.Before : p.After);
+            }
+            if (hide == sent) return -1; sent = hide; return hide;
+        }
+
+        /// <summary>
+        /// Is somebody on the middle of a floor that has broken? The flat game shows the fall by sliding the person three tiles south from there, underneath the floor;
+        /// the 3D view lets the person drop instead (TestRig.Falling). middle: how far south the middle of the hole is.
+        /// </summary>
+        public bool OnHole(Vector2 at, out float middle)
+        {
+            middle = 0f;
+            foreach (var p in parts) if (!p.Chest && p.Done && Mathf.Abs(at.x - p.X) < 14f && at.y > p.Y - 10f && at.y < p.Y + 2f) { middle = p.Y; return true; }
+            return false;
+        }
+        /// <summary>How deep somebody is after sliding that far: slow at first, then faster, 100 units after three tiles.</summary>
+        public static float Drop(float slid) => slid <= 0f ? 0f : 100f * MathF.Pow(Mathf.Min(slid, 48f) / 48f, 1.5f);
+
+        Part Nearest(bool chest, Vector2 at, float reach)
+        {
+            Part found = null; foreach (var p in parts) { if (p.Chest != chest) continue; float d = Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y); if (d < reach) { reach = d; found = p; } }
+            return found;
+        }
+
+        public string Report(Func<Vector3, Vector2> place)
+        {
+            var t = "hidden now " + Convert.ToString(Math.Max(sent, 0), 2);
+            foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Moving != null)} changed {p.Done}";
+            foreach (var b in UObject.FindObjectsOfType<Box>()) t += $"\n  game chest at {place(b.transform.position)} object {(b.Property == null ? -1 : b.Property.ObjectId)} open {b.isOpen}";
+            foreach (var m in UObject.FindObjectsOfType<Moving>()) t += $"\n  game moving tiles at {place(m.transform.position)} raw {m.transform.position} object {(m.Property == null ? -1 : m.Property.ObjectId)} playing {m.IsPlaying} frame {m.GetElapsedFrame()} key '{m.GetCurrentAnimKey()}'";
+            return t;
+        }
+    }
+}
