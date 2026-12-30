@@ -1,5 +1,5 @@
 """What stands in the rail mine (map 323): the track with its turn plates, three timbered ways into the rock, the gate that the armour breaks down, fire baskets, the boards at the way in.  mine_scene.py loads this."""
-from mine_ways import *; from mine_place import *
+from mine_ways import *; from mine_place import *; from mine_yard import plate
 _in = dict(globals())
 def know(g): globals().update({k: v for k, v in g.items() if not k.startswith('__') and (k not in globals() or globals()[k] is _in.get(k))})      # everything mine_scene.py can do, but what is defined below stays
 
@@ -44,10 +44,6 @@ def gate():
     G.part = 0
 
 # ---- fire, tools, stores
-def plate(x, y):                                                                                                     # a turn plate: the tub is pushed onto it and swung round by hand
-    c = P(x, y, here(x, y)); lathe(c, [(PLATE_R+.6, -1.), (PLATE_R+.6, .42), (PLATE_R, .5), (PLATE_R, .2), (PLATE_R-.5, .2)], IRON, 36, tone=.35); lathe(c, [(PLATE_R-.5, .1), (PLATE_R-.5, .55), (0, .62)], IRON, 36, tone=.75)
-    for a in (0, math.pi/2): ax = flat_ax(a); [boxes(c+ax[1]*sd*o+(0, 0, .78), ax, (PLATE_R-1.1 if o < 4 else PLATE_R-2.1, .26, .2), STEEL, .08, .3) for o in (3.7, 5.3) for sd in (-1, 1)]
-    lathe(c, [(1.5, .6), (1.5, 1.), (0, 1.05)], STEEL, 14, tone=.4); [boxes(c+(math.cos(t)*7.4, math.sin(t)*7.4, .72), I3, (.4, .4, .16), STEEL, .08, .5) for t in np.arange(8)*math.pi/4+.39]
 def boardwalk():                                                                                                     # from the last sleeper out into the snow
     y = 578.
     for x in (228., 244., 268., 284.): beam(P(x, 576, -3.2), P(x, 704, -4), 3., 3.4, tone=.25)
