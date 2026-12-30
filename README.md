@@ -43,6 +43,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|---|
 | ![The hall with its three terraces](docs/narshe_trial_hall.jpg) | ![Crystals between the steps](docs/narshe_trial_crystals.jpg) | ![The door in the rock with a lantern on a barrel](docs/narshe_trial_door.jpg) |
 
+| The moogles' home | The moogles' home: the treasure cave |
+|---|---|
+| ![The hall with straw beds, a fire and a rack of crockery](docs/narshe_moogle_home_hall.jpg) | ![The treasure cave with shining mushrooms and a way into the mine](docs/narshe_moogle_home_treasure.jpg) |
+
 | Arvis's house |
 |---|
 | ![The inside of Arvis's house](docs/narshe_arvis_house.jpg) |
@@ -79,8 +83,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | The way out after the moogle battle (map 322) | Fully built in 3D, with real heights: the tunnel to the town at the top, the long stair under the hoist, the path along the drop, and the lower room with its fire. Tried in the game with Terra alone: the whole path down and up, both ways out to the town, the way in from the town at the top, and random battles. Not tried: the scene in which Locke brings Terra through here and opens the hidden way. Until then the hidden way stays shut from the town's side, as in the original |
 | The shaft between the town and the rest of the mine (map 321) | Fully built in 3D, with real heights: the doorway between two fires, two flights of steps, the bridge over the shaft with its hoist, and the steps out to the town. Tried in the game: the whole path down and up, both ways out, the way in from the town, loading a save in it, and random battles, two of them lost by Terra alone and three won with three or four heroes |
 | The hall of lights behind the shaft (map 320) | Fully built in 3D, with real heights: three terraces with steps between them, crystals, and a door that opens. The light that shows the safe path really lights up the stones and crystals it passes, and so do the lights that circle you after a wrong step. Tried in the game with four heroes: the light, the whole safe path, a wrong step and the fight that follows (twice), the door, and both ways out and back. Not tried: stopping the golden light at the right moment, and the talk with Banon on the first visit |
+| The moogles' home (map 319) | Fully built in 3D, with real heights: the hall with straw beds, quilts, mats and a fire, the hidden passage behind the rock, the treasure cave with its chest, and the small room above it. Tried in the game with four heroes: the hall with the moogles walking around in it, the passage, the whole treasure cave, and both ways out. The passage runs behind the rock, so people are out of sight there for a moment. Not tried: opening the chest, which the save used for the test had already emptied, and the scene with Mog |
+| The mine late in the story (maps 632, 633, 637, 638 and 639) | The game switches to second copies of the maps 323, 324, 317, 322 and 321 then. They show the same 3D places. Tried in the game: going into each of them, the walk up through the gate, which is broken open by then, the walk to the frozen fall, and one fight with the enemies of that time. Not tried: their chests |
 | Narshe Cliffs (map 19) | An older 3D version with simpler lighting, but with footprints in the snow, which the newer places do not have yet |
-| The rest of the mine (maps 319 and 325 to 327) | Not built yet: the original flat map, tilted |
+| The rest of the mine (maps 325 to 327) | Not built yet: the original flat map, tilted |
 | Story scenes with one painted picture, such as the fight with the frozen esper (map 580) | Shown as the original draws them, not tilted |
 | Everywhere else | The original flat map, tilted |
 | Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel, the mossy cave of the moogle battle | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, back attacks, winning, losing, and switching the 3D view during a fight. The first boss fight with its three armours was only seen up to its first line of dialogue. The two kinds of fights of the moogle battle, the guards' leader among them, were tried with Terra alone. In the crystal cave, random battles with three and four heroes were won too. Not tried: a boss fight to its end |
@@ -89,7 +95,7 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 Known gaps:
 - The town's doors do not open.
 - Save points are still the original's small sparkle.
-- Late in the story the game switches to second copies of the mine's maps (632 to 639). The mod does not know them yet and shows them like every other place that is not built: flat and tilted.
+- Late in the story the game uses second copies of the mine's maps. Three of them (634 to 636) belong to the parts that are not built yet, so they are still flat and tilted, too.
 
 ## How AI is used
 - Claude Opus 5.6 wrote the mod, the renderer, the shaders and the scripts that build the maps.
@@ -116,7 +122,7 @@ You need Windows, the game, and:
    export FF6_BLENDER="<path to blender.exe>"
    "$FF6_PYTHON" tools/extract_maps.py "$FF6_GAME/FINAL FANTASY VI_Data/StreamingAssets/aa" "$FF6_MAPS"
    ```
-3. Build the places, in the same window. The town, its upper end, the mine and the moogle cave take one to two minutes each, the rail mine, the esper's cave, the way out, the shaft, the hall of lights and the battlefields half a minute, a house a few seconds; together they write about 1.7 GB to `worlds/` and 3 GB of work files to `FF6_MAPS`:
+3. Build the places, in the same window. The town, its upper end, the mine and the moogle cave take one to two minutes each, the rail mine, the esper's cave, the way out, the shaft, the hall of lights, the moogles' home and the battlefields half a minute, a house a few seconds; together they write about 1.7 GB to `worlds/` and 3 GB of work files to `FF6_MAPS`:
    ```bash
    bash target/town_build.sh
    PLACE=upper bash target/town_build.sh
@@ -126,6 +132,7 @@ You need Windows, the game, and:
    MINE=wayout bash target/mine_build.sh
    MINE=shaft bash target/mine_build.sh
    MINE=trial bash target/mine_build.sh
+   MINE=den bash target/mine_build.sh
    bash target/cave_build.sh      # the moogle cave
    for house in arvis school lesson1 lesson2 lesson3 inn weapons smith relics items armour elder oldman treasure; do
      bash target/house_build.sh $house
@@ -157,7 +164,7 @@ Settings are in `BepInEx\config\ff6.twodhd.test.cfg`. The folder for screenshots
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
 - `src/` is the mod. It tilts the camera, finds the player and the other people, and lifts them to the height of the 3D ground.
 - `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly. In a fight (`src/Battle.cs`) it draws the 3D place where the game would show its flat background picture.
-- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together; `upper_levels.py` and `upper_parts.py` hold what belongs to the upper end. The `mine_` scripts do the same for the mine: `mine_levels.py` and `mine_parts.py` hold what belongs to its first part, `rail_levels.py` and `rail_parts.py` what belongs to the rail mine, and the pairs that begin with `esper_`, `wayout_`, `shaft_` and `trial_` what belongs to the frozen esper's cave, the way out, the shaft and the hall of lights. `mine_kit.py`, `mine_ways.py` and `mine_ice.py` hold what several caves share: tools and lanterns, ways through the rock, and crystals. `cave_scene.py` makes the moogle cave. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave, the rail tunnel and the mossy cave for fights, `plants.py` holds the moss, ferns and vines that grow there, and `battle_street.py` makes the street.
+- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together; `upper_levels.py` and `upper_parts.py` hold what belongs to the upper end. The `mine_` scripts do the same for the mine: `mine_levels.py` and `mine_parts.py` hold what belongs to its first part, `rail_levels.py` and `rail_parts.py` what belongs to the rail mine, and the pairs that begin with `esper_`, `wayout_`, `shaft_`, `trial_` and `den_` what belongs to the frozen esper's cave, the way out, the shaft, the hall of lights and the moogles' home. `mine_kit.py`, `mine_ways.py` and `mine_ice.py` hold what several caves share: tools and lanterns, ways through the rock, and crystals. `cave_scene.py` makes the moogle cave. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave, the rail tunnel and the mossy cave for fights, `plants.py` holds the moss, ferns and vines that grow there, and `battle_street.py` makes the street.
 - The build checks itself: nothing may stand where people walk, houses may not cut through each other, and it counts the tiles where scenery hides a person.
 - `tools/` reads map layouts from the installed game, makes the older 3D version of the cliffs (`build_terrain.py`), and holds helpers for testing.
 

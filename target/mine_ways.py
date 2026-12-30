@@ -65,16 +65,18 @@ def cover_way_down(low):                                                        
                 r = R.uniform(5.2, 7.6); BIG.put(low[R.integers(0, 30)], P(OUT_X+u+R.uniform(-1.6, 1.6), y+R.uniform(-1.6, 1.6), z), r, .1)
 
 # ---- fire, ladders
+def flames(c, h, power):                                                                                             # glowing coal, a few logs and the fire itself, at height h over c
+    G.name('fire'); boxes(np.array([c+(math.cos(t)*r, math.sin(t)*r, h+R.uniform(-.3, 1.7)) for t, r in zip(R.uniform(0, 6.3, 46), R.uniform(0, 2.7, 46))]), I3, (.7, .65, .55), GLASS, .2); glow(.25)
+    for a, b in (((-3.4, .6, 1.4), (3., -.8, 3.6)), ((2.9, 1.7, 1.2), (-1.8, -1.9, 4.2)), ((-1.2, -2.8, 1.6), (1., 2.7, 3.4))): log(c+np.array(a)+(0, 0, h), c+np.array(b)+(0, 0, h), .85, .05)
+    for u, v, l, r in ((0, .2, 13., 2.1), (-1.9, -.5, 9.4, 1.6), (1.9, -.3, 10.4, 1.7), (.9, 1.3, 8., 1.5), (-1., 1.4, 7., 1.4), (.2, -2., 7.2, 1.5), (-2.9, .6, 5.4, 1.1), (3., .9, 6., 1.1)): lathe(c+(u, v, h+.8), [(.1, 0), (r*.8, l*.12), (r, l*.28), (r*.72, l*.52), (r*.34, l*.78), (.04, l)], GLASS, 9, squash=.8); glow(1.)
+    lamps.append((c+(0, 0, h+10.5), power))
 def basket(x, y, power, h=14.):                                                                                      # an iron fire basket on three legs, as high as a hip
     c = P(x, y, here(x, y)); G.name('fire baskets')
     for k in range(3): t = k*2.094+.5; a = np.array((math.cos(t), math.sin(t), 0)); beam(c+a*5.4, c+a*2.2+(0, 0, h-1), 1., 1., IRON, tone=.5); beam(c+a*2.2+(0, 0, h-1), c+a*4.+(0, 0, h+4.6), .9, .9, IRON, tone=.5); boxes(c+a*5.4+(0, 0, .3), I3, (.9, .9, .35), IRON, .1, .6)
     for z, r in ((h*.42, 3.95), (h-1.2, 2.6), (h+1.6, 3.5), (h+4.4, 4.3)): lathe(c, [(r-.35, z), (r+.35, z), (r+.35, z+.75), (r-.35, z+.75), (r-.35, z)], IRON, 20, tone=.6)
     lathe(c, [(0, h-1.4), (2.6, h-1.4), (2.6, h-.8), (0, h-.8)], IRON, 14, tone=.3)
     for k in range(12): t = k*math.pi/6; a = np.array((math.cos(t), math.sin(t), 0)); beam(c+a*2.5+(0, 0, h-1), c+a*4.2+(0, 0, h+4.8), .5, .42, IRON, tone=.7)
-    G.name('fire'); boxes(np.array([c+(math.cos(t)*r, math.sin(t)*r, h+R.uniform(-.3, 1.7)) for t, r in zip(R.uniform(0, 6.3, 46), R.uniform(0, 2.7, 46))]), I3, (.7, .65, .55), GLASS, .2); glow(.25)
-    for a, b in (((-3.4, .6, 1.4), (3., -.8, 3.6)), ((2.9, 1.7, 1.2), (-1.8, -1.9, 4.2)), ((-1.2, -2.8, 1.6), (1., 2.7, 3.4))): log(c+np.array(a)+(0, 0, h), c+np.array(b)+(0, 0, h), .85, .05)
-    for u, v, l, r in ((0, .2, 13., 2.1), (-1.9, -.5, 9.4, 1.6), (1.9, -.3, 10.4, 1.7), (.9, 1.3, 8., 1.5), (-1., 1.4, 7., 1.4), (.2, -2., 7.2, 1.5), (-2.9, .6, 5.4, 1.1), (3., .9, 6., 1.1)): lathe(c+(u, v, h+.8), [(.1, 0), (r*.8, l*.12), (r, l*.28), (r*.72, l*.52), (r*.34, l*.78), (.04, l)], GLASS, 9, squash=.8); glow(1.)
-    lamps.append((c+(0, 1.5 if False else 0, h+10.5), power))
+    flames(c, h, power)
 def ladder(x, y0, y1, z0, z1, w=6.4):
     for sd in (-1, 1): beam(P(x+sd*w/2, y0, z0), P(x+sd*w/2, y1, z1), 1.2, 1.4, up=(0, 1, 0), tone=.55)
     n = round((z1-z0)/4.4)
