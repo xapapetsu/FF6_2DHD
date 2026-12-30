@@ -109,15 +109,7 @@ def tub(x, y):                                                                  
     for sd in (-1, 1): beam(q(-11.6, sd*7., 15.2), q(11.6, sd*7., 15.2), 1.1, 1., IRON, tone=.85); beam(q(sd*11.3, -7, 15.2), q(sd*11.3, 7, 15.2), 1.1, 1., IRON, tone=.85)
     boxes(q(0, 0, 12.4), ax, (10.2, 5.6, .5), IRON, .1, .1)
     for _ in range(120): u, v = R.uniform(-9.6, 9.6), R.uniform(-5.4, 5.4); COAL.put(BARE[R.integers(0, len(BARE))], q(u, v, 12.4+4.4*(1-(u/11)**2)*(1-(v/7)**2)-.8+R.uniform(-.5, .5)), R.uniform(1., 2.1), .8, IRON)
-def crate(x, y, w, d, h, turn, z=0.):
-    ax = flat_ax(turn); c = P(x, y, here(x, y)+z); q = lambda u, v, t: c+u*ax[0]+v*ax[1]+(0, 0, t); n = max(2, round(h/3.4))
-    boxes(q(0, 0, h/2), ax, (w/2-.7, d/2-.7, h/2-.4), WOOD, .1, .1)
-    for i in range(n):
-        t = (i+.5)*h/n
-        for sd in (-1, 1): boxes(q(0, sd*(d/2-.5), t), ax, (w/2-.2, .4, h/n/2-.12), WOOD, .14, R.uniform(.35, .85)); boxes(q(sd*(w/2-.5), 0, t), ax, (.4, d/2-.2, h/n/2-.12), WOOD, .14, R.uniform(.35, .85))
-    k = max(3, round(d/3.2)); [boxes(q(0, -d/2+(i+.5)*d/k, h-.35), ax, (w/2-.1, d/k/2-.12, .4), WOOD, .14, R.uniform(.4, .9)) for i in range(k)]
-    for su in (-1, 1):
-        for sv in (-1, 1): boxes(q(su*(w/2-.9), sv*(d/2+.05), h/2), ax, (.9, .42, h/2), WOOD, .16, .3)
+def crate(x, y, w, d, h, turn, z=0.): crate_at(x, y, here(x, y)+z, w, d, h, turn)
 def coal_heap(x, y, r, n):
     z = here(x, y)
     for _ in range(n): a, d = R.random()*6.3, R.random()**.6*r; COAL.put(BARE[R.integers(0, len(BARE))], P(x+math.cos(a)*d, y+math.sin(a)*d*.62, z+max(0, (1-(d/r)**1.4)*r*.5)-.5), R.uniform(1., 2.2), .8, IRON)
@@ -128,27 +120,7 @@ def pickaxe(foot, top):
     f, t = np.asarray(foot, float), np.asarray(top, float); d = unit(t-f); s = unit(np.cross(d, (0, 1, 0))); beam(f, t, .95, .95, tone=.65); c = t-d*1.; q = [c+s*(math.sin(a)*9.6)+d*(math.cos(a)*9.6-9.6) for a in np.linspace(-.72, .72, 8)]; [beam(a, b, g, 1., STEEL, up=(0, 1, 0), tone=.45) for a, b, g in zip(q, q[1:], (.5, .8, 1.1, 1.4, 1.1, .8, .5))]
 def rope_coil(x, y, z=0.):
     for k in range(4): c = P(x, y, here(x, y)+z+.6+k*1.05); r = 3.4+R.uniform(-.25, .25); q = [c+(math.cos(t)*r, math.sin(t)*r, 0) for t in np.linspace(0, 2*math.pi, 17)]; [beam(a, b, 1.1, 1.1, PLASTER, tone=R.uniform(.3, .5)) for a, b in zip(q, q[1:])]
-def chest(c, r, shut, open_):                                                                                       # a miner's strongbox of wood and blue steel. The lid is there twice, shut and open; the mod shows the right one
-    x, y = X(c)+(8 if r < 32 else 4.6), Y(r)+7; z = float(ground(region(c, r), x, y)); q = lambda u, v, h: P(x+u, y-v, z+h); W2, D2, H2 = 6.9, 4.5, 6.2
-    for sd in (-1, 1):
-        for i in range(2): boxes(q(0, sd*(D2-.5), 1.6+i*2.9), I3, (W2-.3, .5, 1.4), WOOD, .16, R.uniform(.75, 1.)); boxes(q(sd*(W2-.5), 0, 1.6+i*2.9), I3, (.5, D2-.3, 1.4), WOOD, .16, R.uniform(.7, 1.))
-    boxes(q(0, 0, .5), I3, (W2-.3, D2-.3, .4), WOOD, .1, .3); boxes(q(0, 0, 1.15), I3, (W2-.9, D2-.9, .25), IRON, .05, .1)
-    for su in (-1, 1):
-        for sv in (-1, 1): boxes(q(su*(W2-.35), sv*(D2-.35), H2/2), I3, (.95, .95, H2/2+.25), BRASS, .28, .05)
-    for sv in (-1, 1): boxes(q(0, sv*(D2-.1), .8), I3, (W2-.9, .55, .7), IRON, .2, .8); boxes(q(0, sv*(D2-.1), H2-.5), I3, (W2-.9, .5, .55), IRON, .2, .9); [boxes(q(u, sv*(D2+.42), h), I3, (.3, .22, .3), BRASS, .1, .4) for u in (-W2+.4, W2-.4) for h in (1.3, H2-1.)]
-    for su in (-1, 1): boxes(q(su*(W2-.1), 0, .8), I3, (.55, D2-.9, .7), IRON, .2, .8); boxes(q(su*(W2-.1), 0, H2-.5), I3, (.5, D2-.9, .55), IRON, .2, .9)
-    def lid(turn):                                                                                                  # built shut around the hinge at the back edge, then turned
-        c_, s_ = math.cos(turn), math.sin(turn); M = np.array([(1, 0, 0), (0, c_, -s_), (0, s_, c_)]); hinge = q(0, D2-.2, H2+.1); B = lambda c, half, kind, tone, a=0., bevel=.16: boxes(hinge+np.asarray(c, float) @ M.T, np.stack([(1., 0, 0), (0, math.cos(a), math.sin(a)), (0, -math.sin(a), math.cos(a))]) @ M.T, half, kind, bevel, tone)
-        n = 6; arc = lambda t, k=1.: (-(D2-.2)+math.cos(t)*D2*k, .4+math.sin(t)*3.4*k)
-        for i in range(n):
-            (ya, za), (yb, zb) = arc(math.pi*i/n), arc(math.pi*(i+1)/n); a = math.atan2(zb-za, yb-ya); l = math.hypot(yb-ya, zb-za)/2; mid = (0, (ya+yb)/2, (za+zb)/2); B(mid, (W2-.4, l+.05, .42), WOOD, R.uniform(.75, 1.), a); f = np.array([0, (ya+yb)/2+D2-.2, (za+zb)/2-.4]); f = f/np.linalg.norm(f)*.52      # the straps lie on the outside only
-            for u in (-W2+.5, W2-.5): B(np.array((u, *mid[1:]))+f, (1., l+.16, .3), IRON, 1., a, .14)
-            B(np.array(mid)+f, (.95, l+.16, .3), IRON, .9, a, .14)
-        for sd in (-1, 1):
-            for i in range(3): h = .5+i*1.1; hw = D2*math.sqrt(max(1-((h-.1)/3.4)**2, 0))-.2; B((sd*(W2-.7), -(D2-.2), h+.25), (.4, hw, .55), WOOD, .5)
-        for v in (-2*D2+.35, 0): B((0, v+(.1 if v else -.1), .35), (W2-.2, .5, .5), IRON, .9)
-        B((0, -2*D2+.1, -.5), (1.35, .55, 1.5), BRASS, .7); B((0, -2*D2-.35, -.7), (.32, .3, .5), IRON, .1)
-    for p, turn in ((shut, 0.), (open_, -math.radians(102))): G.part = p; lid(turn); G.part = 0
+def chest(c, r, shut, open_): x, y = X(c)+(8 if r < 32 else 4.6), Y(r)+7; strongbox(x, y, float(ground(region(c, r), x, y)), shut, open_)
 
 def things():
     G.name('stairs'); [stairs(*q) for q in STAIRS]

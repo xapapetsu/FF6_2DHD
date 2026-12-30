@@ -22,7 +22,7 @@ struct V3 { float x, y, z; };
 struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4], pane[2][4], paneH[4], more[4]; };
 struct Cell { int from, count; float lo[3], hi[3]; };                  // a piece of the map, so that pieces outside the picture can be left out
 struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}; bool home = false; };
-static std::vector<Cell> wCells; static WorldFile* wNext; static bool wDrop; static WorldCb wIn[8]; static int wW, wH, wHide = 0x54;                                      // written by the game's main thread, under gLock
+static std::vector<Cell> wCells; static WorldFile* wNext; static bool wDrop; static WorldCb wIn[8]; static int wW, wH, wHide = 0x5554;                                      // written by the game's main thread, under gLock
 static WorldCb wc; static int wCount, wLamps; static float wLamp[24][4], wShaft[8], wMoon[4], wSkyPower, wPanes[12]; static bool wHome; static ID3D11Texture2D *wMoonT, *wSkyT; static ID3D11ShaderResourceView *wMoonS, *wSkyS; static bool wReady, wShade, wDrawn; static int wHidden = -1;   // drawing thread only
 static ID3D11Buffer *wVb, *wCb, *wCb2; static ID3D11InputLayout* wIl; static ID3D11VertexShader *wvW, *wvS, *wvF, *wvD; static ID3D11PixelShader *wpW, *wpN, *wpJ, *wpH, *wpD, *wpX, *wpY, *wpL, *wpM;
 static ID3D11SamplerState* wCmp; static ID3D11RasterizerState *wRs, *wRsShade; static ID3D11DepthStencilState *wFar, *wNear, *wSame; static ID3D11BlendState* wBs; static ID3D11Texture2D* wCube; static ID3D11ShaderResourceView* wCubeS;
@@ -218,10 +218,10 @@ API int WorldLoad(const wchar_t* path, float* head)
         for (int k = 0; k < 3; k++) { float* p = (float*)(sorted[i].b + k * 20); for (int j = 0; j < 3; j++) { c.lo[j] = std::min(c.lo[j], p[j]); c.hi[j] = std::max(c.hi[j], p[j]); } }
     }
     memcpy(t0, sorted.data(), (size_t)num * 60); head[0] = (float)n[2]; head[1] = (float)n[3]; head[2] = g[0]; head[3] = g[1]; head[4] = g[2]; head[5] = g[3]; head[6] = g[4]; int t = n[0] / 3;
-    AcquireSRWLockExclusive(&gLock); delete wNext; wNext = w; wDrop = false; wHide = 0x54; ReleaseSRWLockExclusive(&gLock); return t;
+    AcquireSRWLockExclusive(&gLock); delete wNext; wNext = w; wDrop = false; wHide = 0x5554; ReleaseSRWLockExclusive(&gLock); return t;
 }
 /// Movable parts, for example the lids of chests: bit k set = part k is not there. A map starts with the even parts (the open lids) hidden.
-API void WorldParts(int hide) { AcquireSRWLockExclusive(&gLock); wHide = hide & 0xFE; ReleaseSRWLockExclusive(&gLock); }
+API void WorldParts(int hide) { AcquireSRWLockExclusive(&gLock); wHide = hide & 0xFFFE; ReleaseSRWLockExclusive(&gLock); }
 API void WorldUnload() { AcquireSRWLockExclusive(&gLock); delete wNext; wNext = nullptr; wDrop = true; ReleaseSRWLockExclusive(&gLock); }
 /// vp and inv are column by column, as Unity keeps them. people: feet x, y, z, half width of the body, height of the drawing, lean (tangent), half width of the drawing, height of the body.
 API void WorldSet(int slot, void* picture, int w, int h, const float* vp, const float* inv, const float* eye, float seconds, float focus, int people, const float* who)

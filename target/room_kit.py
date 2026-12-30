@@ -153,25 +153,30 @@ def pickaxes(f, u, v, s=1.):                                                    
 def cloak(f, u, v, kind, h=20., w=4.4):                                                                             # hangs from a peg
     lathe(f.p(u, v, 1.3), [(0, 0), (.45, 0), (.45, 2.6), (.7, 2.8), (0, 3.2)], WOOD, 8, f.n, .7); a, b = np.meshgrid(np.linspace(-1, 1, 26), np.linspace(0, 1, 18)); wd = w*(.30+.42*smooth(b/.10)+.28*smooth((b-.12)/.8)); q = f.o+(u+a*wd)[..., None]*f.u+(v+1.-b*h-1.5*a*a*(1-b)-.7*np.cos(a*10+1)*(b > .95))[..., None]*f.z+(1.6+(1.6+.7*np.cos(a*10+b*1.5)*smooth((b-.1)/.4))*np.sqrt(np.clip(1-a*a, 0, 1))*(.6+.4*b))[..., None]*f.n; sheet(q[::-1], kind, tone=.12)
 
-# ---- checks and export.  A plan says: SET (tiles somebody can stand on), lane(c, r) -> kind and height at any y, floor(x, y) -> height of the floor
+# ---- checks and export.  A plan says: SET (tiles somebody can stand on), lane(c, r) -> kind, height at any y and, if the place lies further to the north than in the original, how far; floor(x, y) -> height of the floor
 SLOPE = math.tan(math.radians(16)); BOX = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (1, 5, 7, 3), (0, 2, 6, 4)]; Dc = TALL/2/math.tan(math.radians(FOV/2)); rp = math.radians(PITCH); OFF = np.array((0, -Dc*math.cos(rp), Dc*math.sin(rp)))
 def bvh(t): return BVHTree.FromPolygons(t.reshape(-1, 3).tolist(), np.arange(len(t)*3).reshape(-1, 3).tolist())
+def north_of(plan, c, r): return (plan.lane(c, r)+(lambda y: 0.,))[2]
 def spaces(plan, wide=9., slim=6.):                                                                                          # where people walk, as leaning boxes from their ankles to their hats
-    L = []
+    L, W_ = [], []
+    aside = {q for q in plan.SET if plan.lane(*q)[0] == 'steps' and len(plan.lane(*q)) > 2}
     for c, r in sorted(plan.SET):
-        a = plan.lane(c, r)[1]
+        a = plan.lane(c, r)[1]; na = north_of(plan, c, r)
+        if (c, r) in aside:                                                                                          # stairs that run sideways: one tile south is one tile west, and the next step rises beside the feet
+            for y0 in range(r*16, r*16+16, 2): L.append([P(c*16+r*16+16-y+x, y-na(y)-z*SLOPE, a(y)+z) for x in (-3, 3) for y in (y0, y0+2) for z in (2.6, 28.)]); W_.append((c, r))
+            continue
         for dx, dy in ((0, 0), (1, 0), (0, 1)):
-            if (c+dx, r+dy) not in plan.SET or (c, r) in plan.LIES or (c+dx, r+dy) in plan.LIES: continue
-            b = plan.lane(c+dx, r+dy)[1]; z_ = lambda y: a(y) if y < r*16+16 else b(y); n = 5 if dy else 1; ys = np.linspace(r*16+7, (r+dy)*16+9, n+1); half = slim if {(c, r), (c+dx, r+dy)} & plan.NARROW else wide
+            if (c+dx, r+dy) not in plan.SET or (c+dx, r+dy) in aside or (c, r) in plan.LIES or (c+dx, r+dy) in plan.LIES: continue
+            b = plan.lane(c+dx, r+dy)[1]; nb = north_of(plan, c+dx, r+dy); z_ = lambda y: a(y) if y < r*16+16 else b(y); n_ = lambda y: na(y) if y < r*16+16 else nb(y); n = 5 if dy else 1; ys = np.linspace(r*16+7, (r+dy)*16+9, n+1); half = slim if {(c, r), (c+dx, r+dy)} & plan.NARROW else wide
             if abs(z_(r*16+8)-(b(r*16+8) if dx else z_(r*16+8))) > 3: continue
-            for y0, y1 in zip(ys, ys[1:]): m = 1.2+.55*abs(z_(y1)-z_(y0)); L.append([P(x, y-z*SLOPE, zz+z) for x in (c*16+8-half, (c+dx)*16+8+half) for y, zz in ((y0, z_(y0)), (y1, z_(y1))) for z in (m, 28.)])
-    L = np.array(L); return BVHTree.FromPolygons([Vector(v) for b in L for v in b], [tuple(k*8+j for j in f) for k in range(len(L)) for f in BOX])
+            for y0, y1 in zip(ys, ys[1:]): m = 1.2+.55*abs(z_(y1)-z_(y0)); L.append([P(x, y-n_(y)-z*SLOPE, zz+z) for x in (c*16+8-half, (c+dx)*16+8+half) for y, zz in ((y0, z_(y0)), (y1, z_(y1))) for z in (m, 28.)]); W_.append((c, r))
+    spaces.where = W_; L = np.array(L); return BVHTree.FromPolygons([Vector(v) for b in L for v in b], [tuple(k*8+j for j in f) for k in range(len(L)) for f in BOX])
 def finish(plan, moon, panes, cast):
     tri, kind, shade, own = G.all(); names = G.names; idx = names.index; where_ = lambda c: (round(float(c[0])+OX), round(OY-float(c[1])), round(float(c[2]))); th = [n for n in names if (own == idx(n)).any()]; solid = [n for n in th if n not in ('floor', 'dark', 'rugs')]
     room = spaces(plan); shut = (kind >> 4) % 2 == 1; opened = (kind >> 4 > 0) & ~shut
     for n in solid:                                                                                                  # 1. nothing stands where people walk (doors: the open leaf counts)
-        t = tri[(own == idx(n)) & ~shut]; b = sorted({k for k, _ in bvh(t).overlap(room)}) if len(t) else []
-        if b: c = t[b].mean(1); print('  in the walkway:', n, len(b), [where_(q) for q in c[::max(1, len(c)//5)]])
+        t = tri[(own == idx(n)) & ~shut]; o_ = bvh(t).overlap(room) if len(t) else []; b = sorted({k for k, _ in o_})
+        if b: c = t[b].mean(1); print('  in the walkway:', n, len(b), [where_(q) for q in c[::max(1, len(c)//5)]], 'tiles', sorted({spaces.where[k//6] for _, k in o_})[:12])
     print('CHECK walkway done', len(solid), 'groups'); T_ = {n: tri[own == idx(n)] for n in solid}; lo = {n: t.reshape(-1, 3).min(0) for n, t in T_.items()}; hi = {n: t.reshape(-1, 3).max(0) for n, t in T_.items()}; bad = 0
     for i, a in enumerate(solid):                                                                                    # 2. no thing cuts through another
         for b in solid[:i]:
@@ -181,7 +186,7 @@ def finish(plan, moon, panes, cast):
             if m: c = q[0][sorted({k for k, _ in m})].mean(1); bad += 1; print('  cut:', a, '/', b, len(m), [where_(v) for v in c[::max(1, len(c)//4)]])
     print('CHECK cutting through each other:', bad or 'none'); k = ~np.isin(own, [idx(n) for n in ('floor', 'rugs') if n in names]) & ~opened; T = bvh(tri[k]); o = own[k]; seen = {}
     for c, r in sorted(plan.SET):                                                                                    # 3. who can be seen
-        f = plan.lane(c, r)[1](r*16+8); eye = Vector(P(c*16+8, r*16+8, f)+OFF); g = [T.ray_cast(eye, (p-eye).normalized(), (p-eye).length-.5)[2] for p in [Vector(P(c*16+8+a, r*16+8-z*SLOPE, f+z)) for a in (-8, -4, 0, 4, 8) for z in (1.4, 5, 10, 16, 23)]]; g = [names[o[q]] for q in g if q is not None]
+        f = plan.lane(c, r)[1](r*16+8); y_ = r*16+8-north_of(plan, c, r)(r*16+8); eye = Vector(P(c*16+8, y_, f)+OFF); g = [T.ray_cast(eye, (p-eye).normalized(), (p-eye).length-.5)[2] for p in [Vector(P(c*16+8+a, y_-z*SLOPE, f+z)) for a in (-8, -4, 0, 4, 8) for z in (1.4, 5, 10, 16, 23)]]; g = [names[o[q]] for q in g if q is not None]
         if g: seen[c, r] = (len(g), max(set(g), key=g.count))
     print('SIGHT tiles', len(plan.SET), 'fully seen', len(plan.SET)-len(seen), 'of 25 points hidden:', {q: v for q, v in seen.items()})
     n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); ok = ln > 1e-6; tri, kind, shade, own, n = tri[ok], kind[ok], shade[ok], own[ok], n[ok]/ln[ok][:, None]; k = np.isin(own, [idx(q) for q in ('floor', 'rugs') if q in names]) & (n[:, 2] < -.5); n[k] *= -1
@@ -190,4 +195,4 @@ def finish(plan, moon, panes, cast):
     with open(out+'/'+plan.MAP+'.world', 'wb') as f:
         f.write(b'F6W3'+struct.pack('<4i', len(rec), len(lamps), plan.COLS*16, plan.ROWS*16)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, 0, 0, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lamps]
         f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<4f', *unit(moon[0]), moon[1])); q = [(*P(x, y, z), w, h) for x, y, z, w, h in panes]+[(0, 0, 0, 0, 0)]*(2-len(panes)); f.write(struct.pack('<12f', *q[0][:4], *q[1][:4], q[0][4], q[1][4], 0, 0)); f.write(rec.tobytes())
-    json.dump([(n_, c_, r_, fl, round(float(plan.lane(c_, r_)[1](r_*16+8)), 2)) for n_, c_, r_, fl in cast], open(out+'/cast.json', 'w')); print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {q: int((own == i).sum()) for i, q in enumerate(names)})
+    json.dump([(n_, c_, r_-north_of(plan, c_, r_)(r_*16+8)/16, fl, round(float(plan.lane(c_, r_)[1](r_*16+8)), 2)) for n_, c_, r_, fl in cast], open(out+'/cast.json', 'w')); print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {q: int((own == i).sum()) for i, q in enumerate(names)})

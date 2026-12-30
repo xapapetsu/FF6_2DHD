@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Il2CppInterop.Runtime.Attributes;
 using UnityEngine;
 using UCamera = UnityEngine.Camera;
 using UObject = UnityEngine.Object;
@@ -35,11 +36,11 @@ namespace FF6TwoDHD
         World world; readonly float[] people = new float[32 * 8]; readonly List<(float far, SpriteRenderer r)> nearby = new List<(float, SpriteRenderer)>(); readonly List<SpriteRenderer> faces = new List<SpriteRenderer>();
         bool Rebuilt => terrain != null || (world != null && world.Ready);
         Fx fx; bool fxTried; float fxNear, fxFar, fxFocus, fxLog, frames, framesFrom;
-        float lift, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
+        float lift, liftNorth, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
         int mapId = -1;
         float nextSprites;
         readonly List<(Transform t, bool shadow, Transform root, SpriteRenderer r)> sprites = new List<(Transform, bool, Transform, SpriteRenderer)>();
-        readonly List<Transform> roots = new List<Transform>(); readonly HashSet<int> taken = new HashSet<int>(); int crowd, lookFrame, setups; (int, Vector3, float, string) setup; Transform leadRoot; Vector3 leadAt; Vector2 heldAt; float heldHeight, heldTime = -9f; bool leadMine, leadHeld; Vector2 calmAt, fellAt; float calmFocus, fellMiddle, fellTime = -9f; bool calm; readonly Dictionary<int, (float x, float middle)> fallers = new Dictionary<int, (float, float)>();
+        readonly List<Transform> roots = new List<Transform>(); readonly HashSet<int> taken = new HashSet<int>(), signs = new HashSet<int>(); int crowd, lookFrame, setups; (int, Vector3, float, string) setup; (float up, float north) heldHeight; Transform leadRoot; Vector3 leadAt; Vector2 heldAt; float heldTime = -9f; bool leadMine, leadHeld; Vector2 calmAt, fellAt; float calmFocus, fellMiddle, fellTime = -9f; bool calm; readonly Dictionary<int, (float x, float middle)> fallers = new Dictionary<int, (float, float)>();
         readonly List<Pose> posed = new List<Pose>();
         readonly List<(Transform t, Vector3 p, bool shadow, Transform root, SpriteRenderer r)> placing = new List<(Transform, Vector3, bool, Transform, SpriteRenderer)>();
         readonly HashSet<int> ids = new HashSet<int>();
@@ -124,12 +125,21 @@ namespace FF6TwoDHD
 
             if (Key(KeyCode.F4) && fx != null) { fx.On = !fx.On; fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects " + (fx.On ? "on" : "off") + "."); }
             if (fx != null && fxLog > 0f && Time.unscaledTime > fxLog) { Plugin.L.LogInfo($"Picture effects {(fx.On ? "on" : "off")}: {(Time.frameCount - frames) / (Time.unscaledTime - framesFrom):F0} frames a second; {fx.Status()}"); fxLog = 0f; }
-            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); PutPlayer(); }
+            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (!Travel()) PutPlayer(); }
             if (Key(KeyCode.F6)) { fx?.Forget(); tilt = !tilt; announced = false; SetResolution(tilt); if (!tilt) ShowLand(false); Plugin.L.LogInfo("Tilt " + (tilt ? "on" : "off") + ", camera hook calls so far: " + preCalls); }
             if (Key(KeyCode.F7)) ToggleBlock();
             if (Key(KeyCode.F8)) Report();
             if (Key(KeyCode.F9)) Capture();
             if (Key(KeyCode.F10)) StartFilm();
+        }
+
+        /// <summary>A test help: go to another map the way the game's own scripts do it.  True if the journey starts.</summary>
+        bool Travel()
+        {
+            var a = Plugin.GoTo.Value.Split(','); if (player == null || a.Length != 2 || !int.TryParse(a[0], out int map) || !int.TryParse(a[1], out int point)) return false;
+            var fm = UObject.FindObjectOfType<FieldMap>(); if (fm != null && fm.mapManager != null && fm.mapManager.CurrentMapModel != null && fm.mapManager.CurrentMapModel.mapId == map) return false;       // there already: PutAt may do its work
+            var game = UObject.FindObjectOfType<MainGame>(); if (game == null || game.eventProcedure == null) { Plugin.L.LogInfo("GoTo works only while playing."); return false; }
+            var to = new Last.Map.LoadData(); to.NextMapData(map, point, Last.Map.ViewType.Normal); game.eventProcedure.EventGotoMap(to, false, false); Plugin.L.LogInfo($"On the way to map {map}, entrance {point}."); return true;
         }
 
         /// <summary>A test help: put the player on a tile of the map they are on. The game itself then decides where they can walk.</summary>
@@ -203,7 +213,7 @@ namespace FF6TwoDHD
         /// </summary>
         void FindSprites()
         {
-            sprites.Clear(); roots.Clear(); taken.Clear();
+            sprites.Clear(); roots.Clear(); taken.Clear(); signs.Clear();
             var all = UObject.FindObjectsOfType<SpriteRenderer>();
             for (int i = 0; i < all.Length; i++)
             {
@@ -243,7 +253,7 @@ namespace FF6TwoDHD
             foreach (var t in puffs)
             {
                 if (t == null) continue; var p = t.position; float x = p.x - left, y = top - p.y; bool shown = true; Vector3 to;
-                if (world.Smoke == null || !world.Smoke.Find(x, y, out shown, out to)) { shown = true; to = new Vector3(x, y, GroundAt(p.x + o.x, p.y + o.y, false) + 6f); }
+                if (world.Smoke == null || !world.Smoke.Find(x, y, out shown, out to)) { shown = true; var g = GroundAt(p.x + o.x, p.y + o.y, false); to = new Vector3(x, y - g.north, g.up + 6f); }
                 if (!shown || Mathf.Abs(to.x + left) > 420f || Mathf.Abs(top - to.y) > 420f) continue;
                 posed.Add(new Pose { t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale });
                 var k = t.localScale; t.localScale = new Vector3(k.x, k.y, k.z * 0.02f); t.rotation = rot * t.rotation; t.position = new Vector3(to.x + left, top - to.y, GroundZ - to.z) - fwd;
@@ -257,6 +267,7 @@ namespace FF6TwoDHD
             int l = r.gameObject.layer; if (l != 0 && l != 17) return;
             var m = r.sharedMaterial; var body = r.GetComponentInParent<Last.Entity.Field.FieldEntity>(); string look = m != null && m.shader != null ? m.shader.name : "";
             if (look == "" ? body == null : !look.StartsWith("Last/Sprites/Field")) return;
+            if (body != null && body.TryCast<Last.Entity.Field.FieldInteractiveIcon>() != null) signs.Add(id);
             taken.Add(id); sprites.Add((r.transform, look == "" ? r.gameObject.name.Contains("Shadow") : look.EndsWith("ShadowShader"), body != null ? body.transform : null, r));
         }
 
@@ -279,7 +290,7 @@ namespace FF6TwoDHD
             faces.Clear(); leadRoot = null; float best = 90f; bool mine = false;
             foreach (var (t, shadow, root, r) in sprites)
             {
-                if (shadow || !Seen(r)) continue; faces.Add(r); if (root == null || mine || Sparkles(r)) continue;
+                if (shadow || !Seen(r)) continue; faces.Add(r); if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
@@ -299,7 +310,7 @@ namespace FF6TwoDHD
             if (leadRoot == null) return; heldAt = at; heldHeight = HeightOf(leadRoot, leadAt); heldTime = now;
         }
 
-        float LeadHeight() => leadHeld ? heldHeight : HeightOf(leadRoot, leadAt);
+        [HideFromIl2Cpp] (float up, float north) LeadHeight() => leadHeld ? heldHeight : HeightOf(leadRoot, leadAt);
 
         // Nothing the game relies on stays changed: everything set here is put back as soon as the picture is drawn.
         void OnPre(UCamera cam)
@@ -329,7 +340,7 @@ namespace FF6TwoDHD
                 if (falling) { var o = fieldMain.transform.position; c = new Vector3(calmAt.x - o.x, calmAt.y - o.y, c.z); }      // somebody falls into a hole: the camera stays at its edge
                 else if (own) { Climb(c); calm = fieldMain != null; if (calm) { var o = fieldMain.transform.position; calmAt = new Vector2(c.x + o.x, c.y + o.y); } }
                 else calm = false;
-                var pivot = new Vector3(c.x, c.y, GroundZ - (own ? lift : 0f));
+                var pivot = new Vector3(c.x, c.y + (own ? liftNorth : 0f), GroundZ - (own ? lift : 0f));
                 var rot = Quaternion.Euler(own ? world.Pitch - 90f : land ? -Plugin.LandTilt.Value : -Plugin.Tilt.Value, 0f, 0f);
                 var fwd = rot * Vector3.forward;
                 var view = Matrix4x4.Scale(new Vector3(1, 1, -1)) * Matrix4x4.TRS(pivot - fwd * dist, rot, Vector3.one).inverse;
@@ -345,8 +356,8 @@ namespace FF6TwoDHD
                     {
                         fxNear = dist * 0.2f; fxFar = dist * 4f; fxFocus = dist;
                         if (falling) fxFocus = calmFocus;
-                        else if (leadRoot != null || leadHeld) fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y, GroundZ - (own ? LeadHeight() : 0f)) - pivot, fwd);
-                        calmFocus = fxFocus; ShowLand(true); StandUp(fwd); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);
+                        else if (leadRoot != null || leadHeld) { var s = own ? LeadHeight() : default; fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y + s.north, GroundZ - s.up) - pivot, fwd); }
+                        calmFocus = fxFocus; ShowLand(true); StandUp(fwd, pivot - fwd * dist); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);
                     }
                 }
                 if (!announced) { announced = true; Plugin.L.LogInfo($"Tilting '{cam.name}', distance {dist:F1}, 3D landscape {land}, own renderer {own}, sprites {sprites.Count}"); }
@@ -366,7 +377,7 @@ namespace FF6TwoDHD
         /// Stand every character upright on the spot where its feet are, like a cardboard cut-out facing south and leaning back a little. It is made taller by
         /// exactly as much as the camera angle shortens it, so it looks the same as before but passes behind and in front of things correctly.
         /// </summary>
-        void StandUp(Vector3 fwd)
+        void StandUp(Vector3 fwd, Vector3 eye)
         {
             posed.Clear(); placing.Clear(); ids.Clear(); raised.Clear();
             foreach (var (t, shadow, root, r) in sprites)
@@ -387,20 +398,34 @@ namespace FF6TwoDHD
             foreach (var (t, p, shadow, root, r) in placing)
             {
                 if (shadow) { t.position = new Vector3(p.x, p.y, world != null && world.Ready ? GroundZ + 60f : GroundZ - 0.5f); continue; }      // rebuilt maps cast their own shadows
+                if (signs.Contains(r.GetInstanceID())) { HangSign(t, p, root, r, south, stretch, eye); continue; }
                 float order = Mathf.Clamp(GroundZ - p.z, -20f, 120f) * 0.02f;   // keep the game's own front-to-back order
                 t.rotation = south;
                 var up = t.parent;                                             // a part inside another part is already stretched with it
                 if (up == null || !ids.Contains(up.GetInstanceID())) { var k = t.localScale; t.localScale = new Vector3(k.x, k.y * stretch, k.z); }
                 float foot = feet; if (Sparkles(r)) { foot += r.sprite.pivot.y / r.sprite.pixelsPerUnit + 2f; t.gameObject.layer = 0; raised.Add(t.gameObject); }      // the layer of the smoke is not drawn: see RaiseSmoke
-                float slid = Falling(t, p), high = slid > 0f ? GroundAt(p.x + fieldMain.transform.position.x, p.y + fieldMain.transform.position.y + slid, p.z < UpperZ) - Parts.Drop(slid) : HeightOf(root, p);
-                t.position = new Vector3(p.x, p.y + slid - Plugin.FeetSouth.Value, GroundZ - high - foot * stretch) - fwd * (order + Plugin.SpriteLift.Value);
+                float slid = Falling(t, p); var at = slid > 0f ? GroundAt(p.x + fieldMain.transform.position.x, p.y + fieldMain.transform.position.y + slid, p.z < UpperZ) : HeightOf(root, p); if (slid > 0f) at.up -= Parts.Drop(slid);
+                t.position = new Vector3(p.x, p.y + slid + at.north - Plugin.FeetSouth.Value, GroundZ - at.up - foot * stretch) - fwd * (order + Plugin.SpriteLift.Value);
             }
+        }
+
+        /// <summary>
+        /// The game's signs belong to no place on the floor. The "!" floats over the player's head, wherever the chest is, and the "..." over whoever there is to talk to.
+        /// Both hang a little nearer to the camera along the line of sight, so nothing covers them and they still look as large as before.
+        /// </summary>
+        void HangSign(Transform t, Vector3 p, Transform root, SpriteRenderer r, Quaternion south, float stretch, Vector3 eye)
+        {
+            var owner = root.parent != null ? root.parent : root; float side = 0f; var o = fieldMain == null ? Vector3.zero : fieldMain.transform.position; const float Near = 0.10f;
+            if (leadMine && r.sprite.name.Contains("Exclamation")) { side = player.transform.position.x - owner.position.x; owner = player.transform; }
+            var g = HeightOf(owner, p);
+            float foot = owner.position.y - o.y - 8f, tall = Mathf.Clamp(p.y - foot, owner.GetComponent<Last.Entity.Field.FieldCharaEntity>() != null ? 36f : 26f, 60f); if (owner == player.transform) tall = 36f; var at = new Vector3(p.x + side, foot + g.north - Plugin.FeetSouth.Value, GroundZ - g.up - tall * stretch);
+            var k = t.localScale; t.localScale = new Vector3(k.x * (1f - Near), k.y * (1f - Near) * stretch, k.z); t.rotation = south; t.position = Vector3.Lerp(at, eye, Near);
         }
 
         // ---- heights ---------------------------------------------------------------------------
         /// <summary>How high the ground is at a place in the game's own map coordinates (its middle is 0,0 and y points north).</summary>
         Vector2 OnMap(Vector3 p) => new Vector2(p.x - world.Sx + world.W * 0.5f, world.H * 0.5f - p.y + world.Sy);      // where one of the game's people or things is on the original map
-        float GroundAt(float x, float y, bool upper) => world == null || world.Land == null ? 0f : world.Land.At(x - world.Sx + world.W * 0.5f, world.H * 0.5f - y + world.Sy, upper || world.TryUpper);
+        [HideFromIl2Cpp] (float up, float north) GroundAt(float x, float y, bool upper) => world == null || world.Land == null ? default : world.Land.At(x - world.Sx + world.W * 0.5f, world.H * 0.5f - y + world.Sy, upper || world.TryUpper);
 
         /// <summary>
         /// How far a drawing has slid south from the middle of a hole it stepped on (see Parts.OnHole), 0 for everybody else. At the end of the scene the game swaps
@@ -424,9 +449,9 @@ namespace FF6TwoDHD
         }
 
         /// <summary>How high somebody stands. Goes by where the game has the person, not by the drawing, so a jump or a sign over the head does not count as a step north.</summary>
-        float HeightOf(Transform root, Vector3 drawn)
+        [HideFromIl2Cpp] (float up, float north) HeightOf(Transform root, Vector3 drawn)
         {
-            if (world == null || !world.Ready || world.Land == null || fieldMain == null) return 0f;
+            if (world == null || !world.Ready || world.Land == null || fieldMain == null) return default;
             var o = fieldMain.transform.position;
             if (root == null) return GroundAt(drawn.x + o.x, drawn.y + o.y, drawn.z < UpperZ);
             var q = root.position;
@@ -448,9 +473,10 @@ namespace FF6TwoDHD
                     world.TryUpper = a.Length > 2 && a[2].Trim() == "upper"; world.Sx = q.x - (x * 16 + 8 - world.W * 0.5f); world.Sy = q.y - (world.H * 0.5f - y * 16 - 8);
                 }
             }
-            float goal = world.Land == null ? 0f : leadRoot != null || leadHeld ? LeadHeight() : GroundAt(c.x + o.x, c.y + o.y, false);
+            var goal = world.Land == null ? default : leadRoot != null || leadHeld ? LeadHeight() : GroundAt(c.x + o.x, c.y + o.y, false);
             var at = new Vector2(c.x + o.x, c.y + o.y); float now = Time.unscaledTime;
-            lift = !liftSet || (at - liftAt).sqrMagnitude > 48f * 48f ? goal : goal + (lift - goal) * MathF.Exp(-9f * Mathf.Min(0.1f, now - liftTime));
+            float keep = !liftSet || (at - liftAt).sqrMagnitude > 48f * 48f ? 0f : MathF.Exp(-9f * Mathf.Min(0.1f, now - liftTime));
+            lift = goal.up + (lift - goal.up) * keep; liftNorth = goal.north + (liftNorth - goal.north) * keep;
             liftSet = true; liftAt = at; liftTime = now;
         }
 
@@ -470,7 +496,7 @@ namespace FF6TwoDHD
             posed.Clear();
         }
 
-        Fx GetFx()
+        [HideFromIl2Cpp] Fx GetFx()
         {
             if (fxTried) return fx;
             fxTried = true; var file = Path.Combine(BepInEx.Paths.PluginPath, "FF6TwoDHD", "ff6fx.native");
@@ -479,7 +505,7 @@ namespace FF6TwoDHD
             return fx;
         }
 
-        void WorldFailed(Exception e) { Plugin.L.LogError("3D map: " + e); try { fx?.DropWorld(); } catch { } world = null; }
+        [HideFromIl2Cpp] void WorldFailed(Exception e) { Plugin.L.LogError("3D map: " + e); try { fx?.DropWorld(); } catch { } world = null; }
 
         /// <summary>Tell the renderer where the camera is and who stands where. Its own units: map pixels, z up, moved by Ox and Oy.</summary>
         void StartWorld(UCamera cam, Matrix4x4 view, Vector3 eye)
@@ -502,7 +528,7 @@ namespace FF6TwoDHD
                 {
                     var r = nearby[i].r; var b = r.sprite.bounds; var c = b.center; var e = b.extents; var t = r.transform;
                     Vector3 lo = Back(t.TransformPoint(new Vector3(c.x, c.y - e.y, 0f))), hi = Back(t.TransformPoint(new Vector3(c.x, c.y + e.y, 0f))); float tall = hi.z - lo.z, wide = e.x * Mathf.Abs(t.lossyScale.x); int k = i * 8;
-                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = raised.Contains(r.gameObject) ? -1f : Mathf.Min(tall, 24f);      // the drawings have empty edges: 32 wide, the person about 18
+                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : Mathf.Min(tall, 24f);      // the drawings have empty edges: 32 wide, the person about 18
                 }
                 if (world.Parts != null) { int hide = world.Parts.Look(OnMap); if (hide >= 0) fx.SetParts(hide); }
                 var toPicture = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true) * view * place;
@@ -664,13 +690,23 @@ namespace FF6TwoDHD
             });
             Part("common camera", () => { var cc = UObject.FindObjectOfType<CommonCamera>(); if (cc != null && cc.CameraFieldMain != null) b.AppendLine($"CameraFieldMain is '{cc.CameraFieldMain.name}'"); });
             Part("player", () => { if (player != null) b.AppendLine($"player pos {player.transform.position}"); });
-            Part("height", () => { if (player == null || world == null || !world.Ready) return; var q = player.transform.position; float x = q.x - world.Sx + world.W * 0.5f, y = world.H * 0.5f - q.y + world.Sy; b.AppendLine($"on the 3D map at {x:F1},{y:F1}, tile {(int)MathF.Floor(x / 16f)},{(int)MathF.Floor(y / 16f)}, {(q.z < UpperZ || world.TryUpper ? "upper" : "ground")} level, height {HeightOf(player.transform, playerSprite != null ? playerSprite.transform.position : q):F1}, camera {lift:F1}, camera follows {(leadRoot == null ? "nobody" : leadMine ? "the player" : leadRoot.name)}, table {(world.Land != null)}"); });
+            Part("height", () => { if (player == null || world == null || !world.Ready) return; var q = player.transform.position; float x = q.x - world.Sx + world.W * 0.5f, y = world.H * 0.5f - q.y + world.Sy; b.AppendLine($"on the 3D map at {x:F1},{y:F1}, tile {(int)MathF.Floor(x / 16f)},{(int)MathF.Floor(y / 16f)}, {(q.z < UpperZ || world.TryUpper ? "upper" : "ground")} level, height and north {HeightOf(player.transform, playerSprite != null ? playerSprite.transform.position : q)}, camera {lift:F1} {liftNorth:F1}, camera follows {(leadRoot == null ? "nobody" : leadMine ? "the player" : leadRoot.name)}, table {(world.Land != null)}"); });
             Part("parts", () => { if (world != null && world.Ready && world.Parts != null) b.AppendLine("parts: " + world.Parts.Report(OnMap)); });
             Part("sprite", () => { if (playerSprite != null) b.AppendLine($"player sprite size {playerSprite.bounds.size} layer {playerSprite.gameObject.layer} sorting '{playerSprite.sortingLayerName}' {playerSprite.sortingOrder} shader '{playerSprite.sharedMaterial.shader.name}'"); });
             Part("standing", () =>
             {
                 if (playerSprite == null) return; var q = playerSprite.sprite; var t = playerSprite.transform;
                 b.AppendLine($"sprite '{q.name}' rect {q.rect} pivot {q.pivot} units {q.pixelsPerUnit} parent '{(t.parent == null ? "none" : t.parent.name)}' scale {t.localScale}; footprints {(prints == null ? -1 : prints.Count)}");
+            });
+            Part("near", () =>
+            {
+                if (player == null) return; var q = player.transform.position;
+                foreach (var (t, shadow, root, r) in sprites)
+                {
+                    if (t == null || shadow || !Seen(r)) continue; var p = t.position; if (Mathf.Abs(p.x - q.x) > 40f || Mathf.Abs(p.y - q.y) > 48f) continue;
+                    string path = r.gameObject.name; int n = 0; for (var u = t.parent; u != null && n < 5; u = u.parent, n++) path = u.gameObject.name + "/" + path;
+                    b.AppendLine($"  near: '{path}' picture '{r.sprite.name}' {r.sprite.rect.width:F0}x{r.sprite.rect.height:F0} pivot {r.sprite.pivot.x:F0},{r.sprite.pivot.y:F0} at {p.x - q.x:F1},{p.y - q.y:F1},{p.z:F1} belongs to '{(root == null ? "nobody" : root.gameObject.name)}' at {(root == null ? default : root.position - q)} layer {r.gameObject.layer}");
+                }
             });
             Part("renderers", () =>
             {

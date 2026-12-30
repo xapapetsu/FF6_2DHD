@@ -29,7 +29,7 @@ namespace FF6TwoDHD
                 var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue;
                 if (a.Length != 5 || (a[0] != "chest" && a[0] != "floor" && a[0] != "door")) throw new InvalidDataException(file + ": " + line);
                 var p = new Part { Chest = a[0] == "chest", Door = a[0] == "door", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
-                if (p.Before < 1 || p.Before > 7 || p.After < 1 || p.After > 7) throw new InvalidDataException(file + ": parts go from 1 to 7: " + line);
+                if (p.Before < 1 || p.Before > 15 || p.After < 1 || p.After > 15) throw new InvalidDataException(file + ": parts go from 1 to 15: " + line);
                 s.parts.Add(p);
             }
             return s;
@@ -44,8 +44,13 @@ namespace FF6TwoDHD
                 foreach (var p in parts) search |= p.Chest ? p.Box == null : p.Moving == null;
                 if (search)
                 {
-                    foreach (var b in UObject.FindObjectsOfType<Box>()) { var p = Nearest(true, place(b.transform.position), 14f); if (p != null) p.Box = b; }
-                    foreach (var m in UObject.FindObjectsOfType<Moving>()) { var p = Nearest(false, place(m.transform.position), 60f); if (p != null) p.Moving = m; }
+                    foreach (var b in UObject.FindObjectsOfType<Box>()) { var p = Nearest(place(b.transform.position), 14f); if (p != null) p.Box = b; }
+                    var near = new Dictionary<Part, float>();
+                    foreach (var m in UObject.FindObjectsOfType<Moving>())      // a house can have more of them than parts, so every part looks for its nearest
+                    {
+                        var at = place(m.transform.position);
+                        foreach (var p in parts) if (!p.Chest) { float d = Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y); if (d < (near.TryGetValue(p, out float best) ? best : 60f)) { near[p] = d; p.Moving = m; } }
+                    }
                 }
             }
             int hide = 0;
@@ -71,9 +76,9 @@ namespace FF6TwoDHD
         /// <summary>How deep somebody is after sliding that far: slow at first, then faster, 100 units after three tiles.</summary>
         public static float Drop(float slid) => slid <= 0f ? 0f : 100f * MathF.Pow(Mathf.Min(slid, 48f) / 48f, 1.5f);
 
-        Part Nearest(bool chest, Vector2 at, float reach)
+        Part Nearest(Vector2 at, float reach)
         {
-            Part found = null; foreach (var p in parts) { if (p.Chest != chest) continue; float d = Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y); if (d < reach) { reach = d; found = p; } }
+            Part found = null; foreach (var p in parts) { if (!p.Chest) continue; float d = Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y); if (d < reach) { reach = d; found = p; } }
             return found;
         }
 

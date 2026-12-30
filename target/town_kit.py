@@ -175,6 +175,37 @@ def chimney(x, y, z0, z1, w=7):
     boxes(c+(0, 0, z1+.7), np.eye(3), (w/2+1, w/2+1, .8), COBBLE, .3, .6); lathe(c+(0, 0, z1+1.4), [(2.3, 0), (1.9, 5), (2.2, 5.2), (2.2, 6), (1.5, 6), (1.4, 3)], STONE, 12, tone=.8)
     for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)): pad(c+(sx*w*.36, sy*w*.36, z1+1.4), 2., 2., 1.5)
 # ---- things that stand about, all measured in real life (15 units are one metre)
+I3 = np.eye(3); flat_ax = lambda t: np.array([(math.cos(t), math.sin(t), 0), (-math.sin(t), math.cos(t), 0), (0, 0, 1.)])
+def crate_at(x, y, z, w, d, h, turn):
+    ax = flat_ax(turn); c = P(x, y, z); q = lambda u, v, t: c+u*ax[0]+v*ax[1]+(0, 0, t); n = max(2, round(h/3.4))
+    boxes(q(0, 0, h/2), ax, (w/2-.7, d/2-.7, h/2-.4), WOOD, .1, .1)
+    for i in range(n):
+        t = (i+.5)*h/n
+        for sd in (-1, 1): boxes(q(0, sd*(d/2-.5), t), ax, (w/2-.2, .4, h/n/2-.12), WOOD, .14, R.uniform(.35, .85)); boxes(q(sd*(w/2-.5), 0, t), ax, (.4, d/2-.2, h/n/2-.12), WOOD, .14, R.uniform(.35, .85))
+    k = max(3, round(d/3.2)); [boxes(q(0, -d/2+(i+.5)*d/k, h-.35), ax, (w/2-.1, d/k/2-.12, .4), WOOD, .14, R.uniform(.4, .9)) for i in range(k)]
+    for su in (-1, 1):
+        for sv in (-1, 1): boxes(q(su*(w/2-.9), sv*(d/2+.05), h/2), ax, (.9, .42, h/2), WOOD, .16, .3)
+def strongbox(x, y, z, shut, open_):                                                                                       # a miner's strongbox of wood and blue steel. The lid is there twice, shut and open; the mod shows the right one
+    q = lambda u, v, h: P(x+u, y-v, z+h); W2, D2, H2 = 6.9, 4.5, 6.2
+    for sd in (-1, 1):
+        for i in range(2): boxes(q(0, sd*(D2-.5), 1.6+i*2.9), I3, (W2-.3, .5, 1.4), WOOD, .16, R.uniform(.75, 1.)); boxes(q(sd*(W2-.5), 0, 1.6+i*2.9), I3, (.5, D2-.3, 1.4), WOOD, .16, R.uniform(.7, 1.))
+    boxes(q(0, 0, .5), I3, (W2-.3, D2-.3, .4), WOOD, .1, .3); boxes(q(0, 0, 1.15), I3, (W2-.9, D2-.9, .25), IRON, .05, .1)
+    for su in (-1, 1):
+        for sv in (-1, 1): boxes(q(su*(W2-.35), sv*(D2-.35), H2/2), I3, (.95, .95, H2/2+.25), BRASS, .28, .05)
+    for sv in (-1, 1): boxes(q(0, sv*(D2-.1), .8), I3, (W2-.9, .55, .7), IRON, .2, .8); boxes(q(0, sv*(D2-.1), H2-.5), I3, (W2-.9, .5, .55), IRON, .2, .9); [boxes(q(u, sv*(D2+.42), h), I3, (.3, .22, .3), BRASS, .1, .4) for u in (-W2+.4, W2-.4) for h in (1.3, H2-1.)]
+    for su in (-1, 1): boxes(q(su*(W2-.1), 0, .8), I3, (.55, D2-.9, .7), IRON, .2, .8); boxes(q(su*(W2-.1), 0, H2-.5), I3, (.5, D2-.9, .55), IRON, .2, .9)
+    def lid(turn):                                                                                                  # built shut around the hinge at the back edge, then turned
+        c_, s_ = math.cos(turn), math.sin(turn); M = np.array([(1, 0, 0), (0, c_, -s_), (0, s_, c_)]); hinge = q(0, D2-.2, H2+.1); B = lambda c, half, kind, tone, a=0., bevel=.16: boxes(hinge+np.asarray(c, float) @ M.T, np.stack([(1., 0, 0), (0, math.cos(a), math.sin(a)), (0, -math.sin(a), math.cos(a))]) @ M.T, half, kind, bevel, tone)
+        n = 6; arc = lambda t, k=1.: (-(D2-.2)+math.cos(t)*D2*k, .4+math.sin(t)*3.4*k)
+        for i in range(n):
+            (ya, za), (yb, zb) = arc(math.pi*i/n), arc(math.pi*(i+1)/n); a = math.atan2(zb-za, yb-ya); l = math.hypot(yb-ya, zb-za)/2; mid = (0, (ya+yb)/2, (za+zb)/2); B(mid, (W2-.4, l+.05, .42), WOOD, R.uniform(.75, 1.), a); f = np.array([0, (ya+yb)/2+D2-.2, (za+zb)/2-.4]); f = f/np.linalg.norm(f)*.52      # the straps lie on the outside only
+            for u in (-W2+.5, W2-.5): B(np.array((u, *mid[1:]))+f, (1., l+.16, .3), IRON, 1., a, .14)
+            B(np.array(mid)+f, (.95, l+.16, .3), IRON, .9, a, .14)
+        for sd in (-1, 1):
+            for i in range(3): h = .5+i*1.1; hw = D2*math.sqrt(max(1-((h-.1)/3.4)**2, 0))-.2; B((sd*(W2-.7), -(D2-.2), h+.25), (.4, hw, .55), WOOD, .5)
+        for v in (-2*D2+.35, 0): B((0, v+(.1 if v else -.1), .35), (W2-.2, .5, .5), IRON, .9)
+        B((0, -2*D2+.1, -.5), (1.35, .55, 1.5), BRASS, .7); B((0, -2*D2-.35, -.7), (.32, .3, .5), IRON, .1)
+    for p, turn in ((shut, 0.), (open_, -math.radians(102))): G.part = p; lid(turn); G.part = 0
 def barrel(x, y, top=True):
     c = P(x, y, .2); H = 13.5; prof = lambda t: 4.3+1.*math.sin(math.pi*t); n = 14
     for j in range(n):                                                                                                                             # staves

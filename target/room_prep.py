@@ -1,5 +1,5 @@
 """The folder a room is built in: the middle of the map for the building kit, and people to try it with.  room_prep.py <plan> <maps folder> <work folder>"""
 import glob, importlib, numpy as np, os, shutil, sys
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.abspath(__file__))+'/../tools']; import mapdata; plan = importlib.import_module(sys.argv[1]); src, out = sys.argv[2:4]; os.makedirs(out, exist_ok=True)
-m = mapdata.Map(plan.MAP); col = np.array(m.col['GroundCollision']).reshape(m.h, m.w); walk = {(x, y) for y in range(m.h) for x in range(m.w) if col[y, x] != 1}; print('walkable in the game', len(walk), 'only there', sorted(walk-plan.SET-plan.LIES), 'only here', sorted(plan.SET-walk))
+m = mapdata.Map(plan.MAP); col = np.array(m.col.get('GroundCollision') or next(iter(m.col.values()))).reshape(m.h, m.w); walk = {(x, y) for y in range(m.h) for x in range(m.w) if col[y, x] != 1}; print('walkable in the game', len(walk), 'only there', sorted(walk-plan.SET-plan.LIES), 'only here', sorted(plan.SET-walk))
 np.savez(out+'/masks.npz', pad=0, mid=(plan.COLS*8, plan.ROWS*8), ground=np.zeros((plan.ROWS*16, plan.COLS*16), np.float32)); np.savez(out+'/fields.npz', none=np.zeros((2, 2))); [shutil.copy(q, out) for q in glob.glob(src+'/mine1/terra_*.png')+glob.glob(src+'/mine1/locke_*.png')]

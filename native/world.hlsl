@@ -12,7 +12,7 @@ cbuffer W : register(b0)
     float4 Count;                                       // lamps, people, distance that is sharp, unused
     float4 ShaftA, ShaftB;                              // light from the hole above: position + power, foot + full angle
     float4 Lamp[LAMPS];                                 // position + power
-    float4 Who[PEOPLE], Look[PEOPLE];                   // feet + half width of the body; height of the drawing, lean (tangent), half width of the drawing, height of the body (below 0: it is no person but a light of its own, like the spark of a save point)
+    float4 Who[PEOPLE], Look[PEOPLE];                   // feet + half width of the body; height of the drawing, lean (tangent), half width of the drawing, height of the body (below 0: it is no person but a light of its own: -1 the spark of a save point, less the game's "!")
     float4 Dust[46];                                    // where on the picture, size, brightness
     float4 Live[LAMPS];                                 // how bright each lamp burns right now (already part of its power), 1 for an open fire
     float4x4 MoonVP; float4 Moon;                       // outdoors: direction to the moon, brightness
@@ -52,9 +52,10 @@ static const float3 RAMP[96] = {
     float3(.060,.010,.014), float3(.115,.018,.022), float3(.175,.030,.032), float3(.240,.046,.042), float3(.310,.070,.056), float3(.390,.110,.080),                           // 13 red cloth
     float3(.300,.270,.230), float3(.390,.355,.305), float3(.480,.445,.390), float3(.570,.535,.475), float3(.660,.625,.560), float3(.740,.710,.650),                           // 14 linen
     float3(.012,.034,.022), float3(.022,.060,.038), float3(.036,.090,.056), float3(.054,.122,.076), float3(.080,.160,.100), float3(.120,.210,.135) };                         // 15 green cloth
-// every triangle says what it is made of (0-15) and to which movable part it belongs (1-7, 0 = always there)
-int what(float4 n) { return (int)round(n.w * 127) & 15; }
-bool gone(float4 n) { int k = (int)round(n.w * 127) >> 4; return k && (((uint)More.x >> k) & 1); }
+// every triangle says what it is made of (0-15) and to which movable part it belongs (1-15, 0 = always there).  Both share one signed byte, so the parts from 8 up arrive as negative numbers
+int code(float4 n) { int v = (int)round(n.w * 127); return v < 0 ? v + 256 : v; }
+int what(float4 n) { return code(n) & 15; }
+bool gone(float4 n) { int k = code(n) >> 4; return k && (((uint)More.x >> k) & 1); }
 float3 skin(float3 p, float4 st, int kind)
 {
     float ground = st.w > .998 ? 0 : st.w * 255 - 120, sunk = st.w > .998 ? 1 : lerp(1, .03, saturate((ground - 16 - p.z) / 80));        // height of the floor nearby: in a cave the rock goes dark high above it and far below it
@@ -161,11 +162,12 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         int me = -1; float best = 1e9;
         [loop] for (int i = 0; i < (int)Count.y; i++)
         {
-            float3 n = normalize(float3(0, -1, Look[i].y)); float k = dot(Who[i].xyz - Eye.xyz, n) / dot(dir, n); float3 q = Eye.xyz + dir * k - Who[i].xyz; if (abs(q.x) < Look[i].z + 1.5 && q.z > -1.5 && q.z < Look[i].x + 1.5 && k < best) { best = k; me = i; }
+            float3 n = normalize(float3(0, -1, Look[i].y)); float k = dot(Who[i].xyz - Eye.xyz, n) / dot(dir, n); float3 q = Eye.xyz + dir * k - Who[i].xyz; if (abs(q.x) < Look[i].z + 1.5 && q.z > -1.5 && q.z < Look[i].x + 1.5 && k < best && (Look[i].w >= 0 || Look[i].w < -.9 || length(float2(q.x / Look[i].z, q.z / Look[i].x * 2 - 1)) < 1.15)) { best = k; me = i; }
         }
         float3 q = me < 0 ? p : Eye.xyz + dir * best; if (me >= 0) { t = best; float3 f = q - Who[me].xyz; f = floor(f) + .5; f.y = f.z * Look[me].y; q = Who[me].xyz + f; }      // one shade for each pixel of the drawing
         float3 face = lin(s.rgb / max(a, .02)); float3 fall = .50 * light(q + float3(0, -3, 0), normalize(float3(0, -.75, .65)), .55, me, 1); float top = max(fall.r, 1e-4), knee = .42; if (top > knee) { float t2 = knee + .38 * (1 - exp((knee - top) / .38)); fall = lerp(fall, float3(top, top, top) * float3(1, .62, .38), .45 * saturate((top - knee) / 1.2)) * t2 / top; }
-        float3 lit = me >= 0 && Look[me].w < 0 ? face * 2.4 : face * (fall + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
+        bool sign = me >= 0 && Look[me].w < 0 && Look[me].w > -.9; if (sign) t = Count.z;      // the game's "!" is always sharp and never dark
+        float3 lit = me >= 0 && Look[me].w < 0 ? face * 2.4 * -Look[me].w : face * (fall + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
     }
     if (OUT) return float4(lerp(float3(.020, .030, .058), c, exp(-max(t - Count.z - 20, 0) / 330)), t);
     c = lerp(float3(.003, .004, .008), c, exp(-max(t - Count.z - (HOME ? 60 : 10), 0) / 210));
