@@ -1,0 +1,13 @@
+"""Writes what the mod needs beside a room: how high people stand, and which movable parts belong to which door.  room_heights.py <plan, for example arvis_plan> <worlds folder>"""
+import importlib, numpy as np, os, struct, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); plan = importlib.import_module(sys.argv[1]); dst = sys.argv[2]+'/'+plan.MAP; T = np.array(sorted(plan.SET), int); out = np.zeros((2, plan.COLS, plan.ROWS*16), np.float32)
+for c in range(plan.COLS):
+    for r in range(plan.ROWS):
+        at = [r*16+j+.5 for j in range(16)]; q = (c, r)
+        if q not in plan.SET and q not in plan.LIES: a, b = (int(v) for v in T[np.argmin((T[:, 0]-c)**2+(T[:, 1]-r)**2)]); q = (a, b); at = [min(max(v, b*16+.5), b*16+15.5) for v in at]
+        out[:, c, r*16:r*16+16] = [float(plan.lane(*q)[1](v)) for v in at]
+with open(dst+'.heights', 'wb') as f: f.write(b'F6H1'+struct.pack('<2i', plan.COLS, plan.ROWS)); f.write(np.round(out*100).astype('<i2').tobytes())
+with open(dst+'.parts', 'w', newline='\n') as f: f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); [f.write('%s %d %d %d %d\n' % (n, c*16+8, r*16+16, a, b)) for n, c, r, a, b in plan.DOORS]
+if plan.SMOKE:
+    with open(dst+'.smoke', 'w', newline='\n') as f: [f.write('%g %g %s   # %s\n' % (*a, '-' if b is None else '%g %g %g' % b, t)) for a, b, t in plan.SMOKE]
+print('heights from %.1f to %.1f' % (out.min(), out.max())); print(open(dst+'.parts').read())

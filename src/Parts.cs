@@ -11,11 +11,12 @@ namespace FF6TwoDHD
 {
     /// <summary>
     /// Things on a rebuilt map that look different once something has happened: the lid of a chest, a floor that breaks. The 3D map holds both looks, and this decides
-    /// which one is drawn, by asking the game's own objects. The table is written by target/mine_heights.py: what, place on the original map, part before, part after.
+    /// which one is drawn, by asking the game's own objects. The table is written by target/mine_heights.py or room_heights.py: what, place on the original map, part
+    /// before, part after. A door is a moving picture in the flat game just like the floor, but nobody falls through it.
     /// </summary>
     public sealed class Parts
     {
-        sealed class Part { public bool Chest; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
+        sealed class Part { public bool Chest, Door; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
         readonly List<Part> parts = new List<Part>(); float next; int sent = -1;
 
         /// <summary>Null when nothing on the map can change.</summary>
@@ -26,8 +27,8 @@ namespace FF6TwoDHD
             foreach (var line in File.ReadAllLines(file))
             {
                 var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue;
-                if (a.Length != 5 || (a[0] != "chest" && a[0] != "floor")) throw new InvalidDataException(file + ": " + line);
-                var p = new Part { Chest = a[0] == "chest", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
+                if (a.Length != 5 || (a[0] != "chest" && a[0] != "floor" && a[0] != "door")) throw new InvalidDataException(file + ": " + line);
+                var p = new Part { Chest = a[0] == "chest", Door = a[0] == "door", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
                 if (p.Before < 1 || p.Before > 7 || p.After < 1 || p.After > 7) throw new InvalidDataException(file + ": parts go from 1 to 7: " + line);
                 s.parts.Add(p);
             }
@@ -64,7 +65,7 @@ namespace FF6TwoDHD
         public bool OnHole(Vector2 at, out float middle)
         {
             middle = 0f;
-            foreach (var p in parts) if (!p.Chest && p.Done && Mathf.Abs(at.x - p.X) < 14f && at.y > p.Y - 10f && at.y < p.Y + 2f) { middle = p.Y; return true; }
+            foreach (var p in parts) if (!p.Chest && !p.Door && p.Done && Mathf.Abs(at.x - p.X) < 14f && at.y > p.Y - 10f && at.y < p.Y + 2f) { middle = p.Y; return true; }
             return false;
         }
         /// <summary>How deep somebody is after sliding that far: slow at first, then faster, 100 units after three tiles.</summary>
@@ -79,7 +80,7 @@ namespace FF6TwoDHD
         public string Report(Func<Vector3, Vector2> place)
         {
             var t = "hidden now " + Convert.ToString(Math.Max(sent, 0), 2);
-            foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Moving != null)} changed {p.Done}";
+            foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : p.Door ? "door" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Moving != null)} changed {p.Done}";
             foreach (var b in UObject.FindObjectsOfType<Box>()) t += $"\n  game chest at {place(b.transform.position)} object {(b.Property == null ? -1 : b.Property.ObjectId)} open {b.isOpen}";
             foreach (var m in UObject.FindObjectsOfType<Moving>()) t += $"\n  game moving tiles at {place(m.transform.position)} raw {m.transform.position} object {(m.Property == null ? -1 : m.Property.ObjectId)} playing {m.IsPlaying} frame {m.GetElapsedFrame()} key '{m.GetCurrentAnimKey()}'";
             return t;

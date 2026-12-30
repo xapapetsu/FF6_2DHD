@@ -19,11 +19,11 @@
 #include <math.h>
 #include <stddef.h>
 struct V3 { float x, y, z; };
-struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4], more[4]; };
+struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4], pane[2][4], paneH[4], more[4]; };
 struct Cell { int from, count; float lo[3], hi[3]; };                  // a piece of the map, so that pieces outside the picture can be left out
-struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0; };
+struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}; bool home = false; };
 static std::vector<Cell> wCells; static WorldFile* wNext; static bool wDrop; static WorldCb wIn[8]; static int wW, wH, wHide = 0x54;                                      // written by the game's main thread, under gLock
-static WorldCb wc; static int wCount, wLamps; static float wLamp[24][4], wShaft[8], wMoon[4], wSkyPower; static ID3D11Texture2D *wMoonT, *wSkyT; static ID3D11ShaderResourceView *wMoonS, *wSkyS; static bool wReady, wShade, wDrawn; static int wHidden = -1;   // drawing thread only
+static WorldCb wc; static int wCount, wLamps; static float wLamp[24][4], wShaft[8], wMoon[4], wSkyPower, wPanes[12]; static bool wHome; static ID3D11Texture2D *wMoonT, *wSkyT; static ID3D11ShaderResourceView *wMoonS, *wSkyS; static bool wReady, wShade, wDrawn; static int wHidden = -1;   // drawing thread only
 static ID3D11Buffer *wVb, *wCb, *wCb2; static ID3D11InputLayout* wIl; static ID3D11VertexShader *wvW, *wvS, *wvF, *wvD; static ID3D11PixelShader *wpW, *wpN, *wpJ, *wpH, *wpD, *wpX, *wpY, *wpL, *wpM;
 static ID3D11SamplerState* wCmp; static ID3D11RasterizerState *wRs, *wRsShade; static ID3D11DepthStencilState *wFar, *wNear, *wSame; static ID3D11BlendState* wBs; static ID3D11Texture2D* wCube; static ID3D11ShaderResourceView* wCubeS;
 struct Pic { ID3D11Texture2D* t = nullptr; ID3D11ShaderResourceView* s = nullptr; ID3D11RenderTargetView* r = nullptr; int w = 0, h = 0; void Free() { Drop(t); Drop(s); Drop(r); } };
@@ -154,7 +154,7 @@ static void WorldEvent(int code)                                       // code =
     if (fresh)
     {
         D3D11_BUFFER_DESC b = { (UINT)fresh->verts.size(), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER, 0, 0, 0 }; D3D11_SUBRESOURCE_DATA s = { fresh->verts.data(), 0, 0 }; HRESULT r = dev->CreateBuffer(&b, &s, &wVb);
-        if (SUCCEEDED(r)) { wCount = fresh->count; wCells.swap(fresh->cells); wLamps = fresh->lamps; memcpy(wLamp, fresh->lamp, sizeof wLamp); memcpy(wShaft, fresh->shaft, sizeof wShaft); memcpy(wMoon, fresh->moon, 16); wSkyPower = fresh->skyPower; } else Say("world: no memory for the map 0x%08X", (unsigned)r); delete fresh;
+        if (SUCCEEDED(r)) { wCount = fresh->count; wCells.swap(fresh->cells); wLamps = fresh->lamps; memcpy(wLamp, fresh->lamp, sizeof wLamp); memcpy(wShaft, fresh->shaft, sizeof wShaft); memcpy(wMoon, fresh->moon, 16); wSkyPower = fresh->skyPower; memcpy(wPanes, fresh->panes, sizeof wPanes); wHome = fresh->home; } else Say("world: no memory for the map 0x%08X", (unsigned)r); delete fresh;
     }
     if (!wCount) { gSkips++; return; }
     ID3D11DeviceContext* x; dev->GetImmediateContext(&x);
@@ -170,7 +170,7 @@ static void WorldEvent(int code)                                       // code =
             x->PSSetShaderResources(0, 9, none); x->GSSetShader(0, 0, 0); x->HSSetShader(0, 0, 0); x->DSSetShader(0, 0, 0); x->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); x->OMSetBlendState(wBs, zero, ~0u); x->PSSetSamplers(0, 3, sa); x->VSSetConstantBuffers(0, 1, &wCb); x->PSSetConstantBuffers(0, 1, &wCb);
             if (id == 2)
             {
-                WorldTimeStart(x); { static WorldCb keep; memcpy(keep.moonVp, wc.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); wc = in; memcpy(wc.moonVp, keep.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); } wc.count[3] = wSkyPower > 0; memcpy(wc.moon, wMoon, 16); wc.more[0] = (float)hide; if (hide != wHidden) { wHidden = hide; wShade = false; } x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0);       // a lid that opened throws another shadow
+                WorldTimeStart(x); { static WorldCb keep; memcpy(keep.moonVp, wc.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); wc = in; memcpy(wc.moonVp, keep.moonVp, sizeof wc - offsetof(WorldCb, moonVp)); } wc.count[3] = wHome ? 2.f : wSkyPower > 0; memcpy(wc.moon, wMoon, 16); memcpy(wc.pane, wPanes, sizeof wPanes); wc.more[0] = (float)hide; if (hide != wHidden) { wHidden = hide; wShade = false; } x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0);       // a lid that opened throws another shadow
                 wc.size[0] = 1.f / w; wc.size[1] = 1.f / h; wc.size[2] = (float)w; wc.size[3] = (float)h; wc.count[0] = (float)wLamps; memcpy(wc.lamp, wLamp, sizeof wLamp); memcpy(wc.shaftA, wShaft, 32);
                 Breathe();
                 for (int j = 0; j < 46; j++)                            // dust drifts slowly and never repeats in step
@@ -202,12 +202,13 @@ static void WorldEvent(int code)                                       // code =
     x->Release();
 }
 
+/// F6W3 is a room in a house, with the direction and brightness of the moon and two windows (middle, half width; then both half heights and two unused numbers).
 /// F6W1 is a cave. F6W2 is a place under the open sky and also holds the direction and brightness of the moon, and the brightness of the sky.
 /// Reads a .world file on the calling thread; the drawing thread picks it up at the next event. Returns the number of triangles, or 0 if the file is no good. head gets: width, height of the map, centre x and y, camera pitch, field of view, picture height in map units.
 API int WorldLoad(const wchar_t* path, float* head)
 {
-    FILE* f = nullptr; if (_wfopen_s(&f, path, L"rb") || !f) return 0; char id[4]; int n[4]; float g[8]; auto* w = new WorldFile; bool ok = fread(id, 1, 4, f) == 4 && (!memcmp(id, "F6W1", 4) || !memcmp(id, "F6W2", 4)) && fread(n, 4, 4, f) == 4 && fread(g, 4, 8, f) == 8 && n[0] > 0 && n[0] < 30000000 && n[1] > 0 && n[1] <= 24;
-    if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && fread(&w->skyPower, 4, 1, f) == 1)) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; } fclose(f);
+    FILE* f = nullptr; if (_wfopen_s(&f, path, L"rb") || !f) return 0; char id[4]; int n[4]; float g[8]; auto* w = new WorldFile; bool ok = fread(id, 1, 4, f) == 4 && (!memcmp(id, "F6W1", 4) || !memcmp(id, "F6W2", 4) || !memcmp(id, "F6W3", 4)) && fread(n, 4, 4, f) == 4 && fread(g, 4, 8, f) == 8 && n[0] > 0 && n[0] < 30000000 && n[1] > 0 && n[1] <= 24;
+    if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && (id[3] == '3' ? fread(w->panes, 4, 12, f) == 12 : fread(&w->skyPower, 4, 1, f) == 1))) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; w->home = id[3] == '3'; } fclose(f);
     if (!ok) { delete w; return 0; }
     struct Tri { unsigned char b[60]; }; Tri* t0 = (Tri*)w->verts.data(); int num = w->count / 3; std::vector<std::pair<int, int>> order(num); std::vector<Tri> sorted(num);
     for (int i = 0; i < num; i++) { float* p = (float*)t0[i].b; order[i] = { (int)floorf((p[1] + 4096) / 48) * 1024 + (int)floorf((p[0] + 4096) / 48), i }; } std::sort(order.begin(), order.end());
