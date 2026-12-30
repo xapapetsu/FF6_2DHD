@@ -27,6 +27,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|---|
 | ![The snowy way into the rail mine](docs/narshe_rail_mine_way_in.jpg) | ![The crossing of the rails](docs/narshe_rail_mine_crossing.jpg) | ![The gate in front of the first boss](docs/narshe_rail_mine_gate.jpg) |
 
+| The frozen esper's cave: the ice | The frozen esper's cave: the river | The frozen esper's cave: the way out |
+|---|---|---|
+| ![The great block of ice behind the frozen pool](docs/narshe_esper_cave_ice.jpg) | ![The frozen river](docs/narshe_esper_cave_river.jpg) | ![Steps that lead down and out](docs/narshe_esper_cave_way_out.jpg) |
+
 | Arvis's house |
 |---|
 | ![The inside of Arvis's house](docs/narshe_arvis_house.jpg) |
@@ -54,11 +58,13 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | The other 13 interiors of Narshe (maps 4 to 16): school with three lesson rooms, inn, five shops, elder's house, old man's house, treasure house | Fully built in 3D, with counters, stairs, doors and chests that open. Tried in the game: every room was entered, plus the stairs, the inn's and the elder's inner doors, one chest, buying menu, and leaving and entering from the town |
 | The upper end of Narshe (map 18) | Fully built in 3D, with real heights: railway, corner houses, rope bridge, long stairs, the big mine gate and three more ways into the mine. Tried in the game: the whole way from the town to the cliffs, over and under the rope bridge, the long stairs, the big gate and one of the three doors. Behind the big gate lies the rail mine; behind the three doors the mine still looks like the original |
 | The rail mine behind the big gate (map 323) | Fully built in 3D, with real heights: snowy way in, short tunnel, crossing with turn plates, side tunnel and the hall with the wooden gate. Tried in the game with the opening's three armours: the whole way up to the gate, breaking it open, the scene with the guard and the start of the first boss fight; also one random battle with Terra alone. Not tried: the side tunnel, winning the boss fight and the scene after it |
+| The frozen esper's cave (map 324) | Fully built in 3D, with real heights and clear ice that bends the light: a frozen fall, pool and river, the stairs, and the esper inside its block. Tried in the game with the opening's three armours, from the way in to the scene in front of the esper and on to Arvis's house; also with Terra alone after the esper is gone: up to the ledge, the side path, random battles, and out by the steps and back in |
 | Moogle cave (map 318) | Built in 3D, with two doorways into the rock. Tried in the game in its real place: both doorways and the path from the lower room up to the hall. That path runs behind the rock for a few steps, where people are out of sight. Not tried: the story scenes and the moogle battle |
 | Narshe Cliffs | An older 3D version with simpler lighting |
-| The rest of the mine (maps 319 to 322 and 324 to 327) | Not built yet: the original flat map, tilted |
+| The rest of the mine (maps 319 to 322 and 325 to 327) | Not built yet: the original flat map, tilted |
+| Story scenes with one painted picture, such as the fight with the frozen esper (map 580) | Shown as the original draws them, not tilted |
 | Everywhere else | The original flat map, tilted |
-| Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, winning, losing, and switching the 3D view during a fight. The first boss fight with its three armours was only seen up to its first line of dialogue. Not tried: back attacks, and any fight with several heroes or a boss to its end |
+| Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, back attacks, winning, losing, and switching the 3D view during a fight. The first boss fight with its three armours was only seen up to its first line of dialogue. Not tried: any fight with several heroes or a boss to its end |
 | All other battle backgrounds | The original flat picture |
 
 Known gaps: the town's doors do not open, and save points are still the original's small sparkle, now with real light.
@@ -80,7 +86,7 @@ You need Windows, the game, and:
 - Blender (made with 5.3), Python with `numpy` and `opencv-python`, and Git Bash
 
 1. Build the renderer: `native\build.cmd`
-2. Build the town, the mine and the houses, in Git Bash. The town, its upper end and the mine take one to two minutes each, the rail mine and the battlefields half a minute, a house a few seconds; together they write about 1.2 GB to `worlds/`:
+2. Build the town, the mine and the houses, in Git Bash. The town, its upper end and the mine take one to two minutes each, the rail mine, the esper's cave and the battlefields half a minute, a house a few seconds; together they write about 1.3 GB to `worlds/`:
    ```bash
    export FF6_GAME="<your game folder>"
    export FF6_MAPS="<an empty folder for work files>"
@@ -90,6 +96,7 @@ You need Windows, the game, and:
    PLACE=upper bash target/town_build.sh
    bash target/mine_build.sh
    MINE=rail bash target/mine_build.sh
+   MINE=esper bash target/mine_build.sh
    for house in arvis school lesson1 lesson2 lesson3 inn weapons smith relics items armour elder oldman treasure; do
      bash target/house_build.sh $house
    done
@@ -118,7 +125,7 @@ Settings are in `BepInEx\config\ff6.twodhd.test.cfg`.
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
 - `src/` is the mod. It finds the player, the other people and the camera, and lifts them to the height of the 3D ground.
 - `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly. In a fight (`src/Battle.cs`) it draws the 3D place where the game would show its flat background picture.
-- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together. The `mine_` scripts do the same for the mine: `mine_levels.py` and `mine_parts.py` hold what belongs to its first part, `rail_levels.py` and `rail_parts.py` what belongs to the rail mine. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave and the rail tunnel for fights, and `battle_street.py` the street.
+- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together. The `mine_` scripts do the same for the mine: `mine_levels.py` and `mine_parts.py` hold what belongs to its first part, `rail_levels.py` and `rail_parts.py` what belongs to the rail mine, `esper_levels.py` and `esper_parts.py` what belongs to the frozen esper's cave. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave and the rail tunnel for fights, and `battle_street.py` the street.
 - The build checks itself: nothing may stand where people walk, houses may not cut through each other, and it counts the tiles where scenery hides a person.
 - `tools/` reads map layouts from the installed game and holds helpers for testing.
 

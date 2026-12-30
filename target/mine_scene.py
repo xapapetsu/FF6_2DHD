@@ -130,7 +130,7 @@ def faces():                                                                    
             r = R.uniform(4.2, 7.6); f, fam = FAMS[R.integers(0, 3)]; o = .15*r+(top0-top)*.05+R.uniform(-.6, .8); a, b = x0+d[0]*o, y0+d[1]*o; an = np.arange(8)*math.pi/4; t = min(top+R.normal(0, .3)*(top < top0), float(at('cap', a+np.cos(an)*r*1.1, b+np.sin(an)*r*1.1).min())); BIG.put(fam[R.integers(0, 12)], P(a, b, t-r*f), r, .07); top -= min(r*f*.8, 9); n += 1
     print('stones under the edges', n)
 def apart():                                                                                                        # no stone inside a thing, and air around every lantern
-    q = np.load(out+'/part_things.npz', allow_pickle=False); names = q['names'].tolist(); solid = np.isin(q['own'], [i for i, n in enumerate(names) if n not in ('footing', 'coal', 'trestles', 'rails')]); T = bvh(q['tri'][solid]); L = q['lamps'][:, :3]; hit_all = set(); gone_ = 0
+    q = np.load(out+'/part_things.npz', allow_pickle=False); names = q['names'].tolist(); solid = np.isin(q['own'], [i for i, n in enumerate(names) if n not in {'footing', 'coal', 'trestles', 'rails'} | EASY]); T = bvh(q['tri'][solid]); L = q['lamps'][:, :3]; hit_all = set(); gone_ = 0
     for t in BIG.t:
         for l in L[np.abs(L-t[0, 0]).max(1) < 60]:
             v = t.reshape(-1, 3); d = v-l; e = np.linalg.norm(d, axis=1).min()
@@ -195,19 +195,25 @@ def join(what):
                     m = bvh(q[0]).overlap(bvh(q[1]))
                     if m: c = q[0][sorted({k for k, _ in m})].mean(1); bad += 1; print('  cut:', a, '/', b, len(m), [where_(v) for v in c[::max(1, len(c)//4)]])
         print('CHECK cutting through each other:', bad or 'none')
+        for i in np.unique(own[(kind & 15) == 15]):                                                                # see-through ice has to be closed, and its faces have to look outward
+            t = np.round(tri[(own == i) & ((kind & 15) == 15)]*200).astype(np.int64).reshape(-1, 3); _, v = np.unique(t, axis=0, return_inverse=True); v = v.reshape(-1, 3); v = v[(v[:, 0] != v[:, 1]) & (v[:, 1] != v[:, 2]) & (v[:, 2] != v[:, 0])]; e = np.concatenate([v[:, [0, 1]], v[:, [1, 2]], v[:, [2, 0]]]); n = v.max()+1; a, b = np.sort(e[:, 0]*n+e[:, 1]), np.sort(e[:, 1]*n+e[:, 0]); q = tri[(own == i) & ((kind & 15) == 15)].astype(float); q -= q.mean((0, 1)); print('ICE', names[i], len(v), 'open edges', int((a != b).sum()), 'volume', round(float(np.einsum('ij,ij->i', q[:, 0], np.cross(q[:, 1], q[:, 2])).sum()/6)))
     if what == 'sight':
-        k = ~np.isin(own, [names.index(n) for n in names if n in {'floor', 'bottom', 'pit'} | MOVES]); seen = {q: v for q, v in look(tri[k], own[k], sorted(SET)).items() if v}; print('SIGHT tiles', len(SET), 'fully seen', len(SET)-len(seen)); by_ = {}
+        k = ~np.isin(own, [names.index(n) for n in names if n in {'floor', 'bottom', 'pit'} | MOVES]) & ((kind & 15) != 15); seen = {q: v for q, v in look(tri[k], own[k], sorted(SET)).items() if v}; print('SIGHT tiles', len(SET), 'fully seen', len(SET)-len(seen)); by_ = {}
         for q, v in seen.items(): by_.setdefault(names[max(set(v), key=v.count)], []).append((*q, len(v)))
         [print('  behind', n, sorted(v, key=lambda q: -q[2])[:12], len(v)) for n, v in by_.items()]
     if what != 'write': return
     n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); ok = (ln > 1e-6) & (tri[..., 2].max(1) > BOTTOM-30); tri, kind, shade, own, n = tri[ok], kind[ok], shade[ok], own[ok], n[ok]/ln[ok][:, None]; snow_ = (kind & 15) == SNOW; n[snow_ & (n[:, 2] < 0)] *= -1; k = np.isin(own, [idx('floor'), idx('bottom')]) & (n[:, 2] < -.5); n[k] *= -1
+    N = np.repeat(n, 3, 0); k = np.isin(own, [names.index(q) for q in SMOOTH if q in names])
+    if k.any():                                                                                                     # rounded ice: every corner looks the way its neighbours look together
+        q = np.unique(np.column_stack([np.repeat(own[k], 3), np.round(tri[k].reshape(-1, 3)*50)]).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); w = np.repeat(np.cross(tri[k, 1]-tri[k, 0], tri[k, 2]-tri[k, 0]), 3, 0); s = np.stack([np.bincount(q, w[:, j]) for j in range(3)], 1)[q]; N[np.repeat(k, 3)] = s/np.maximum(np.linalg.norm(s, axis=1), 1e-9)[:, None]
     c = tri.mean(1); level = np.clip(np.round(at('base', c[:, 0]+OX, OY-c[:, 1])+120), 0, 254)
-    rec = np.empty(len(tri)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); rec['p'] = tri.reshape(-1, 3); rec['n'] = np.repeat(np.column_stack([n*127, kind]).round().astype('i1'), 3, 0); rec['s'] = np.repeat(np.column_stack([np.clip(shade, 0, 1)*255, level]).round().astype('u1'), 3, 0); assert 0 < len(lamps) <= 24
+    rec = np.empty(len(tri)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); rec['p'] = tri.reshape(-1, 3); rec['n'] = np.column_stack([N*127, np.repeat(kind, 3)]).round().astype('i1'); rec['s'] = np.repeat(np.column_stack([np.clip(shade, 0, 1)*255, level]).round().astype('u1'), 3, 0); assert 0 < len(lamps) <= 24
     with open(out+'/mine.world', 'wb') as f:
         f.write(b'F6W1'+struct.pack('<4i', len(rec), len(lamps), COLS*16, ROWS*16)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, COLD, CLEAR, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lamps]; f.write(struct.pack('<8f', *SHAFT)); f.write(rec.tobytes())
     json.dump([(q, c-COL, r, fl, round(float(lane(c, r)[1](r*16+8)), 2)) for q, c, r, fl in CAST], open(out+'/cast.json', 'w')); print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {k: int((own == i).sum()) for i, k in enumerate(names)})
 
 parts = importlib.import_module(MINE+'_parts'); parts.know(globals()); things, pit, blocked, door_stones, SOLID, TRACK, MATES, MOVES, CAST, SHAFT, COLD, CLEAR = [getattr(parts, n) for n in ('things', 'pit', 'blocked', 'door_stones', 'SOLID', 'TRACK', 'MATES', 'MOVES', 'CAST', 'SHAFT', 'COLD', 'CLEAR')]      # what is different in every mine
+SMOOTH, EASY = getattr(parts, 'SMOOTH', set()), getattr(parts, 'EASY', set())       # only where there is ice
 reseed({'things': 1, 'floor': 2, 'rocks': 3}.get(part, 0))
 if part in ('write', 'ways', 'cuts', 'sight'): join(part)
 else:

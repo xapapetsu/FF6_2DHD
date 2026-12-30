@@ -38,14 +38,14 @@ namespace FF6TwoDHD
         readonly Battle battle = new Battle();
         Fx fx; bool fxTried; float fxNear, fxFar, fxFocus, fxLog, frames, framesFrom;
         float lift, liftNorth, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
-        int mapId = -1;
+        int mapId = -1; bool painted, sheetBroken; Transform sheet; UnityEngine.Rendering.CommandBuffer sheetDraw; const int SheetLayer = 23;       // painted: a story scene with one painted picture instead of a map; sheet: what the game colours the whole picture with
         float nextSprites;
         readonly List<(Transform t, bool shadow, Transform root, SpriteRenderer r)> sprites = new List<(Transform, bool, Transform, SpriteRenderer)>();
         readonly List<Transform> roots = new List<Transform>(); readonly HashSet<int> taken = new HashSet<int>(), signs = new HashSet<int>(); int crowd, lookFrame, setups; (int, Vector3, float, string) setup; (float up, float north) heldHeight; Transform leadRoot; Vector3 leadAt; Vector2 heldAt; float heldTime = -9f; bool leadMine, leadHeld; Vector2 calmAt, fellAt; float calmFocus, fellMiddle, fellTime = -9f; bool calm; readonly Dictionary<int, (float x, float middle)> fallers = new Dictionary<int, (float, float)>();
         readonly List<Pose> posed = new List<Pose>();
         readonly List<(Transform t, Vector3 p, bool shadow, Transform root, SpriteRenderer r)> placing = new List<(Transform, Vector3, bool, Transform, SpriteRenderer)>();
         readonly HashSet<int> ids = new HashSet<int>();
-        readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly HashSet<int> gone = new HashSet<int>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
+        readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly HashSet<int> gone = new HashSet<int>(), shining = new HashSet<int>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
         const int GameMapLayer = 8, UpperMapLayer = 24, CeilingLayer = 25, EffectLayer = 17, PuffPictureLayer = 14;
         const float Tile = 16f;        // the game draws one unit per original pixel
         const float GroundZ = 250f;    // depth of the ground layer
@@ -187,20 +187,20 @@ namespace FF6TwoDHD
             return want.Split(',').Any(n => n.Trim() == cam.name);
         }
 
+        /// <summary>What the game draws the tiles of its map with, or nothing in a scene that has only a painted picture.</summary>
+        [HideFromIl2Cpp] static Material GameTiles() { foreach (var r in UObject.FindObjectsOfType<MeshRenderer>()) if (r != null && r.gameObject.layer == GameMapLayer && r.sharedMaterial != null && r.sharedMaterial.shader.name == "Last/MapOpaqueTileShader") return r.sharedMaterial; return null; }
+
         /// <summary>Load the 3D landscape for the current map, if one has been built.</summary>
         void FollowMap()
         {
             var fm = UObject.FindObjectOfType<FieldMap>();
             var model = fm != null && fm.mapManager != null ? fm.mapManager.CurrentMapModel : null;
-            if (model == null || model.mapId == mapId) return;
-            Material gameMat = null;
-            foreach (var r in UObject.FindObjectsOfType<MeshRenderer>())
-                if (r != null && r.gameObject.layer == GameMapLayer && r.sharedMaterial != null && r.sharedMaterial.shader.name == "Last/MapOpaqueTileShader") { gameMat = r.sharedMaterial; break; }
-            if (gameMat == null) return;                       // the map is still loading: try again shortly
-            mapId = model.mapId;
-            DropLand();
-            var file = Terrain.FileFor(Plugin.TerrainDir.Value, mapId); var attempt = Plugin.TryMap.Value.Trim(); if (attempt != "") file = Path.Combine(Plugin.TerrainDir.Value, attempt + ".world"); if (attempt != "" && !File.Exists(file)) file = null;
-            Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape, using the tilted flat map." : "loading " + Path.GetFileName(file)));
+            if (sheet == null || !sheet.gameObject.activeInHierarchy) { var g = GameObject.Find("FilterTexture"); sheet = g == null ? null : g.transform; }
+            if (model == null) return; if (model.mapId == mapId) { if (terrain == null && world == null) painted = GameTiles() == null; return; }
+            var gameMat = GameTiles(); var file = Terrain.FileFor(Plugin.TerrainDir.Value, model.mapId); var attempt = Plugin.TryMap.Value.Trim(); if (attempt != "") file = Path.Combine(Plugin.TerrainDir.Value, attempt + ".world"); if (attempt != "" && !File.Exists(file)) file = null;
+            if (gameMat == null && file != null) return;       // the map is still loading: try again shortly
+            mapId = model.mapId; painted = gameMat == null; DropLand();
+            Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape yet." : "loading " + Path.GetFileName(file)));
             if (file == null) return;
             if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head)); world = w; } return; }
             try
@@ -336,10 +336,10 @@ namespace FF6TwoDHD
         {
             if (lookFrame == Time.frameCount) return; lookFrame = Time.frameCount;
             if (!Plugin.SlowPeople.Value && Crowd() != crowd) FindSprites();
-            faces.Clear(); gone.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(); var o = gates ? fieldMain.transform.position : Vector3.zero;
+            faces.Clear(); gone.Clear(); shining.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(); var o = gates ? fieldMain.transform.position : Vector3.zero;
             foreach (var (t, shadow, root, r) in sprites)
             {
-                if (shadow || !Seen(r)) continue; if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
+                if (shadow || !Seen(r)) continue; if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
@@ -379,7 +379,7 @@ namespace FF6TwoDHD
                 if (!OnField(cam)) return;
                 bool own = tilt && world != null && world.Ready, land = own || (tilt && terrain != null);
                 PlaceBlock(land);
-                if (!tilt) return; if (land) LookAround(cam.transform.position);
+                if (!tilt || painted) return; if (land) LookAround(cam.transform.position);
                 int id = cam.GetInstanceID();
                 if (saved.ContainsKey(id)) return;
                 saved[id] = new Saved { sort = cam.transparencySortMode, axis = cam.transparencySortAxis, mask = cam.cullingMask, terrain = land };
@@ -408,12 +408,20 @@ namespace FF6TwoDHD
                         fxNear = dist * 0.2f; fxFar = dist * 4f; fxFocus = dist;
                         if (falling) fxFocus = calmFocus;
                         else if (leadRoot != null || leadHeld) { var s = own ? LeadHeight() : default; fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y + s.north, GroundZ - s.up) - pivot, fwd); }
-                        calmFocus = fxFocus; ShowLand(true); StandUp(fwd, pivot - fwd * dist); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);
+                        calmFocus = fxFocus; ShowLand(true); StandUp(fwd, pivot - fwd * dist); cam.cullingMask &= ~(1 << SheetLayer); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);
                     }
                 }
                 if (!announced) { announced = true; Plugin.L.LogInfo($"Tilting '{cam.name}', distance {dist:F1}, 3D landscape {land}, own renderer {own}, sprites {sprites.Count}"); }
             }
             catch (Exception e) { Plugin.L.LogError("tilt: " + e); tilt = false; }
+        }
+
+        /// <summary>The coloured sheet for flashes and fades belongs over the whole picture, not on the ground of the 3D map. So it is left out there and drawn over the finished picture, the way the game would.</summary>
+        void DrawSheet(UCamera cam)
+        {
+            if (sheetBroken || sheet == null || !sheet.gameObject.activeInHierarchy) return; var r = sheet.GetComponent<MeshRenderer>(); if (r == null || !r.enabled || r.sharedMaterial == null) return;
+            if (sheetDraw == null) sheetDraw = new UnityEngine.Rendering.CommandBuffer(); sheetDraw.Clear(); sheetDraw.SetViewProjectionMatrices(cam.worldToCameraMatrix, cam.projectionMatrix);
+            sheetDraw.Internal_DrawRenderer(r, r.sharedMaterial, 0, -1); var was = RenderTexture.active; RenderTexture.active = cam.targetTexture; Graphics.ExecuteCommandBuffer(sheetDraw); RenderTexture.active = was;
         }
 
         void ShowLand(bool on)
@@ -548,6 +556,7 @@ namespace FF6TwoDHD
             foreach (var p in posed) if (p.t != null) { p.t.localPosition = p.pos; p.t.localRotation = p.rot; p.t.localScale = p.scale; }
             foreach (var g in raised) if (g != null) g.layer = EffectLayer; raised.Clear();
             posed.Clear();
+            try { DrawSheet(cam); } catch (Exception e) { Plugin.L.LogError("flash: " + e.Message); sheetBroken = true; }
         }
 
         [HideFromIl2Cpp] Fx GetFx()
@@ -582,7 +591,7 @@ namespace FF6TwoDHD
                 {
                     var r = nearby[i].r; var b = r.sprite.bounds; var c = b.center; var e = b.extents; var t = r.transform;
                     Vector3 lo = Back(t.TransformPoint(new Vector3(c.x, c.y - e.y, 0f))), hi = Back(t.TransformPoint(new Vector3(c.x, c.y + e.y, 0f))); float tall = hi.z - lo.z, wide = e.x * Mathf.Abs(t.lossyScale.x); int k = i * 8;
-                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : Mathf.Min(tall, 24f);      // the drawings have empty edges: 32 wide, the person about 18
+                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : Mathf.Min(tall, 24f);      // the drawings have empty edges: 32 wide, the person about 18
                 }
                 if (world.Parts != null) { int hide = world.Parts.Look(OnMap); if (hide >= 0) fx.SetParts(hide); }
                 var toPicture = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true) * view * place;
