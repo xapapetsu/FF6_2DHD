@@ -209,7 +209,7 @@ def join(what):
     c = tri.mean(1); level = np.clip(np.round(at('base', c[:, 0]+OX, OY-c[:, 1])+120), 0, 254)
     rec = np.empty(len(tri)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); rec['p'] = tri.reshape(-1, 3); rec['n'] = np.column_stack([N*127, np.repeat(kind, 3)]).round().astype('i1'); rec['s'] = np.repeat(np.column_stack([np.clip(shade, 0, 1)*255, level]).round().astype('u1'), 3, 0); assert 0 < len(lamps) <= 24
     with open(out+'/mine.world', 'wb') as f:
-        f.write(b'F6W1'+struct.pack('<4i', len(rec), len(lamps), COLS*16, ROWS*16)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, COLD, CLEAR, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lamps]; f.write(struct.pack('<8f', *SHAFT)); f.write(rec.tobytes())
+        f.write(b'F6W1'+struct.pack('<4i', len(rec), len(lamps), COLS*16, ROWS*16)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, COLD, CLEAR, 1-getattr(parts, 'RIME', 1))); [f.write(struct.pack('<4f', *p, w)) for p, w in lamps]; f.write(struct.pack('<8f', *SHAFT)); f.write(rec.tobytes())
     json.dump([(q, c-COL, r, fl, round(float(lane(c, r)[1](r*16+8)), 2)) for q, c, r, fl in CAST], open(out+'/cast.json', 'w')); print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {k: int((own == i).sum()) for i, k in enumerate(names)})
 
 parts = importlib.import_module(MINE+'_parts'); parts.know(globals()); things, pit, blocked, door_stones, SOLID, TRACK, MATES, MOVES, CAST, SHAFT, COLD, CLEAR = [getattr(parts, n) for n in ('things', 'pit', 'blocked', 'door_stones', 'SOLID', 'TRACK', 'MATES', 'MOVES', 'CAST', 'SHAFT', 'COLD', 'CLEAR')]      # what is different in every mine

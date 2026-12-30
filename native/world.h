@@ -25,10 +25,10 @@
 struct V3 { float x, y, z; };
 struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4], pane[2][4], paneH[4], more[4], lens[4], haze[4]; };
 struct Cell { int from, count; float lo[3], hi[3]; };                  // a piece of the map, so that pieces outside the picture can be left out
-struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}; bool home = false; float fight[12] = {}; int cold = 0; float clear = 0; };      // fight: see F6W4 below, the first number is 0 for a map
+struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}; bool home = false; float fight[12] = {}; int cold = 0; float clear = 0, bare = 0; };      // fight: see F6W4 below, the first number is 0 for a map; bare: 1 = there are crystals, but no rime on the stones
 static WorldFile* wNext[2]; static bool wDrop[2]; static WorldCb wIn[8]; static int wW[8], wH[8], wHide[2] = { 0x5554, 0 };                                      // written by the game's main thread, under gLock
 // Two places can be loaded at the same time: the map (0) and the battlefield (1). The map waits while a fight goes on.
-struct Place { std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0, hidden = -1; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}, fight[12] = {}; int cold = 0; float clear = 0; bool home = false, shade = false; ID3D11Texture2D *moonT = nullptr, *skyT = nullptr, *cube = nullptr; ID3D11ShaderResourceView *moonS = nullptr, *skyS = nullptr, *cubeS = nullptr; ID3D11Buffer* vb = nullptr; float moonVp[16] = {}, skyVp[12][16] = {}, sky[12][4] = {}; };
+struct Place { std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0, hidden = -1; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}, fight[12] = {}; int cold = 0; float clear = 0, bare = 0; bool home = false, shade = false; ID3D11Texture2D *moonT = nullptr, *skyT = nullptr, *cube = nullptr; ID3D11ShaderResourceView *moonS = nullptr, *skyS = nullptr, *cubeS = nullptr; ID3D11Buffer* vb = nullptr; float moonVp[16] = {}, skyVp[12][16] = {}, sky[12][4] = {}; };
 static Place wPlace[2], *at = wPlace; static WorldCb wc; static bool wReady, wDrawn;   // drawing thread only
 static ID3D11Buffer *wCb, *wCb2; static ID3D11InputLayout* wIl; static ID3D11VertexShader *wvW, *wvS, *wvF, *wvD, *wvI; static ID3D11PixelShader *wpI, *wpT, *wpZ, *wpW, *wpN, *wpJ, *wpH, *wpD, *wpX, *wpY, *wpL, *wpM;
 static ID3D11SamplerState* wCmp; static ID3D11RasterizerState *wRs, *wRsShade; static ID3D11DepthStencilState *wFar, *wNear, *wSame, *wFree; static ID3D11BlendState *wBs, *wBsSum;
@@ -157,7 +157,7 @@ static void Breathe()
         if (fire) { float low = std::min(1.f, std::max(0.f, (Noise(t * .8f, i + 160) - .16f) / .2f)); v = 1 + .50f * Noise(t * 1.6f, i) + .52f * Noise(t * 5.2f, i + 40) + .24f * Noise(t * 11.f, i + 80) - .20f * low * low * (3 - 2 * low); }
         wc.lamp[i][3] = fabsf(at->lamp[i][3]) * v; wc.live[i][0] = v; wc.live[i][1] = fire; wc.live[i][2] = i >= at->lamps - at->cold; wc.live[i][3] = at->clear;
     }
-    wc.live[1][3] = at->ice > 0;                                        // how much rime lies on the stones
+    wc.live[1][3] = at->ice > 0 && at->bare == 0;                                        // how much rime lies on the stones
 }
 static bool wTimed; static void WorldTimeStart(ID3D11DeviceContext* x)
 {
@@ -174,7 +174,7 @@ static void WorldEvent(int code)                                       // code =
     if (fresh)
     {
         D3D11_BUFFER_DESC b = { (UINT)fresh->verts.size(), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER, 0, 0, 0 }; D3D11_SUBRESOURCE_DATA s = { fresh->verts.data(), 0, 0 }; HRESULT r = dev->CreateBuffer(&b, &s, &at->vb);
-        if (SUCCEEDED(r)) { at->count = fresh->count; at->ice = fresh->ice; at->cells.swap(fresh->cells); at->lamps = fresh->lamps; memcpy(at->lamp, fresh->lamp, sizeof at->lamp); memcpy(at->shaft, fresh->shaft, sizeof at->shaft); memcpy(at->moon, fresh->moon, 16); at->skyPower = fresh->skyPower; memcpy(at->panes, fresh->panes, sizeof at->panes); at->home = fresh->home; at->cold = fresh->cold; at->clear = fresh->clear; memcpy(at->fight, fresh->fight, sizeof at->fight); } else Say("world: no memory for the map 0x%08X", (unsigned)r); delete fresh;
+        if (SUCCEEDED(r)) { at->count = fresh->count; at->ice = fresh->ice; at->cells.swap(fresh->cells); at->lamps = fresh->lamps; memcpy(at->lamp, fresh->lamp, sizeof at->lamp); memcpy(at->shaft, fresh->shaft, sizeof at->shaft); memcpy(at->moon, fresh->moon, 16); at->skyPower = fresh->skyPower; memcpy(at->panes, fresh->panes, sizeof at->panes); at->home = fresh->home; at->cold = fresh->cold; at->clear = fresh->clear; at->bare = fresh->bare; memcpy(at->fight, fresh->fight, sizeof at->fight); } else Say("world: no memory for the map 0x%08X", (unsigned)r); delete fresh;
     }
     if (!at->count) { gSkips++; return; }
     ID3D11DeviceContext* x; dev->GetImmediateContext(&x);
@@ -190,7 +190,7 @@ static void WorldEvent(int code)                                       // code =
             x->PSSetShaderResources(0, 9, none); x->GSSetShader(0, 0, 0); x->HSSetShader(0, 0, 0); x->DSSetShader(0, 0, 0); x->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); x->OMSetBlendState(wBs, zero, ~0u); x->PSSetSamplers(0, 3, sa); x->VSSetConstantBuffers(0, 1, &wCb); x->PSSetConstantBuffers(0, 1, &wCb);
             if (id == 2)
             {
-                WorldTimeStart(x); wc = in; wc.count[3] = at->home ? 2.f : at->skyPower > 0; memcpy(wc.moon, at->moon, 16); memcpy(wc.pane, at->panes, sizeof at->panes); wc.more[0] = (float)hide; memcpy(wc.more + 1, at->fight, 12); memcpy(wc.lens, at->fight + 3, 32); if (hide != at->hidden) { at->hidden = hide; at->shade = false; } x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0);       // a lid that opened throws another shadow
+                WorldTimeStart(x); wc = in; wc.count[3] = at->home ? 2.f : at->skyPower > 0; memcpy(wc.moon, at->moon, 16); memcpy(wc.pane, at->panes, sizeof at->panes); wc.more[0] = (float)hide; memcpy(wc.more + 1, at->fight, 12); memcpy(wc.lens, at->fight + 3, 32); if (at->fight[0] == 0) { wc.lens[0] = 0; for (int i = 0; i < (int)wc.count[1]; i++) wc.lens[0] += wc.look[i][3] < -2.5f; } if (hide != at->hidden) { at->hidden = hide; at->shade = false; } x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0);       // a lid that opened throws another shadow
                 wc.size[0] = 1.f / w; wc.size[1] = 1.f / h; wc.size[2] = (float)w; wc.size[3] = (float)h; wc.count[0] = (float)at->lamps; memcpy(wc.lamp, at->lamp, sizeof at->lamp); memcpy(wc.shaftA, at->shaft, 32);
                 Breathe();
                 for (int j = 0; j < 46; j++)                            // dust drifts slowly and never repeats in step
@@ -233,7 +233,7 @@ static void WorldEvent(int code)                                       // code =
 API int WorldLoadAt(int place, const wchar_t* path, float* head)
 {
     FILE* f = nullptr; if (_wfopen_s(&f, path, L"rb") || !f) return 0; char id[4]; int n[4]; float g[8]; auto* w = new WorldFile; bool ok = fread(id, 1, 4, f) == 4 && (!memcmp(id, "F6W1", 4) || !memcmp(id, "F6W2", 4) || !memcmp(id, "F6W3", 4) || !memcmp(id, "F6W4", 4)) && fread(n, 4, 4, f) == 4 && fread(g, 4, 8, f) == 8 && n[0] > 0 && n[0] < 30000000 && n[1] > 0 && n[1] <= 24;
-    if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && (id[3] == '3' ? fread(w->panes, 4, 12, f) == 12 : fread(&w->skyPower, 4, 1, f) == 1) && (id[3] != '4' || fread(w->fight, 4, 11, f) == 11))) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; w->home = id[3] == '3'; w->cold = id[3] == '1' ? (int)g[5] : 0; w->clear = id[3] == '1' ? g[6] : 0; } fclose(f);
+    if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && (id[3] == '3' ? fread(w->panes, 4, 12, f) == 12 : fread(&w->skyPower, 4, 1, f) == 1) && (id[3] != '4' || fread(w->fight, 4, 11, f) == 11))) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; w->home = id[3] == '3'; w->cold = id[3] == '1' ? (int)g[5] : 0; w->clear = id[3] == '1' ? g[6] : 0; w->bare = id[3] == '1' ? g[7] : 0; } fclose(f);
     if (!ok) { delete w; return 0; }
     struct Tri { unsigned char b[60]; }; Tri* t0 = (Tri*)w->verts.data(); int num = w->count / 3; std::vector<std::pair<int, int>> order(num); std::vector<Tri> sorted(num);
     for (int i = 0; i < num; i++) { float* p = (float*)t0[i].b; bool ice = id[3] == '1' && (t0[i].b[15] & 15) == 15; w->ice += ice * 3; order[i] = { ice ? 1 << 30 : (int)floorf((p[1] + 4096) / 48) * 1024 + (int)floorf((p[0] + 4096) / 48), i }; } std::sort(order.begin(), order.end());

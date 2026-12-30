@@ -46,7 +46,7 @@ namespace FF6TwoDHD
         readonly List<Pose> posed = new List<Pose>();
         readonly List<(Transform t, Vector3 p, bool shadow, Transform root, SpriteRenderer r)> placing = new List<(Transform, Vector3, bool, Transform, SpriteRenderer)>();
         readonly HashSet<int> ids = new HashSet<int>();
-        readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly HashSet<int> gone = new HashSet<int>(), shining = new HashSet<int>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
+        readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly HashSet<int> gone = new HashSet<int>(), shining = new HashSet<int>(); readonly Dictionary<int, int> stars = new Dictionary<int, int>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
         const int GameMapLayer = 8, UpperMapLayer = 24, CeilingLayer = 25, EffectLayer = 17, PuffPictureLayer = 14;
         const float Tile = 16f;        // the game draws one unit per original pixel
         const float GroundZ = 250f;    // depth of the ground layer
@@ -338,10 +338,10 @@ namespace FF6TwoDHD
         {
             if (lookFrame == Time.frameCount) return; lookFrame = Time.frameCount;
             if (!Plugin.SlowPeople.Value && Crowd() != crowd) FindSprites();
-            faces.Clear(); gone.Clear(); shining.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(); var o = gates ? fieldMain.transform.position : Vector3.zero;
+            faces.Clear(); gone.Clear(); shining.Clear(); stars.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(), lights = world != null && world.Ready && world.Parts != null && world.Parts.HasLights; var o = gates ? fieldMain.transform.position : Vector3.zero;
             foreach (var (t, shadow, root, r) in sprites)
             {
-                if (shadow || !Seen(r)) continue; if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
+                if (shadow || !Seen(r)) continue; if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
@@ -594,7 +594,7 @@ namespace FF6TwoDHD
                 {
                     var r = nearby[i].r; var b = r.sprite.bounds; var c = b.center; var e = b.extents; var t = r.transform;
                     Vector3 lo = Back(t.TransformPoint(new Vector3(c.x, c.y - e.y, 0f))), hi = Back(t.TransformPoint(new Vector3(c.x, c.y + e.y, 0f))); float tall = hi.z - lo.z, wide = e.x * Mathf.Abs(t.lossyScale.x); int k = i * 8;
-                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : Mathf.Min(tall, 24f);      // the drawings have empty edges: 32 wide, the person about 18
+                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
                 }
                 if (world.Parts != null) { int hide = world.Parts.Look(OnMap); if (hide >= 0) fx.SetParts(hide); }
                 var toPicture = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true) * view * place;
@@ -788,9 +788,9 @@ namespace FF6TwoDHD
                 if (player == null) return; var q = player.transform.position;
                 foreach (var (t, shadow, root, r) in sprites)
                 {
-                    if (t == null || shadow || !Seen(r)) continue; var p = t.position; if (Mathf.Abs(p.x - q.x) > 40f || Mathf.Abs(p.y - q.y) > 48f) continue;
+                    if (t == null || shadow || !Seen(r)) continue; var p = t.position; if (Mathf.Abs(p.x) > 170f || Mathf.Abs(p.y) > 130f) continue;
                     string path = r.gameObject.name; int n = 0; for (var u = t.parent; u != null && n < 5; u = u.parent, n++) path = u.gameObject.name + "/" + path;
-                    b.AppendLine($"  near: '{path}' picture '{r.sprite.name}' of '{(r.sprite.texture == null ? "" : r.sprite.texture.name)}' {r.sprite.rect.width:F0}x{r.sprite.rect.height:F0} pivot {r.sprite.pivot.x:F0},{r.sprite.pivot.y:F0} at {p.x - q.x:F1},{p.y - q.y:F1},{p.z:F1} belongs to '{(root == null ? "nobody" : root.gameObject.name)}' at {(root == null ? default : root.position - q)} layer {r.gameObject.layer}");
+                    b.AppendLine($"  in the picture: '{path}' picture '{r.sprite.name}' of '{(r.sprite.texture == null ? "" : r.sprite.texture.name)}' {r.sprite.rect.width:F0}x{r.sprite.rect.height:F0} pivot {r.sprite.pivot.x:F0},{r.sprite.pivot.y:F0} at {p.x - q.x:F1},{p.y - q.y:F1},{p.z:F1} belongs to '{(root == null ? "nobody" : root.gameObject.name)}' at {(root == null ? default : root.position - q)} layer {r.gameObject.layer}");
                 }
             });
             Part("renderers", () =>

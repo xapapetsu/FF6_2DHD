@@ -13,14 +13,14 @@ cbuffer W : register(b0)
     float4 Count;                                       // lamps, people, distance that is sharp, unused
     float4 ShaftA, ShaftB;                              // light from the hole above: position + power, foot + full angle
     float4 Lamp[LAMPS];                                 // position + power
-    float4 Who[PEOPLE], Look[PEOPLE];                   // feet + half width of the body; height of the drawing, lean (tangent), half width of the drawing, height of the body (below 0: it is no person but a light of its own: -1 the spark of a save point, less the game's "!", -2 something that glows from inside and breathes, such as the frozen esper)
+    float4 Who[PEOPLE], Look[PEOPLE];                   // feet + half width of the body; height of the drawing, lean (tangent), half width of the drawing, height of the body (below 0: it is no person but a light of its own: -1 the spark of a save point, less the game's "!", -2 something that glows from inside and breathes, such as the frozen esper, -3 a pale light that wanders about and shines on everything near it, -4 a golden one; for those two the half width of the body is how strong they are)
     float4 Dust[46];                                    // where on the picture, size, brightness
     float4 Live[LAMPS];                                 // how bright each lamp burns right now (already part of its power), 1 for an open fire, 1 for cold light in a cave; the first one also says how much of the haze in the beam is left out
     float4x4 MoonVP; float4 Moon;                       // outdoors: direction to the moon, brightness
     float4x4 SkyVP[SKY]; float4 Sky[SKY];               // outdoors: soft light from all over the sky, direction and share
     float4 Pane[2], PaneH;                              // in a house: windows in walls that face us (middle, half width) and their half heights. The moon shines in through them
     float4 More;                                        // x: which movable parts are not there right now, one bit each (the open lid of a closed chest). On a battlefield y = 1 + how many of the last lamps shine white like the moon, z = how many lamps are warm (the others are cold light from crystals), w = brightness of the light all around
-    float4 Lens, Haze;                                  // battlefield: how far from the sharp part the blur begins, how far it takes to grow, where the haze begins, how deep it is; colour of the haze, height at which the rock fades into the dark
+    float4 Lens, Haze;                                  // battlefield: how far from the sharp part the blur begins, how far it takes to grow, where the haze begins, how deep it is; colour of the haze, height at which the rock fades into the dark.  In a cave Lens.x = how many of the people are wandering lights
 };
 cbuffer S : register(b1) { float4x4 LightVP; };
 TextureCubeArray<float> Shade : register(t6); Texture2D Scene : register(t1); Texture2D<float> Depth : register(t0); Texture2D Sprites : register(t3); Texture2D GlowA : register(t4); Texture2D GlowB : register(t5); Texture2D Depth4 : register(t2); Texture2D<float> MoonS : register(t7); Texture2DArray<float> SkyS : register(t8);
@@ -110,6 +110,12 @@ float dark(float3 p, float3 n, int i, float turn, float soft)
     [unroll] for (int j = 0; j < 8; j += 2) { float2 o = disk(j, turn) * wide; s += Shade.SampleCmpLevelZero(Cmp, float4(d + u * o.x + v * o.y, i), z); } return s / 8;
 }
 static const float PI = 3.14159265;
+// lights that wander about, see Look: what reaches this place from the light i, and the way to it
+float3 star(int i, float3 p, out float3 l)
+{
+    float3 d = Who[i].xyz + float3(0, Look[i].y, 1) * Look[i].x * .5 + float3(0, -2, 1) - p; float r2 = dot(d, d), r = sqrt(r2); l = d / r;
+    return (Look[i].w < -3.5 ? float3(1, .56, .15) : float3(.46, .70, 1)) * (1.5e4 * Who[i].w * (.92 + .08 * sin(Eye.w * 9 + i * 2.4)) / (4 * PI * PI * max(r2, 90)) * smoothstep(95, 30, r));
+}
 float shaftAt(float3 p, out float3 dir, out float r2) { float3 ax = normalize(ShaftB.xyz - ShaftA.xyz), d = ShaftA.xyz - p; r2 = dot(d, d); dir = d / sqrt(r2); float c = dot(-dir, ax), o = cos(ShaftB.w * .5); return smoothstep(0, 1, saturate((c - o) / ((1 - o) * .55))); }
 // moonlight that comes in through a window: the shape of the panes with their bars, softer the further it has come
 float panes(float3 p)
@@ -149,6 +155,7 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
         float3 d = Lamp[i].xyz - p; float r2 = dot(d, d), far = FIGHT ? 315 : 190; if (r2 > far * far) continue; float3 l = d / sqrt(r2); float c = saturate((dot(n, l) + wrap) / (1 + wrap)); if (c <= 0) continue;
         float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? float3(.34, .66, 1) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
     }
+    [branch] if (!FIGHT && Lens.x > .5) { [loop] for (int g = 0; g < (int)Count.y; g++) if (Look[g].w < -2.5) { float3 to, e = star(g, p, to); float c = saturate((dot(n, to) + wrap) / (1 + wrap)); if (c * e.b > .002) sum += e * c * body(p, p + to * 40, me); } }
     float3 l; float r2, k = shaftAt(p, l, r2); if (k > 0) sum += sun(float3(.55, .78, 1)) * ShaftA.w / (4 * PI * PI * r2) * k * saturate((dot(n, l) + wrap) / (1 + wrap)) * body(p, ShaftA.xyz, me);
     return sum;
 }
@@ -199,7 +206,7 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         float3 q = me < 0 ? p : Eye.xyz + dir * best; if (me >= 0) { t = best; float3 f = q - Who[me].xyz; f = floor(f) + .5; f.y = f.z * Look[me].y; q = Who[me].xyz + f; }      // one shade for each pixel of the drawing
         float3 face = lin(s.rgb / max(a, .02)); float3 fall = .50 * light(q + float3(0, -3, 0), normalize(float3(0, -.75, .65)), .55, me, 1); float top = max(fall.r, 1e-4), knee = .42; if (top > knee) { float t2 = knee + .38 * (1 - exp((knee - top) / .38)); fall = lerp(fall, float3(top, top, top) * float3(1, .62, .38), .45 * saturate((top - knee) / 1.2)) * t2 / top; }
         bool sign = me >= 0 && Look[me].w < 0 && Look[me].w > -.9; if (sign) t = Count.z;      // the game's "!" is always sharp and never dark
-        float3 lit = me >= 0 && Look[me].w < -1.5 ? face * alive() : me >= 0 && Look[me].w < 0 ? face * 2.4 * -Look[me].w : face * (fall + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
+        float3 lit = me >= 0 && Look[me].w < -2.5 ? face * (.95 + 1.65 * Who[me].w) : me >= 0 && Look[me].w < -1.5 ? face * alive() : me >= 0 && Look[me].w < 0 ? face * 2.4 * -Look[me].w : face * (fall + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
     }
     if (FIGHT)
     {
@@ -237,7 +244,8 @@ IceSkin psIceSkin(IO i)
         float3 tint = Live[k].z > .5 ? float3(.34, .66, 1) : float3(1, .50, .20); soft += tint * e * (.40 + .60 * saturate(.5 + .5 * dot(n, l))); shine += tint * e * (pow(saturate(dot(r, l)), 30) * 1.6 + pow(saturate(dot(r, l)), 240) * 7);
     }
     float3 sl; float s2, sk = shaftAt(w, sl, s2); if (sk > 0) { float3 e = float3(.55, .78, 1) * ShaftA.w / (4 * PI * PI * s2) * sk; soft += e * (.35 + .65 * saturate(dot(n, sl))); shine += e * pow(saturate(dot(r, sl)), 30) * 1.6; }
-    [loop] for (int a0 = 0; a0 < (int)Count.y; a0++) if (Look[a0].w < -1.5) { float3 d = w - Who[a0].xyz - float3(0, 0, 22); soft += float3(.03, .13, .19) * alive() * exp(-dot(d, d) / 700) * .8; }      // the ice around it glows with it
+    [loop] for (int a0 = 0; a0 < (int)Count.y; a0++) if (Look[a0].w < -1.5 && Look[a0].w > -2.5) { float3 d = w - Who[a0].xyz - float3(0, 0, 22); soft += float3(.03, .13, .19) * alive() * exp(-dot(d, d) / 700) * .8; }      // the ice around it glows with it
+    [branch] if (!FIGHT && Lens.x > .5) { [loop] for (int g0 = 0; g0 < (int)Count.y; g0++) if (Look[g0].w < -2.5) { float3 to, e = star(g0, w, to); soft += e * (.40 + .60 * saturate(.5 + .5 * dot(n, to))); shine += e * (pow(saturate(dot(r, to)), 30) * 1.6 + pow(saturate(dot(r, to)), 240) * 5); } }
     float inner = 0; [unroll] for (int j = 0; j < 4; j++)                                                                                     // cracks at different depths, so they move against each other
     {
         float deep = 1.2 + j * (2.4 + j * 1.5); float3 c = w + into * deep; float a1 = abs(perlin(c * float3(.075, .075, .045) + i.st.z * 19 + j * 3.7)), a2 = abs(perlin(c * .19 + j * 5 + 40));
@@ -271,7 +279,7 @@ float4 psFrozen(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
     int3 at = int3(sp.xy, 0); float4 here = Scene.Load(at), bend = GlowA.Load(at); float cover = bend.w; if (cover < .004) return here; float front = bend.z / cover + Count.z; if (here.a < front - .4) return here;      // somebody stands in front of it
     float4 top = Depth4.Load(at), deep = GlowB.Load(at) / cover; float thick = clamp(Sprites.Load(at).r, 0, 90); float2 to = uv + bend.xy / cover * min(thick, 22) * .30;
-    [loop] for (int i = 0; i < (int)Count.y; i++) if (Look[i].w < -1.5) { float2 mid = onPicture(Who[i].xyz + float3(0, 0, 3)), d = (uv - mid) * float2(240 * Size.z / Size.w, 240); d.y *= upright() ? 1 : -1; d.y += 20; float k = lerp(.64, 1, smoothstep(26, 44, length(d))); to = mid + (uv - mid + (to - uv) * smoothstep(20, 50, length(d))) * k; }      // so much ice is a lens: what is frozen in it looks bigger
+    [loop] for (int i = 0; i < (int)Count.y; i++) if (Look[i].w < -1.5 && Look[i].w > -2.5) { float2 mid = onPicture(Who[i].xyz + float3(0, 0, 3)), d = (uv - mid) * float2(240 * Size.z / Size.w, 240); d.y *= upright() ? 1 : -1; d.y += 20; float k = lerp(.64, 1, smoothstep(26, 44, length(d))); to = mid + (uv - mid + (to - uv) * smoothstep(20, 50, length(d))) * k; }      // so much ice is a lens: what is frozen in it looks bigger
     float4 back = Scene.SampleLevel(Lin, to, 0); if (back.a < front) back = here;
     float path = clamp(back.a - front, 0, thick), h = exp(-max(front - Count.z - 10, 0) / 210); float3 c = back.rgb * exp(-path * float3(.034, .013, .007));
     c += deep.rgb * h * (float3(.012, .075, .155) * (1 - exp(-path * .05)) + float3(.42, .66, .86) * .13 * deep.w * saturate(path / 6)); c = c * (1 - top.a / cover) + top.rgb / cover * h; return float4(lerp(here.rgb, c, cover), cover > .5 ? min(here.a, front + min(path, 14)) : here.a);

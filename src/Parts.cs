@@ -14,12 +14,12 @@ namespace FF6TwoDHD
     /// which one is drawn, by asking the game's own objects. The table is written by target/mine_heights.py or room_heights.py: what, place on the original map, part
     /// before, part after. A door is a moving picture in the flat game just like the floor, but nobody falls through it. A gate is a drawing that the game takes away;
     /// its line ends with a piece of the drawing's name or with the size of its picture. The 3D gate stands as long as the drawing is there, and the drawing itself is not shown.
-    /// "glow x y size" names a drawing that glows from inside, such as the frozen esper.
+    /// "glow x y size" names a drawing that glows from inside, such as the frozen esper. "light name colour" names drawings that wander about and shine on everything near them: colour 1 is pale, 2 is golden.
     /// </summary>
     public sealed class Parts
     {
         sealed class Part { public bool Chest, Door, Gate; public string Name; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
-        readonly List<Part> parts = new List<Part>(); float next; int sent = -1; bool gates; readonly List<(float X, float Y, string Size)> glows = new List<(float, float, string)>();
+        readonly List<Part> parts = new List<Part>(); float next; int sent = -1; bool gates; readonly List<(float X, float Y, string Size)> glows = new List<(float, float, string)>(); readonly List<(string Name, int Colour)> lights = new List<(string, int)>();
 
         /// <summary>Null when nothing on the map can change.</summary>
         public static Parts Load(string file)
@@ -28,7 +28,7 @@ namespace FF6TwoDHD
             var s = new Parts(); var c = CultureInfo.InvariantCulture;
             foreach (var line in File.ReadAllLines(file))
             {
-                var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue; if (a[0] == "glow" && a.Length == 4) { s.glows.Add((float.Parse(a[1], c), float.Parse(a[2], c), a[3])); continue; }
+                var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue; if (a[0] == "glow" && a.Length == 4) { s.glows.Add((float.Parse(a[1], c), float.Parse(a[2], c), a[3])); continue; } if (a[0] == "light" && a.Length == 3) { s.lights.Add((a[1], int.Parse(a[2], c))); continue; }
                 if (a.Length != (a[0] == "gate" ? 6 : 5) || (a[0] != "chest" && a[0] != "floor" && a[0] != "door" && a[0] != "gate")) throw new InvalidDataException(file + ": " + line);
                 var p = new Part { Chest = a[0] == "chest", Door = a[0] == "door", Gate = a[0] == "gate", Name = a[0] == "gate" ? a[5] : "", Done = a[0] == "gate", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
                 if (p.Before < 1 || p.Before > 15 || p.After < 1 || p.After > 15) throw new InvalidDataException(file + ": parts go from 1 to 15: " + line);
@@ -77,6 +77,10 @@ namespace FF6TwoDHD
             foreach (var p in parts) if (p.Gate && Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y) < 34f && Is(r.sprite, p.Name)) { p.Done = false; return true; }
             return false;
         }
+
+        /// <summary>0: this drawing is no wandering light. 1: a pale one, 2: a golden one.</summary>
+        public int Light(SpriteRenderer r) { foreach (var l in lights) if (Is(r.sprite, l.Name)) return l.Colour; return 0; }
+        public bool HasLights => lights.Count > 0;
 
         public bool HasGlows => glows.Count > 0;
         public bool Glows(SpriteRenderer r, Vector2 at) { foreach (var g in glows) if (Mathf.Abs(g.X - at.x) + Mathf.Abs(g.Y - at.y) < 34f && Is(r.sprite, g.Size)) return true; return false; }
