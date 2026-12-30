@@ -1,29 +1,29 @@
-"""Builds the place a fight happens in, seen from low down.  blender -b --factory-startup --python battle_scene.py -- <work folder> <18, 10 or 09>   See battle_build.sh
-18 = the crystal cave under Narshe, 10 = the mine with its rails, 09 = Narshe's street.  x to the right, b away from us (0 = where the fighters stand), z up.  15 units are one metre, a fighter is 24 high."""
+"""Builds the place a fight happens in, seen from low down.  blender -b --factory-startup --python battle_scene.py -- <work folder> <18, 10, 11 or 09>   See battle_build.sh
+18 = the crystal cave under Narshe, 10 = the mine with its rails, 11 = the damp, mossy cave of the moogles and of many others, 09 = Narshe's street.  x to the right, b away from us (0 = where the fighters stand), z up.  15 units are one metre, a fighter is 24 high."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import mine_kit
 from mine_kit import *
-WHICH = sys.argv[sys.argv.index('--')+2]; CRYSTAL = 16; PITCH, FOV, TALL = 18, 30, 256; MINE = WHICH == '10'
+WHICH = sys.argv[sys.argv.index('--')+2]; CRYSTAL = 16; PITCH, FOV, TALL = 18, 30, 256; MINE = WHICH == '10'; coated = lambda t, k, s, rock: (k, s)                                                        # moss on the stones, see mossy()
 DIST = TALL/2/math.tan(math.radians(FOV/2)); EYE = np.array((0, -DIST*math.cos(math.radians(PITCH)), DIST*math.sin(math.radians(PITCH)))); AX = np.array((0, math.cos(math.radians(PITCH)), -math.sin(math.radians(PITCH)))); OPEN = []
 W = lambda x, b, z=0.: np.array((x, b, z), float); deep = lambda x, b, z: (np.asarray(b, float)-EYE[1])*AX[1]+(np.asarray(z, float)-EYE[2])*AX[2]
 
 # ---- the floor: the same broken cobbles as in the mine, here and there a bigger slab among them
 BED = lambda x, b: 0.                                                                                                 # how much higher the ground is there (the gravel under the rails)
-def floor(shade):
+def floor(shade, wide=1., step_=1.):                                                                                  # wide: how big the big slabs are, step_: how big the others
     G.name('floor'); FLAT = [slab(q) for q in (.35, .45, .6) for _ in range(14)]; WIDE = [slab(q) for q in (.16, .20, .24) for _ in range(8)]; PLAIN = [slab(q, False) for q in (.35, .45, .6) for _ in range(10)];      # far away nobody sees worn edges
     p = Pile(); seen = lambda x, b, m=1.16: np.abs(x) < deep(x, b, 0)*TALL/DIST*m+8; big = np.zeros((0, 3))
     for _ in range(5200):                                                                                             # big slabs lie in groups, never on top of each other
-        x, b = R.uniform(-480, 480), R.uniform(-236, 330); r = R.uniform(5.5, 9)*R.choice((1, 1, 1.45))
-        if not seen(x, b) or fbm(np.array(x*.017+4), np.array(b*.024), 12) < .50 or BED(x, b) > .1 or (len(big) and (np.hypot(big[:, 0]-x, big[:, 1]-b) < (big[:, 2]+r)*.93).any()): continue
+        x, b = R.uniform(-480, 480), R.uniform(-236, 330); r = R.uniform(5.5, 9)*R.choice((1, 1, 1.45))*wide
+        if not seen(x, b) or fbm(np.array(x*.017+4), np.array(b*.024), 12) < (.50 if wide == 1 else .34) or BED(x, b) > .1 or (len(big) and (np.hypot(big[:, 0]-x, big[:, 1]-b) < (big[:, 2]+r)*.93).any()): continue
         big = np.vstack([big, (x, b, r)]); p.put(WIDE[R.integers(0, len(WIDE))], W(x, b, BED(x, b)+R.uniform(-.1, .35)-r*.19), r, .035, COBBLE)
-    for step, b0, b1 in ((4.7, -240, 250), (6.4, 250, 470)):
+    for step, b0, b1 in ((4.7*step_, -240, 250), (6.4, 250, 470)):
         gx, gy = np.meshgrid(np.arange(-560, 560, step), np.arange(b0, b1, step*.88)); gx = gx+(np.arange(gx.shape[0]) % 2)[:, None]*step/2; x, y = (gx+R.uniform(-.3, .3, gx.shape)*step).ravel(), (gy+R.uniform(-.3, .3, gy.shape)*step).ravel(); k = seen(x, y); x, y = x[k], y[k]
         d = np.full(len(x), 99.)
         for a, b, r in big: d = np.minimum(d, np.hypot(x-a, y-b)-r*.90)
         for a, b, e in zip(x, y, d):
             r = min(R.uniform(.57, .81)*step, max(e, 0)+1.1)
             if e > -.6 and r > 1.2: p.put((FLAT if b < 90 else PLAIN)[R.integers(0, 30)], W(a, b, BED(a, b)+2.4*(1-min(1, BED(a, b)))*(float(fbm(np.array(a*.035), np.array(b*.035), 77))-.5)+R.uniform(-.40, .26)-r*.42), r, .06, COBBLE)
-    for t, k, s in zip(p.t, p.k, p.s): c = t.mean((0, 1)); s = s.copy(); s[:, 0] = R.random(); G.add(t, k, s); OPEN.append((len(G.t)-1, np.full(len(t), float(shade(c[0], c[1])))))
+    for t, k, s in zip(p.t, p.k, p.s): c = t.mean((0, 1)); s = s.copy(); s[:, 0] = R.random(); G.add(t, *coated(t, k, s, False)); OPEN.append((len(G.t)-1, np.full(len(t), float(shade(c[0], c[1])))))
     x, b = np.meshgrid(np.arange(-600, 601, 12.), np.arange(-260, 480, 12.)); sheet(np.stack([x, b, np.vectorize(BED)(x, b)*.7-1.5], 2), COBBLE, tone=.05); OPEN.append((len(G.t)-1, np.full(len(G.t[-1]), .5))); print('floor stones', len(p.t), 'big', len(big))
 
 # ---- rock
@@ -120,6 +120,53 @@ def rail_mine():
     cold = [(W(156, 88, 26), 1.5e4), (W(-34, 196, 152), 3.4e5)]
     return [], cold, dict(keys=1, shaft=(W(-104, 238, 300), 1.5e5, W(6, 26, 0), 42), around=.34, lens=(190, 560, 230, 430), haze=(.0050, .0050, .0085), dark=52)
 
+def mossy():                                                                                                           # rock overgrown with moss, daylight from a hole above, a torch
+    global coated
+    PIL = [(-140, 170, 55, 1.), (166, 180, 60, 2.), (-322, 178, 62, 3.), (14, 338, 28, 4.), (96, 372, 32, 5.), (350, 300, 42, 6.), (-226, 356, 36, 7.)]; FIRE = W(92, 126); SUN = W(-52, 104)
+    for x, b, r, s in PIL: pillar(x, b, r, s, top=128 if r > 50 else 110)
+    for i in range(11): a = i*.571+R.uniform(-.2, .2); d = 3.6+(i % 2)*2.4; ROCK.put(BARE[R.integers(0, len(BARE))], FIRE+np.array((math.cos(a)*d, math.sin(a)*d*.8, .2)), R.uniform(2.2, 3.4), .4)      # stones that hold the torch
+    wall(lambda x: 420+26*math.sin(x*.016+2)+20*math.sin(x*.043)+48*math.exp(-((x-56)/46)**2)+46*math.exp(-((x+80)/44)**2)+40*math.exp(-((x-236)/44)**2), -600, 600)
+    for x, b, t, r in ((-46, 268, 66, 9), (-28, 286, 74, 8), (62, 306, 60, 11), (238, 270, 60, 11), (-206, 276, 62, 10), (178, 344, 50, 12), (-118, 350, 50, 11), (120, 300, 74, 8)): hanging(x, b, t, r)
+    for x, b, n, s in ((-66, 232, 24, 12), (56, 268, 22, 11), (240, 214, 22, 10), (-232, 226, 20, 9), (140, 326, 24, 12), (-20, 330, 18, 10), (-84, 122, 9, 9), (104, 128, 14, 7), (-206, 150, 12, 9), (228, 150, 12, 9)): rubble(x, b, n, s, 4.6)
+    grow(); near_ = lambda x, b: max(math.exp(-(max(math.hypot(x-a, b-c)-r*1.3, 0)/26)**2) for a, c, r, _ in PIL); dry = lambda x, b: math.exp(-(math.hypot(x-FIRE[0], b-FIRE[1])/30)**2)
+    wet = lambda x, b: .34+.62*float(fbm(np.array(x*.013+5), np.array(b*.018), 31))+.20*near_(x, b)+.18*math.exp(-(math.hypot(x-SUN[0], b-SUN[1])/70)**2)-.55*dry(x, b)
+    def coated(t, k, s, rock):
+        c = t.mean((0, 1)); a = wet(c[0], c[1]) if not rock else .16+.52*float(fbm(np.array(c[0]*.03+c[1]*.02), np.array(c[2]*.045), 57))+.22*math.exp(-max(c[2], 0)/16)-.45*dry(c[0], c[1]); return np.full(len(t), OVERGROWN if rock else MOSSY, np.uint8), coat(t, s, max(a+(0 if rock else R.uniform(-.20, .12)), 0))
+    G.name('moss'); T = np.concatenate(ROCK.t); n = np.cross(T[:, 1]-T[:, 0], T[:, 2]-T[:, 0]); ln = np.linalg.norm(n, axis=1); n /= np.maximum(ln, 1e-9)[:, None]; c = T.mean(1); pick = np.flatnonzero((n[:, 2] > .42) & (((c-EYE)*n).sum(1) < 0) & (c[:, 2] > .5) & (c[:, 2] < 96) & (np.abs(c[:, 0]) < deep(c[:, 0], c[:, 1], c[:, 2])*TALL/DIST*1.05)); pr = ln[pick]/ln[pick].sum()
+    for i in pick[R.choice(len(pick), 2600, p=pr)]:
+        a, b, g = R.dirichlet((1, 1, 1)); q = a*T[i, 0]+b*T[i, 1]+g*T[i, 2]
+        if fbm(np.array(q[0]*.05+q[1]*.04), np.array(q[2]*.07), 58)-.35*dry(q[0], q[1]) > .46: cushion(q-n[i]*.15, n[i]+(0, 0, .5), R.uniform(.7, 2.3))
+    for _ in range(3200):                                                                                              # and between the stones of the floor
+        x, b = R.uniform(-330, 330), R.uniform(-150, 330)
+        if wet(x, b)+R.normal(0, .05) > .80 and abs(x) < deep(x, b, 0)*TALL/DIST*1.05: cushion(W(x, b, -.35), (0, 0, 1), R.uniform(.7, 2.1))
+    G.name('plants')
+    def ring(x, b, r, a, k=1.42): a = -math.pi/2+a; return W(x+math.cos(a)*r*k, b+math.sin(a)*r*k*.96, -.2)
+    for (x, b, r, _), many in zip(PIL, (13, 7, 6, 3, 2, 3, 3)):
+        for _ in range(many):
+            q = ring(x, b, r, R.uniform(-1.5, 1.5), R.uniform(1.36, 1.62))
+            if dry(q[0], q[1]) < .12: fern(q, R.uniform(9, 16), R.integers(8, 12))
+        for _ in range(many*3):
+            q = ring(x, b, r, R.uniform(-1.7, 1.7), R.uniform(1.34, 1.85))
+            if dry(q[0], q[1]) < .3: grass(q, R.uniform(2.6, 5.4), R.integers(6, 13))
+    for x, b, s in ((-58, 226, 12), (-74, 238, 15), (52, 262, 13), (246, 206, 13), (-238, 218, 13), (-8, 322, 11), (136, 318, 12), (-62, 136, 11), (228, 128, 12)): fern(W(x, b, .4), s)
+    for _ in range(70):
+        x, b = R.uniform(-260, 260), R.uniform(-60, 300)
+        if wet(x, b) > .60: grass(W(x, b, -.2), R.uniform(1.6, 3.4), R.integers(4, 9))
+    for x, b, r, m in ((-140, 170, 55, 9), (166, 180, 60, 7), (-322, 178, 62, 5), (350, 300, 42, 3), (14, 338, 28, 3)):   # ivy that comes down over the rock
+        for _ in range(m):
+            a = -math.pi/2+R.uniform(-1.25, 1.25); z = R.uniform(46, 104); end = z-R.uniform(22, 60); way = []
+            while z > max(end, 3):
+                q, u = skin_of(W(x+math.cos(a)*r*1.05, b+math.sin(a)*r*1.05, z), (math.cos(a), math.sin(a), .05)); a += R.normal(0, .02); z -= 1.5
+                if q is not None: way.append((q, u))
+            if len(way) > 5: ivy(way, 1.7)
+    for x, b, z in ((-46, 262, 68), (-34, 280, 76), (-20, 284, 80), (58, 298, 64), (70, 302, 66), (236, 262, 62), (122, 294, 78), (-204, 268, 66), (-52, 266, 72)): dangle(W(x+R.normal(0, 2), b-6, z), R.uniform(14, 30))
+    for x, b, m in ((-86, 116, 5), (-196, 108, 4), (214, 106, 4), (-52, 236, 3)):
+        for _ in range(m): toadstool(W(x+R.normal(0, 4), b+R.normal(0, 2.5), 0), R.uniform(1.8, 3.8))
+    GREEN.done(); G.name('moss'); SOFT.done(CUSHION); G.name('torch'); torch(FIRE, FIRE+np.array((-3, -2, 25)), 5.2e4)
+    floor(near([(x, b, r) for x, b, r, _ in PIL]), 1.7, 1.25); G.k[-1] = np.full(len(G.k[-1]), MOSSY, np.uint8); G.s[-1][:, 1] = .30                               # damp earth and moss under the stones
+    warm = [(W(-196, 74, 34), 2.6e4), (W(36, 410, 30), 3.4e4), (W(-150, 392, 30), 2.2e4)]
+    return warm, [(W(-34, 196, 152), 3.2e5), (W(30, -90, 150), 1.5e5)], dict(keys=2, shaft=(W(-96, 226, 300), 5.0e5, W(*SUN), 34), around=.62, lens=(170, 520, 200, 430), haze=(.0082, .0066, .0046), dark=52, sky=(.165, .205, .185, 1, 0))
+
 def write(warm, cold, keys, shaft, around, lens, haze, dark, sky=(0, 0, 1, 0, 0)):                                           # sky: where the moon stands, how bright it is, how bright the sky is
     t, k, s, o = G.all(); n = np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]); ln = np.linalg.norm(n, axis=1); c = t.mean(1); w = c-EYE; d = w@AX; foot = .45+.55*smooth(c[:, 2]/14); at0 = np.r_[0, np.cumsum([len(q) for q in G.t])]; low = o == G.names.index('floor')
     for i, f in OPEN: foot[at0[i]:at0[i+1]] = f
@@ -127,8 +174,8 @@ def write(warm, cold, keys, shaft, around, lens, haze, dark, sky=(0, 0, 1, 0, 0)
     ok = (ln > 1e-6) & (((n*w).sum(1) < 0) | low & (n[:, 2] < 0) | (k == GLASS)) & (t[..., 2].max(1) > -20) & ((np.abs(c[:, 0]) < d*1.18*TALL/DIST+60) | (d < 0)); t, k, s, o, n, foot = t[ok], k[ok], s[ok], o[ok], n[ok]/ln[ok][:, None], foot[ok]; n[(o == G.names.index('floor')) & (n[:, 2] < -.5)] *= -1; n = np.where(((k == PLASTER) | (k == WOOD))[:, None] & ((n*w[ok]).sum(1) > 0)[:, None], -n, n)
     if sky[4] > 0: foot[:] = 1                                                                                        # under the open sky the light from all around finds the dark corners by itself
     rec = np.empty(len(t)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); rec['p'] = t.reshape(-1, 3); N = np.repeat(n, 3, 0)
-    if (k == SNOW).any():                                                                                             # snow is soft: its triangles share their corners' directions
-        q = np.repeat(k == SNOW, 3); _, same = np.unique(np.round(rec['p'][q]*50).astype(np.int64) @ np.array((1, 1 << 21, 1 << 42)), return_inverse=True); size = np.repeat(ln[ok][k == SNOW], 3); v = np.column_stack([np.bincount(same, N[q][:, i]*size) for i in range(3)]); v /= np.maximum(np.linalg.norm(v, axis=1), 1e-9)[:, None]; v = v[same]; N[q] = np.where(((v*N[q]).sum(1) > .35)[:, None], v, N[q])
+    if (np.isin(k, (SNOW, 20))).any():                                                                                # snow and moss are soft: their triangles share their corners' directions
+        soft = np.isin(k, (SNOW, 20)); q = np.repeat(soft, 3); _, same = np.unique(np.round(rec['p'][q]*50).astype(np.int64) @ np.array((1, 1 << 21, 1 << 42)), return_inverse=True); size = np.repeat(ln[ok][soft], 3); v = np.column_stack([np.bincount(same, N[q][:, i]*size) for i in range(3)]); v /= np.maximum(np.linalg.norm(v, axis=1), 1e-9)[:, None]; v = v[same]; N[q] = np.where(((v*N[q]).sum(1) > .35)[:, None], v, N[q])
     rec['n'] = np.column_stack([N*127, np.repeat(k, 3)]).round().astype('i1'); rec['s'] = np.repeat(np.column_stack([np.clip(s, 0, 1)*255, foot*255]).round().astype('u1'), 3, 0)
     lights = warm+cold; assert 0 < len(lights) <= 24; a, power, foot, wide = shaft
     with open(out+'/battle.world', 'wb') as f:
@@ -137,5 +184,6 @@ def write(warm, cold, keys, shaft, around, lens, haze, dark, sky=(0, 0, 1, 0, 0)
 
 reseed(18); G.name('floor')
 if WHICH == '09': from battle_street import street
-place = {'18': cave, '10': rail_mine, '09': lambda: street()}[WHICH](); G.name('rock')
-[G.add(t, k, s) for t, k, s in zip(ROCK.t, ROCK.k, ROCK.s)]; G.name('crystals'); GT and G.add(np.concatenate(GT), CRYSTAL, np.concatenate(GS)); G.name('coal'); [G.add(t, k, s) for t, k, s in zip(COAL.t+BIG.t, COAL.k+BIG.k, COAL.s+BIG.s)]; write(place[0]+list(lamps), place[1], **place[2])
+if WHICH == '11': from plants import *
+place = {'18': cave, '10': rail_mine, '11': lambda: mossy(), '09': lambda: street()}[WHICH](); G.name('rock')
+[G.add(t, *coated(t, k, s, True)) for t, k, s in zip(ROCK.t, ROCK.k, ROCK.s)]; G.name('crystals'); GT and G.add(np.concatenate(GT), CRYSTAL, np.concatenate(GS)); G.name('coal'); [G.add(t, k, s) for t, k, s in zip(COAL.t+BIG.t, COAL.k+BIG.k, COAL.s+BIG.s)]; write(place[0]+list(lamps), place[1], **place[2])
