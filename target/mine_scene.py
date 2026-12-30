@@ -1,20 +1,9 @@
 """Builds the first Narshe mine: timber, bridges, rails, chests, cobbles and rock.  blender -b --factory-startup --python mine_scene.py -- <work folder> <part>   Parts: things, floor, rocks; then write and the checks ways, cuts, sight.  See mine_build.sh"""
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from town_kit import *; from mine_levels import *
-part = sys.argv[sys.argv.index('--')+2]; I3 = np.eye(3); here = lambda x, y: float(at('ground', x, y)); flat_ax = lambda t: np.array([(math.cos(t), math.sin(t), 0), (-math.sin(t), math.cos(t), 0), (0, 0, 1.)])
-def reseed(n): R.bit_generator.state = np.random.default_rng(n).bit_generator.state
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from mine_kit import *; from mine_levels import *
+part = sys.argv[sys.argv.index('--')+2]
 
 # ---- timber
-def hang(p, power, chain=3.): lantern(p, power, chain); G.t.pop(), G.k.pop(), G.s.pop(), G.g.pop()        # the kit's lantern without its cap of snow
-def post(x, y, side, power, h=36):                                                                                 # a post with an arm and a lantern
-    z = here(x, y); beam(P(x, y, z-2), P(x, y, z+h), 2.6, 2.6, tone=.45); beam(P(x-side*2.4, y+.1, z+h-3), P(x+side*9.4, y+.1, z+h-2.4), 1.7, 1.9, tone=.55); beam(P(x, y, z+h-10.5), P(x+side*6.6, y, z+h-3.6), 1.3, 1.3, tone=.35); hang(P(x+side*7.6, y, z+h-10.1), power, 3.4)
-    for k in range(3): t = R.uniform(0, 6.3); BIG.put(BARE[R.integers(0, len(BARE))], P(x+math.cos(t)*2.7, y+math.sin(t)*2.2, z-.6), R.uniform(1.3, 2.1), .4)
-def timber_set(x, y, w, h):                                                                                        # two posts, a cap, braces, wedges and boards above: holds the roof
-    z = here(x, y)
-    for sd in (-1, 1):
-        a, b = P(x+sd*(w/2+2.9), y, z-2), P(x+sd*(w/2+1.4), y, z+h); beam(a, b, 4., 4., up=(0, 1, 0), tone=R.uniform(.4, .6)); beam(P(x+sd*(w/2+1.2), y, z+h-10), P(x+sd*(w/2-7), y, z+h-.4), 2.1, 2.4, up=(0, 1, 0), tone=.4)
-        boxes(P(x+sd*(w/2+1.3), y, z+h+5.3), I3, (2.2, 1.7, .7), WOOD, .2, .8); boxes(P(x+sd*(w/2+2.9), y, z+.5), I3, (3.2, 3.1, 1.4), COBBLE, .4); [boxes(P(x+sd*(w/2+1.4)+q, y+2.25, z+h+1.6+r), I3, (.45, .3, .45), IRON, .1, .8) for q, r in ((-1, -1), (1, 1))]
-    beam(P(x-w/2-6.6, y, z+h+2.1+R.uniform(-.5, .5)), P(x+w/2+6.6, y, z+h+2.1+R.uniform(-.5, .5)), 4.2, 4.6, tone=.6)
 def stairs(c, a, b, zt, zb):                                                                                       # worn treads between two side boards, a hand rail where nobody can step off
     x = X(c)+8; n = round((zt-zb)/3.2); d = (b-a)/n; zz = lambda y: ramp(y, a, zt, b, zb); rise = (zt-zb)/n
     for j in range(n):
@@ -28,8 +17,6 @@ def stairs(c, a, b, zt, zb):                                                    
         if y1-y0 < 13: continue
         rx = x+sx*10; k = max(1, round((y1-y0)/14)); u, v = P(rx, y1, zz(y1)), P(rx, y0, zz(y0)); beam(u+(0, 0, 13), v+(0, 0, 13), 1.5, 1.2, tone=.7); beam(u+(0, 0, 7), v+(0, 0, 7), .9, .95, tone=.4)
         for i in range(k+1): q = u+(v-u)*i/k; beam(q-(0, 0, 5), q+(0, 0, 14.6), 1.9, 1.9, tone=.45); boxes(q+(-sx*1., 0, -1.6), I3, (1, .5, .6), IRON, .1, .6)
-def rope(a, b, sag, r=.62, n=7):
-    q = [np.asarray(a)+(np.asarray(b)-a)*t-(0, 0, sag*4*t*(1-t)) for t in np.linspace(0, 1, n)]; [beam(u, v, r, r, PLASTER, tone=.42) for u, v in zip(q, q[1:])]
 def bridge(x0, y0, x1, y1, how, za, zb, gaps=()):                                                                  # loose boards on two long beams, trestles that go down into the dark, posts with ropes
     along = how == 'x'; L = (x1-x0) if along else (y1-y0); mid = (y0+y1)/2 if along else (x0+x1)/2; zz = lambda t: za+(zb-za)*t/L
     Q = lambda t, s, h=0: P(x0+t, mid-s, zz(t)+h) if along else P(mid+s, y0+t, zz(t)+h); d = unit(Q(L, 0)-Q(0, 0)); w = unit(Q(0, 1)-Q(0, 0)); up = np.cross(d, w); up = up*np.sign(up[2]); t = -.6
@@ -81,45 +68,6 @@ def portal():                                                                   
     hang(Q(-w-10.4, 2.6, 26), 3.3e4, 6.4); beam(Q(-w-5, .6, h+1.6), Q(-w-12, 2.8, h+1.4), 1.7, 1.8, tone=.5)
 
 # ---- things for work: rails, a tub of coal, barrels, crates, tools, chests
-def curve(pts, step=1.6):
-    p = np.array(pts, float); p = np.vstack([2*p[0]-p[1], p, 2*p[-1]-p[-2]]); q = []
-    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]): n = max(2, int(np.linalg.norm(c-b)/step)); t = np.arange(n)[:, None]/n; q.append(.5*(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t**3))
-    return np.vstack(q+[p[-2:-1]])
-def track():
-    q = curve(RAILS); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; at_ = lambda t: np.array([np.interp(t, s, q[:, 0]), np.interp(t, s, q[:, 1])]); L = s[-1]; zg = lambda p: here(*p)
-    for t in np.arange(1, L, 7.6): p = at_(t); d = at_(t+1)-at_(t-1); a = -math.atan2(d[1], d[0])+R.uniform(-.06, .06); boxes(P(*p, zg(p)-.28), flat_ax(a), (1.5, 7.4+R.uniform(-.4, .5), .7), WOOD, .25, R.uniform(.15, .6))
-    for sd in (-1, 1):
-        e = []
-        for t in np.arange(0, L+.1, 4.5): p = at_(t); d = unit(at_(min(t+1, L))-at_(max(t-1, 0))); e.append(P(p[0]-d[1]*sd*4.6, p[1]+d[0]*sd*4.6, zg(p)+.52))
-        [(beam(a, b+unit(b-a)*.12, .75, 1., IRON, tone=.75), beam(a+(0, 0, .42), b+unit(b-a)*.12+(0, 0, .42), .5, .16, STEEL, tone=.35, bevel=.04)) for a, b in zip(e, e[1:])]
-    p = at_(L); d = unit(at_(L)-at_(L-2)); z = zg(p); c = P(*(p+d*1.5), z); w_ = np.array((d[1], d[0], 0.)); [beam(c+w_*sd*5.4-(0, 0, 1.4), c+w_*sd*5.4+(0, 0, 7.5), 2.2, 2.2, tone=.4) for sd in (-1, 1)]; beam(c-w_*7.6+(0, 0, 6.4), c+w_*7.6+(0, 0, 6.4), 2.3, 3, tone=.6)      # a buffer of timber
-def tub(x, y):                                                                                                      # a mine tub, heaped with coal
-    z = here(x, y)+1.05; a0 = R.uniform(-.01, .01); ax = flat_ax(a0); q = lambda u, v, h: P(x, y, z+h)+u*ax[0]+v*ax[1]
-    for u in (-5.6, 5.6):
-        beam(q(u, -5.2, 2.5), q(u, 5.2, 2.5), 1., 1., IRON)
-        for v in (-4.6, 4.6): lathe(q(u, v-.6*np.sign(v)-.45, 2.55), [(0, 0), (2.5, 0), (2.5, .9), (1.9, .9), (1.9, .6), (.8, .6), (.8, 1.1), (0, 1.1)], IRON, 16, (0, 1, 0), .8)
-    for v in (-3.1, 3.1): boxes(q(0, v, 4.6), ax, (10.8, 1., .9), WOOD, .25, .3)
-    boxes(q(0, 0, 5.8), ax, (9.4, 5, .5), WOOD, .2, .2); [boxes(q(sd*11.4, 0, 4.7), ax, (.9, 1.7, 1.), IRON, .3, .7) for sd in (-1, 1)]
-    for k in range(3):                                                                                              # boards, a little wider towards the top
-        h = 7.6+k*2.95; o = k*.5
-        for sd in (-1, 1): boxes(q(0, sd*(5.4+o), h), ax, (10.1+o, .55, 1.4), WOOD, .2, R.uniform(.35, .75)); boxes(q(sd*(9.9+o), 0, h), ax, (.55, 5.3+o, 1.4), WOOD, .2, R.uniform(.35, .75))
-    for su in (-1, 1):
-        for sv in (-1, 1): beam(q(su*10.1, sv*5.9, 5.6), q(su*11.4, sv*7.1, 15.4), 1.5, 1.5, IRON, tone=.7)
-    for u in (-3.6, 3.6): [beam(q(u, sv*6.1, 5.4), q(u, sv*7.1, 15.2), 1.2, .5, IRON, up=ax[1], tone=.8) for sv in (-1, 1)]
-    for sd in (-1, 1): beam(q(-11.6, sd*7., 15.2), q(11.6, sd*7., 15.2), 1.1, 1., IRON, tone=.85); beam(q(sd*11.3, -7, 15.2), q(sd*11.3, 7, 15.2), 1.1, 1., IRON, tone=.85)
-    boxes(q(0, 0, 12.4), ax, (10.2, 5.6, .5), IRON, .1, .1)
-    for _ in range(120): u, v = R.uniform(-9.6, 9.6), R.uniform(-5.4, 5.4); COAL.put(BARE[R.integers(0, len(BARE))], q(u, v, 12.4+4.4*(1-(u/11)**2)*(1-(v/7)**2)-.8+R.uniform(-.5, .5)), R.uniform(1., 2.1), .8, IRON)
-def crate(x, y, w, d, h, turn, z=0.): crate_at(x, y, here(x, y)+z, w, d, h, turn)
-def coal_heap(x, y, r, n):
-    z = here(x, y)
-    for _ in range(n): a, d = R.random()*6.3, R.random()**.6*r; COAL.put(BARE[R.integers(0, len(BARE))], P(x+math.cos(a)*d, y+math.sin(a)*d*.62, z+max(0, (1-(d/r)**1.4)*r*.5)-.5), R.uniform(1., 2.2), .8, IRON)
-def bucket(x, y):
-    c = P(x, y, here(x, y)); lathe(c, [(0, .5), (2.6, .5), (2.5, 0), (3.4, 5.6), (3.65, 5.7), (3.65, 6.1), (3.2, 6.1), (2.5, 1.2), (0, 1.2)], STEEL, 18, tone=.15); [lathe(c+(0, 0, h), [(r, 0), (r+.25, .05), (r+.25, .6), (r, .65)], IRON, 18, tone=.7) for h, r in ((1.2, 2.72), (4.2, 3.2))]; q = [c+(math.cos(t)*3.7, .4+math.sin(t)*2.6, 5.8+math.sin(t)*1.1) for t in np.linspace(0, math.pi, 9)]; [beam(a, b, .35, .35, IRON) for a, b in zip(q, q[1:])]
-def shovel(foot, top): f, t = np.asarray(foot, float), np.asarray(top, float); d = unit(t-f); s = unit(np.cross(d, (0, 1, 0))); ax = np.stack([s, d, np.cross(s, d)]); beam(f+d*4.6, t, .85, .85, tone=.7); boxes(f+d*2.6, ax, (2., 2.6, .28), STEEL, .25, .4); beam(t-s*1.5, t+s*1.5, .8, .8, tone=.6)
-def pickaxe(foot, top):
-    f, t = np.asarray(foot, float), np.asarray(top, float); d = unit(t-f); s = unit(np.cross(d, (0, 1, 0))); beam(f, t, .95, .95, tone=.65); c = t-d*1.; q = [c+s*(math.sin(a)*9.6)+d*(math.cos(a)*9.6-9.6) for a in np.linspace(-.72, .72, 8)]; [beam(a, b, g, 1., STEEL, up=(0, 1, 0), tone=.45) for a, b, g in zip(q, q[1:], (.5, .8, 1.1, 1.4, 1.1, .8, .5))]
-def rope_coil(x, y, z=0.):
-    for k in range(4): c = P(x, y, here(x, y)+z+.6+k*1.05); r = 3.4+R.uniform(-.25, .25); q = [c+(math.cos(t)*r, math.sin(t)*r, 0) for t in np.linspace(0, 2*math.pi, 17)]; [beam(a, b, 1.1, 1.1, PLASTER, tone=R.uniform(.3, .5)) for a, b in zip(q, q[1:])]
 def chest(c, r, shut, open_): x, y = X(c)+(8 if r < 32 else 4.6), Y(r)+7; strongbox(x, y, float(ground(region(c, r), x, y)), shut, open_)
 
 def things():
@@ -129,7 +77,7 @@ def things():
         G.name('timber %d' % (i+1)); timber_set(*q); x, y, w, h = q; z = here(x, y)
         if i < 2: hang(P(x+w/2+11.4, y+1.4, z+h-6.4), (3.9e4, 2.1e4)[i], 4.6); beam(P(x+w/2+5, y+.4, z+h+1.9), P(x+w/2+13, y+1.4, z+h+1.7), 1.7, 1.8, tone=.5)
     for i, (c, r, z) in enumerate(EXITS): G.name('way out %d' % (i+1)); way_out(c, r, z, (0, 3.6e4)[i])
-    G.name('door'); portal(); G.name('rails'); track(); G.name('tub'); tub(*CART)
+    G.name('door'); portal(); G.name('rails'); track(RAILS); G.name('tub'); tub(*CART)
     G.name('posts'); post(514, 516, -1, 4.6e4); post(389, 402, 1, 4.6e4); post(322, 136, 1, 5.2e4)
     def on_barrel(x, y, power, dx=0, dy=8): G.up = here(x, y); barrel(x, y, False); G.up = 0.; storm_lantern(P(x, y, here(x, y)+13.7)); lamps.append((P(x+dx, y+dy, here(x, y)+22), power))
     G.name('barrels'); on_barrel(591, 776, 2.6e4, 1, 9); G.up = here(306, 137); barrel(306, 137, False); G.up = 0.; G.name('crates'); crate(698, 868, 13, 10, 10, .14); crate(709, 872, 8, 7, 7, -.5); crate(697.5, 867.5, 9, 7.5, 6.5, -.22, 10.1); crate(619, 695, 12, 10, 9, -.2); rope_coil(619.5, 694.6, 9.1); bucket(623, 704); crate(338, 136, 11, 9, 9, .12)
@@ -137,15 +85,6 @@ def things():
     for i, q in enumerate(CHESTS): G.name('chest %d' % (i+1)); chest(*q, 2*i+1, 2*i+2)
 
 # ---- broken stones: the same tall blocks as in the moogles' cave, and flat ones for the floor
-def slab(ratio):
-    bm = bmesh.new(); k = R.integers(4, 7); a0 = R.random()*6; sq = R.uniform(.72, 1)
-    for z, r in ((0, 1), (.75, 1), (1, .84)):
-        for j in range(k): an = a0+(j+R.uniform(-.28, .28))*2*math.pi/k; q = r*R.uniform(.84, 1.1); bm.verts.new((math.cos(an)*q, math.sin(an)*q*sq, z*ratio))
-    h = bmesh.ops.convex_hull(bm, input=bm.verts[:]); bmesh.ops.delete(bm, geom=list({v for v in h['geom_interior']+h['geom_unused'] if isinstance(v, bmesh.types.BMVert)}), context='VERTS'); bmesh.ops.dissolve_limit(bm, angle_limit=.16, verts=bm.verts[:], edges=bm.edges[:]); e = bmesh.ops.bevel(bm, geom=bm.edges[:], offset=.055, segments=1, affect='EDGES', clamp_overlap=True); worn = set(e['faces']); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); T, S = [], []
-    for f in bm.faces:
-        if f.normal.z < -.6: continue
-        v = [np.array(q.co[:]) for q in f.verts]; r = R.random(); [(T.append((v[0], v[i+1], v[i+2])), S.append((0, float(f in worn), r))) for i in range(len(v)-2)]
-    bm.free(); return np.array(T, np.float32), np.full(len(T), STONE, np.uint8), np.array(S, np.float32)
 def spread(step):
     gx, gy = np.meshgrid(np.arange(-90, COLS*16+90, step), np.arange(-90, ROWS*16+90, step*.88)); gx = gx+(np.arange(gx.shape[0]) % 2)[:, None]*step/2; return (gx+R.uniform(-.3, .3, gx.shape)*step).ravel(), (gy+R.uniform(-.3, .3, gy.shape)*step).ravel()
 def pit(flat_):                                                                                                       # under the floor that breaks: walls of stone down into the dark, and loose slabs at the edge once it has gone
@@ -318,7 +257,7 @@ def join(what):
     CAST = [('terra_front', 77, 60, 0), ('terra_up', 71, 55, 0), ('locke_up', 65, 50, 0), ('terra_up', 63, 47, 0), ('locke_front', 66, 44, 0), ('terra_up', 62, 39, 0), ('locke_front', 58, 33, 0), ('terra_up', 65, 31, 0), ('terra_front', 56, 31, 0), ('locke_front', 53, 36, 0), ('terra_front', 54, 26, 0), ('locke_up', 59, 22, 0), ('terra_front', 58, 18, 0), ('locke_front', 53, 10, 0), ('terra_front', 49, 13, 0), ('locke_front', 40, 15, 0), ('terra_front', 37, 24, 0)]
     json.dump([(q, c-COL, r, fl, round(float(lane(c, r)[1](r*16+8)), 2)) for q, c, r, fl in CAST], open(out+'/cast.json', 'w')); print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {k: int((own == i).sum()) for i, k in enumerate(names)})
 
-BIG, COAL = Pile(), Pile(); reseed({'things': 1, 'floor': 2, 'rocks': 3}.get(part, 0))
+reseed({'things': 1, 'floor': 2, 'rocks': 3}.get(part, 0))
 if part in ('write', 'ways', 'cuts', 'sight'): join(part)
 else:
     {'things': things, 'floor': floor, 'rocks': rocks}[part]()

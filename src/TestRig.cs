@@ -35,6 +35,7 @@ namespace FF6TwoDHD
         class World { public float W, H, Ox, Oy, Pitch, Fov, Tall; public System.Threading.Tasks.Task<int> Loading; public float[] Head = new float[7]; public bool Ready, Moved, TryUpper; public float Sx, Sy; public Heights Land; public Smoke Smoke; public Parts Parts; }
         World world; readonly float[] people = new float[32 * 8]; readonly List<(float far, SpriteRenderer r)> nearby = new List<(float, SpriteRenderer)>(); readonly List<SpriteRenderer> faces = new List<SpriteRenderer>();
         bool Rebuilt => terrain != null || (world != null && world.Ready);
+        readonly Battle battle = new Battle();
         Fx fx; bool fxTried; float fxNear, fxFar, fxFocus, fxLog, frames, framesFrom;
         float lift, liftNorth, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
         int mapId = -1;
@@ -123,14 +124,24 @@ namespace FF6TwoDHD
             if (player != null && Time.unscaledTime >= nextSprites) { nextSprites = Time.unscaledTime + 0.25f; FindSprites(); FollowMap(); }
             if (player != null && !reported && Time.unscaledTime > foundAt + 3f) { reported = true; Report(); }
 
+            try { battle.Tick(tilt ? GetFx() : fx, tilt); } catch (Exception e) { battle.Failed(e, fx); }
+
             if (Key(KeyCode.F4) && fx != null) { fx.On = !fx.On; fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects " + (fx.On ? "on" : "off") + "."); }
             if (fx != null && fxLog > 0f && Time.unscaledTime > fxLog) { Plugin.L.LogInfo($"Picture effects {(fx.On ? "on" : "off")}: {(Time.frameCount - frames) / (Time.unscaledTime - framesFrom):F0} frames a second; {fx.Status()}"); fxLog = 0f; }
-            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (!Travel()) PutPlayer(); }
+            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (!StartFight() && !Travel()) PutPlayer(); }
             if (Key(KeyCode.F6)) { fx?.Forget(); tilt = !tilt; announced = false; SetResolution(tilt); if (!tilt) ShowLand(false); Plugin.L.LogInfo("Tilt " + (tilt ? "on" : "off") + ", camera hook calls so far: " + preCalls); }
             if (Key(KeyCode.F7)) ToggleBlock();
             if (Key(KeyCode.F8)) Report();
             if (Key(KeyCode.F9)) Capture();
             if (Key(KeyCode.F10)) StartFilm();
+        }
+
+        /// <summary>A test help: start a fight the way the game's own scripts do it.  True if it starts.</summary>
+        bool StartFight()
+        {
+            if (player == null || !int.TryParse(Plugin.Fight.Value, out int party) || party < 1) return false;
+            var game = UObject.FindObjectOfType<MainGame>(); var who = Last.Data.Master.MasterManager.Instance?.GetData<Last.Data.Master.MonsterParty>(party); if (game == null || game.eventProcedure == null || who == null) return false;
+            game.eventProcedure.EventEncount(who, true, who.BattleBackgroundAssetId, 1, 0); Plugin.L.LogInfo($"Fight {party} starts, background {who.BattleBackgroundAssetId}."); return true;
         }
 
         /// <summary>A test help: go to another map the way the game's own scripts do it.  True if the journey starts.</summary>
@@ -151,6 +162,8 @@ namespace FF6TwoDHD
             player.transform.position = new Vector3(x * 16 + 8 - world.W * 0.5f, world.H * 0.5f - y * 16 - 8, upper ? 149f : 249f);
             Plugin.L.LogInfo($"Player put on tile {x},{y} ({(upper ? "upper" : "ground")} level), was at {was}.");
         }
+
+        static string Where(Transform t) { string s = t.gameObject.name; int n = 0; for (var u = t.parent; u != null && n < 7; u = u.parent, n++) s = u.gameObject.name + "/" + s; return s; }
 
         static SpriteRenderer BiggestSprite(GameObject go)
         {
@@ -316,7 +329,9 @@ namespace FF6TwoDHD
         void OnPre(UCamera cam)
         {
             preCalls++;
-            if (cam == null || player == null) return;
+            if (cam == null) return;
+            try { if (battle.Before(cam, fx)) return; } catch (Exception e) { battle.Failed(e, fx); return; }
+            if (player == null) return;
             try
             {
                 if (!Wanted(cam)) return;
@@ -484,6 +499,7 @@ namespace FF6TwoDHD
         {
             if (cam == null) return;
             if (film != null && cam.targetTexture == null && cam.name == "CameraFrontFilter") FilmFrame();
+            try { battle.After(cam, fx); } catch (Exception e) { battle.Failed(e, fx); }
             int id = cam.GetInstanceID();
             if (!saved.TryGetValue(id, out var s)) return;
             saved.Remove(id);
@@ -647,6 +663,12 @@ namespace FF6TwoDHD
         }
 
         // ---- film ------------------------------------------------------------------------------
+        static string Values(Material m)
+        {
+            if (m == null) return "none"; var sh = m.shader; var t = ""; for (int i = 0; i < sh.GetPropertyCount(); i++) { var n = sh.GetPropertyName(i); var k = sh.GetPropertyType(i).ToString(); t += k == "Color" ? $" {n} {m.GetColor(n)}" : k == "Float" || k == "Range" ? $" {n} {m.GetFloat(n):0.###}" : ""; }
+            return t + " words " + string.Join(",", m.shaderKeywords);
+        }
+
         /// <summary>F10: every single frame of the next seconds, small and unpacked, to find things that last only a frame or two. tools/film.py reads it.</summary>
         FileStream film; int filmLeft; RenderTexture filmBig, filmSmall; Texture2D filmTex; const int FilmW = 480, FilmH = 270;
         void StartFilm()
@@ -697,6 +719,18 @@ namespace FF6TwoDHD
             {
                 if (playerSprite == null) return; var q = playerSprite.sprite; var t = playerSprite.transform;
                 b.AppendLine($"sprite '{q.name}' rect {q.rect} pivot {q.pivot} units {q.pixelsPerUnit} parent '{(t.parent == null ? "none" : t.parent.name)}' scale {t.localScale}; footprints {(prints == null ? -1 : prints.Count)}");
+            });
+            Part("battle", () =>
+            {
+                b.AppendLine("fight: " + battle.Status);
+                foreach (var c in UObject.FindObjectsOfType<Last.Battle.BattleBackgroundController>())
+                {
+                    var q = c.originalRenderTexture; var m = c.GetMaterial(); var so = c.GetSpriteObj(); b.AppendLine($"battle picture '{Where(c.transform)}' texture {(q == null ? "none" : $"'{q.name}' {q.width}x{q.height} {q.format}")} material '{(m == null ? "none" : m.name + "' shader '" + m.shader.name + "' shows '" + (m.mainTexture == null ? "nothing" : m.mainTexture.name + " " + m.mainTexture.width + "x" + m.mainTexture.height))}' sprite object '{(so == null ? "none" : Where(so.transform))}'");
+                    foreach (var r in c.GetComponentsInChildren<Renderer>(true)) b.AppendLine($"  part '{Where(r.transform)}' {r.GetIl2CppType().Name} on {r.enabled && r.gameObject.activeInHierarchy} layer {r.gameObject.layer} middle {r.bounds.center} size {r.bounds.size} shader '{(r.sharedMaterial == null ? "none" : r.sharedMaterial.shader.name)}' queue {(r.sharedMaterial == null ? 0 : r.sharedMaterial.renderQueue)} order {r.sortingOrder}");
+                }
+                foreach (var e in UObject.FindObjectsOfType<Last.Battle.EntityMeshRenderer>())
+                { var r = e.MeshRenderer; if (r == null) continue; b.AppendLine($"  fighter '{Where(e.transform)}' player {e.IsPlayer} on {r.enabled} layer {r.gameObject.layer} middle {r.bounds.center} size {r.bounds.size} drawing '{(e.Sprite == null ? "none" : e.Sprite.name + "' " + e.Sprite.rect)} shader '{(r.sharedMaterial == null ? "none" : r.sharedMaterial.shader.name)}' queue {(r.sharedMaterial == null ? 0 : r.sharedMaterial.renderQueue)} values {Values(r.sharedMaterial)}"); }
+                foreach (var c in UCamera.allCameras) b.AppendLine($"  camera '{Where(c.transform)}' at {c.transform.position} size {c.orthographicSize} mask 0x{c.cullingMask:X} depth {c.depth} clear {c.clearFlags} {c.backgroundColor} rect {c.rect} aspect {c.aspect} near {c.nearClipPlane} far {c.farClipPlane} picture {(c.targetTexture == null ? "screen" : c.targetTexture.name + " " + c.targetTexture.width + "x" + c.targetTexture.height + " " + c.targetTexture.format)}");
             });
             Part("near", () =>
             {

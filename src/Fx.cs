@@ -11,8 +11,8 @@ namespace FF6TwoDHD
     unsafe class Fx
     {
         readonly delegate* unmanaged<void*> getEvent; readonly delegate* unmanaged<void*, int, int, float*, void> set; readonly delegate* unmanaged<byte*, int, int*, int*, float*, void> status;
-        readonly delegate* unmanaged<char*, float*, int> worldLoad; readonly delegate* unmanaged<void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts;
-        readonly CommandBuffer before = new CommandBuffer { name = "FF6TwoDHD world" }; UnityEngine.Camera hooked; int slot; bool begun;
+        readonly delegate* unmanaged<int, char*, float*, int> worldLoad; readonly delegate* unmanaged<int, void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts;
+        readonly CommandBuffer[] before = { new CommandBuffer { name = "FF6TwoDHD world" }, new CommandBuffer { name = "FF6TwoDHD fight" } }; readonly UnityEngine.Camera[] hooked = new UnityEngine.Camera[2]; readonly int[] slots = new int[2]; readonly bool[] begun = new bool[2]; int slot;      // place 0 is the map, place 1 the fight
         readonly IntPtr callback; CommandBuffer buffer; bool useBuffer, broken; IntPtr picture; int pictureId, pictureW;
         public bool On = true; public int Asked;
 
@@ -22,7 +22,7 @@ namespace FF6TwoDHD
             var lib = NativeLibrary.Load(file);
             getEvent = (delegate* unmanaged<void*>)NativeLibrary.GetExport(lib, "FxEvent"); set = (delegate* unmanaged<void*, int, int, float*, void>)NativeLibrary.GetExport(lib, "FxSet");
             status = (delegate* unmanaged<byte*, int, int*, int*, float*, void>)NativeLibrary.GetExport(lib, "FxStatus"); callback = (IntPtr)getEvent();
-            worldLoad = (delegate* unmanaged<char*, float*, int>)NativeLibrary.GetExport(lib, "WorldLoad"); worldUnload = (delegate* unmanaged<void>)NativeLibrary.GetExport(lib, "WorldUnload");
+            worldLoad = (delegate* unmanaged<int, char*, float*, int>)NativeLibrary.GetExport(lib, "WorldLoadAt"); worldUnload = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldUnloadAt");
             worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet"); worldParts = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldParts");
         }
 
@@ -47,24 +47,24 @@ namespace FF6TwoDHD
         void Hand(RenderTexture rt) { if (pictureId != rt.GetInstanceID() || pictureW != rt.width) { picture = rt.GetNativeTexturePtr(); pictureId = rt.GetInstanceID(); pictureW = rt.width; } }
 
         /// <summary>Reads a rebuilt map. Safe to call away from the main thread, because nothing in it touches Unity.</summary>
-        public int LoadWorld(string file, float[] head) { fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(f, h); }
-        public void DropWorld() { StopWorld(); worldUnload(); }
+        public int LoadWorld(string file, float[] head, int place = 0) { fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(place, f, h); }
+        public void DropWorld(int place = 0) { StopWorld(place); worldUnload(place); }
         /// <summary>Which movable parts of the map stay unseen: one bit for each part, 1 to 7.</summary>
         public void SetParts(int hide) => worldParts(hide);
 
         /// <summary>Call just before the map camera draws. The cave is drawn first, then the game adds its people on top.</summary>
-        public void BeginWorld(UnityEngine.Camera cam, Matrix4x4 toPicture, Vector3 eye, float focus, float[] people, int count)
+        public void BeginWorld(UnityEngine.Camera cam, Matrix4x4 toPicture, Vector3 eye, float focus, float[] people, int count, int place = 0)
         {
-            var rt = cam.targetTexture; if (broken || rt == null) return; Hand(rt); slot = (slot + 1) & 7; var back = toPicture.inverse;
+            var rt = cam.targetTexture; if (broken || rt == null) return; Hand(rt); slots[place] = slot = (slot + 1) & 7; var back = toPicture.inverse;
             float* a = stackalloc float[16], b = stackalloc float[16], e = stackalloc float[3] { eye.x, eye.y, eye.z }; for (int i = 0; i < 16; i++) { a[i] = toPicture[i]; b[i] = back[i]; }
             fixed (float* p = people) worldSet(slot, (void*)picture, rt.width, rt.height, a, b, e, Time.unscaledTime % 3600f, focus, count, p);
-            before.Clear(); before.IssuePluginEvent(callback, 2 + slot * 256);
-            if (hooked != cam) { StopWorld(); cam.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, before); hooked = cam; }
-            begun = true;
+            before[place].Clear(); before[place].IssuePluginEvent(callback, 2 + place * 2 + slot * 256);
+            if (hooked[place] != cam) { StopWorld(place); cam.AddCommandBuffer(CameraEvent.BeforeForwardOpaque, before[place]); hooked[place] = cam; }
+            begun[place] = true;
         }
         /// <summary>Call when the map camera has drawn everything.</summary>
-        public void EndWorld() { if (!begun) return; begun = false; GL.IssuePluginEvent(callback, 3 + slot * 256); GL.InvalidateState(); Asked++; }
-        public void StopWorld() { if (hooked != null) hooked.RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, before); hooked = null; begun = false; }
+        public void EndWorld(int place = 0) { if (!begun[place]) return; begun[place] = false; GL.IssuePluginEvent(callback, 3 + place * 2 + slots[place] * 256); GL.InvalidateState(); Asked++; }
+        public void StopWorld(int place = 0) { if (hooked[place] != null) hooked[place].RemoveCommandBuffer(CameraEvent.BeforeForwardOpaque, before[place]); hooked[place] = null; begun[place] = false; }
 
         public void Forget() { pictureId = 0; }
 

@@ -31,6 +31,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|
 | ![Four more houses of Narshe](docs/narshe_shops.jpg) |
 
+| Battle: Narshe's street | Battle: the crystal cave | Battle: the rail tunnel |
+|---|---|---|
+| ![Narshe's street as a battlefield](docs/narshe_battle_street.jpg) | ![The crystal cave as a battlefield](docs/narshe_battle_crystal_cave.jpg) | ![The rail tunnel as a battlefield](docs/narshe_battle_rail_tunnel.jpg) |
+
 *Narshe as the mod's renderer draws it. The places are empty here because the characters are the game's own art. In the game they walk around in them.*
 
 ## What works
@@ -42,8 +46,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | The other 13 interiors of Narshe (maps 4 to 16): school with three lesson rooms, inn, five shops, elder's house, old man's house, treasure house | Fully built in 3D, with counters, stairs, doors and chests that open. Tried in the game: every room was entered, plus the stairs, the inn's and the elder's inner doors, one chest, buying menu, and leaving and entering from the town |
 | Moogle cave | Built in 3D. Tried in the game as a trial on another map, not yet in its real place |
 | Narshe Cliffs | An older 3D version with simpler lighting |
+| The upper end of Narshe (map 18), the rest of the mine (maps 319 to 327) | Not built yet: the original flat map, tilted |
 | Everywhere else | The original flat map, tilted |
-| Battles | Unchanged |
+| Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, winning, losing, and switching the 3D view during a fight. Not tried: several heroes, back attacks, bosses |
+| All other battle backgrounds | The original flat picture |
 
 Known gaps: the town's doors do not open, and save points are still the original's small sparkle, now with real light.
 
@@ -64,7 +70,7 @@ You need Windows, the game, and:
 - Blender (made with 5.3), Python with `numpy` and `opencv-python`, and Git Bash
 
 1. Build the renderer: `native\build.cmd`
-2. Build the town, the mine and the houses, in Git Bash. The town and the mine take about a minute each, a house a few seconds; together they write about 630 MB to `worlds/`:
+2. Build the town, the mine and the houses, in Git Bash. The town and the mine take about a minute each, a house a few seconds, the battlefields half a minute; together they write about 830 MB to `worlds/`:
    ```bash
    export FF6_GAME="<your game folder>"
    export FF6_MAPS="<an empty folder for work files>"
@@ -75,6 +81,7 @@ You need Windows, the game, and:
    for house in arvis school lesson1 lesson2 lesson3 inn weapons smith relics items armour elder oldman treasure; do
      bash target/house_build.sh $house
    done
+   bash target/battle_build.sh 09 10 18
    ```
    Every line that starts with `CHECK` must end in 0 or "none".
 3. Build the mod and copy it into the game: `.\build.ps1 -GameDir "<your game folder>"`
@@ -98,8 +105,8 @@ Settings are in `BepInEx\config\ff6.twodhd.test.cfg`.
 ## How it works
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
 - `src/` is the mod. It finds the player, the other people and the camera, and lifts them to the height of the 3D ground.
-- `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly.
-- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together. The `mine_` scripts do the same for the mine. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms.
+- `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly. In a fight (`src/Battle.cs`) it draws the 3D place where the game would show its flat background picture.
+- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together. The `mine_` scripts do the same for the mine. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave and the rail tunnel for fights, and `battle_street.py` the street.
 - The build checks itself: nothing may stand where people walk, houses may not cut through each other, and it counts the tiles where scenery hides a person.
 - `tools/` reads map layouts from the installed game and holds helpers for testing.
 
