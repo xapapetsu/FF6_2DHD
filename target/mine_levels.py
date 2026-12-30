@@ -1,4 +1,4 @@
-"""The first Narshe mine (Map_30011_1): how high everything lies.  Used by mine_prep.py, mine_scene.py and mine_heights.py.
+"""The first Narshe mine (Map_30011_1): how high everything lies.  Used by mine_prep.py, mine_scene.py and mine_heights.py through mine_place.py.
 Tiles are numbered as in the original map file; the part that is used starts at column 30.  x and y in units are counted from the left and top edge of that part, 16 to a tile.  Heights are real (15 units are one metre)."""
 import numpy as np
 import math
@@ -49,3 +49,10 @@ CART = (621.5, 805.8)
 NOOK = [(590, 794, 650, 815, ENTRY), (578, 762, 602, 786, ENTRY), (674, 858, 714, 882, ENTRY), (606, 684, 630, 708, SAVE), (504, 507, 528, 526, HALL), (352, 396, 426, 416, ROOM), (298, 128, 348, 146, TOP)]
 HOLE = (430., 138., 27., 19.)                       # where the floor breaks open in the story: middle and size
 def in_hole(x, y, grow=0.): a = np.arctan2((y-HOLE[1])/HOLE[3], (x-HOLE[0])/HOLE[2]); return np.hypot((x-HOLE[0])/(HOLE[2]+grow), (y-HOLE[1])/(HOLE[3]+grow)) < 1+.12*np.sin(3*a+1)+.08*np.sin(7*a)
+# what the builder asks every mine
+MAP, GROUNDS = 'Map_30011_1', 8
+HINTS = [(X(65), Y(30), X(66), Y(31), NICHE), (X(52), Y(35), X(53), Y(36), WEST)]     # places without anybody that belong to a ground all the same
+SHUT, HIDDEN, LIGHTER = set(CHESTS), set(), []       # tiles nobody steps on, tiles where rock may hide people for a moment, rock that stays lighter further up: x0, y0, x1, y1, height from which it is counted
+def mend(zs, xx, yy): zs[TOP] = np.where(np.abs(xx-X(47)) < 40, np.where(yy < Y(16), Z_TOP, zs[TOP]), zs[TOP])
+OPEN, SEEN, SKIRT = [], [], 0                         # more places where boards lie and there is no ground: x0, y0, x1, y1; places beside the way that no rock may cover; how far the ground goes on under the rock
+def part_lines(): return ['chest %d %d %d %d' % (X(c)+8, Y(r)+8, 2*i+1, 2*i+2) for i, (c, r) in enumerate(CHESTS)]+['floor %d %d 5 6' % (X(57), Y(8)+8)]

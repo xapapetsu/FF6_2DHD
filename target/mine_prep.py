@@ -1,9 +1,9 @@
-"""The first Narshe mine (Map_30011_1): where people walk, where the floor ends, how high the rock may be, and where it falls away into the dark.  mine_prep.py <maps folder> <work folder>"""
+"""A mine of Narshe (see mine_place.py): where people walk, where the floor ends, how high the rock may be, and where it falls away into the dark.  mine_prep.py <maps folder> <work folder>"""
 import cv2, glob, json, numpy as np, os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))+'/../tools'); import mapdata
-from mine_levels import *
-src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); PAD = 100; W, H = COLS*16, ROWS*16; m = mapdata.Map('Map_30011_1'); col = np.array(m.col['GroundCollision']).reshape(m.h, m.w)
-walk = sorted((x, y) for y in range(ROWS) for x in range(COL, COL+COLS) if col[y, x] != 1 and (x, y) not in CHESTS); kinds = {q: lane(*q) for q in walk}; shape = (H+2*PAD, W+2*PAD); yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(np.float32)-PAD
+from mine_place import *
+src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); PAD = 100; W, H = COLS*16, ROWS*16; m = mapdata.Map(MAP); col = np.array(m.col['GroundCollision']).reshape(m.h, m.w)
+walk = sorted((x, y) for y in range(ROWS) for x in range(COL, COL+COLS) if col[y, x] != 1 and (x, y) not in SHUT); kinds = {q: lane(*q) for q in walk}; shape = (H+2*PAD, W+2*PAD); yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(np.float32)-PAD
 box = lambda a, x0, y0, x1, y1: a[max(int(round(y0))+PAD, 0):int(round(y1))+PAD, max(int(round(x0))+PAD, 0):int(round(x1))+PAD]
 dist = lambda q: cv2.distanceTransform((~q).astype(np.uint8), cv2.DIST_L2, 5) if q.any() else np.full(q.shape, 1e4, np.float32)
 def value(x, y, seed):
@@ -37,36 +37,39 @@ for x0, y0, x1, y1, how, za, zb in BRIDGES:
 for c, r_, z in EXITS:
     for y in range(int(Y(r_))+1, int(Y(r_))+92): q = box(cap, X(c)-3, y, X(c)+19, y+1); q[:] = np.minimum(q, z-6-.72*(y-Y(r_)))
     box(under, X(c)-3, Y(r_)+1, X(c)+19, Y(r_)+92)[:] = True
+for q in OPEN: box(under, *q)[:] = True; w = box(cap, *q); w[:] = np.minimum(w, -9)
 land &= ~under
 
 # ---- which level belongs where
-area = np.zeros((8,)+shape, bool)
+area = np.zeros((GROUNDS,)+shape, bool)
 for (c, r_), (k, z) in kinds.items():
     if isinstance(k, int): box(area[k], X(c), Y(r_), X(c)+16, Y(r_)+16)[:] = True
-box(area[NICHE], X(65), Y(30), X(66), Y(31))[:] = True; box(area[WEST], X(52), Y(35), X(53), Y(36))[:] = True; [box(area[k], *q).fill(True) for *q, k in NOOK]
-one = np.vectorize(lambda k, x, y: ground(int(k), x, y), otypes=[np.float32]); gx, gy = np.arange(-PAD, W+PAD, 4), np.arange(-PAD, H+PAD, 4); zs = np.stack([cv2.resize(one(k, *np.meshgrid(gx, gy)), shape[::-1], interpolation=cv2.INTER_LINEAR) for k in range(8)]); zs[TOP] = np.where(np.abs(xx-X(47)) < 40, np.where(yy < Y(16), Z_TOP, zs[TOP]), zs[TOP])
-d = np.stack([dist(area[k]) for k in range(8)]); pick = np.argmin(d, 0); zg = np.take_along_axis(zs, pick[None], 0)[0]
+[box(area[k], *q).fill(True) for *q, k in HINTS+NOOK]
+one = np.vectorize(lambda k, x, y: ground(int(k), x, y), otypes=[np.float32]); gx, gy = np.arange(-PAD, W+PAD, 4), np.arange(-PAD, H+PAD, 4); zs = np.stack([cv2.resize(one(k, *np.meshgrid(gx, gy)), shape[::-1], interpolation=cv2.INTER_LINEAR) for k in range(GROUNDS)]); mend(zs, xx, yy)
+d = np.stack([dist(area[k]) for k in range(GROUNDS)]); pick = np.argmin(d, 0); zg = np.take_along_axis(zs, pick[None], 0)[0]
 for (c, r_), (k, z) in kinds.items():                                       # nothing may stand higher than somebody's feet in front of them
-    for y in range(r_*16, r_*16+16): q = box(need, X(c)-4, y, X(c)+20, y+1); q[:] = np.minimum(q, z(y))
+    for y in range(r_*16, r_*16+16 if (c, r_) not in HIDDEN else 0): q = box(need, X(c)-4, y, X(c)+20, y+1); q[:] = np.minimum(q, z(y))
 for c, r_ in CHESTS: q = box(need, X(c)-2, Y(r_)+4, X(c)+18, Y(r_)+16); q[:] = np.minimum(q, zs[region(c, r_)][int(Y(r_))+PAD, int(X(c))+PAD]+2)
+for x0, y0, x1, y1, k in SEEN: q = box(need, x0, y0, x1, y1); q[:] = np.minimum(q, box(zs[k], x0, y0, x1, y1))
 room = need.copy()
 for y in range(1, shape[0]): room[y] = np.minimum(room[y], room[y-1]+np.float32(.74))
 seen = need < 900; far = dist(seen)
 
 # ---- the rock: walls in broken courses, low in front of people, falling away into the deep
 deep = np.zeros(shape, np.uint8); [cv2.fillPoly(deep, [np.array([(X(a)+PAD, Y(b_)+PAD) for a, b_ in q], np.int32)], 1) for q in DEEP]; deep = cv2.GaussianBlur(deep.astype(np.float32), (0, 0), 5)+.7*(fbm(.05, 40)-.5) > .5
-rock = ~land; L = land.astype(np.float32); blur = lambda s: (cv2.GaussianBlur(zg*L, (0, 0), s), cv2.GaussianBlur(L, (0, 0), s)); a1, b1 = blur(9); a2, b2 = blur(55); mix = np.where(b1+b2 > 1e-6, (a1+a2*.015)/(b1+b2*.015+1e-9), zg); dl = dist(land); dk = np.stack([dist(land & (pick == k)) for k in range(8)])
+rock = ~land; L = land.astype(np.float32); blur = lambda s: (cv2.GaussianBlur(zg*L, (0, 0), s), cv2.GaussianBlur(L, (0, 0), s)); a1, b1 = blur(9); a2, b2 = blur(55); mix = np.where(b1+b2 > 1e-6, (a1+a2*.015)/(b1+b2*.015+1e-9), zg); dl = dist(land); dk = np.stack([dist(land & (pick == k)) for k in range(GROUNDS)])
 lump, rough = fbm(.022, 70), fbm(.06, 78); step = 12.5
 rise = np.minimum(3.5*np.maximum(dl-1.2-3.5*(rough-.5), 0), np.minimum(34+34*lump+.45*dl, 78)); wall = mix+np.where(rise > 0, .8*step*np.floor(rise/step+.7*(rough-.3))+.2*rise, 0)
 T = wall
-for k in range(8): T = np.maximum(T, zs[k]-1.5-1.1*np.maximum(dk[k]-2, 0))
-for k in range(8): T = np.minimum(T, zs[k]+13+6*(lump-.5)+4.2*np.maximum(dk[k]-3, 0))
+for k in range(GROUNDS): T = np.maximum(T, zs[k]-1.5-1.1*np.maximum(dk[k]-2, 0))
+for k in range(GROUNDS): T = np.minimum(T, zs[k]+13+6*(lump-.5)+4.2*np.maximum(dk[k]-3, 0))
 fall = np.full(shape, -999, np.float32); steps = 17+7*(fbm(.03, 90)-.5)
-for k in range(8): q = np.maximum(dk[k]-2.2-7*(rough-.35), 0)*8.; q = np.where(q < 6, 0, .72*steps*np.floor(q/steps+.35)+.28*q); fall = np.maximum(fall, zs[k]-1.6-q)
+for k in range(GROUNDS): q = np.maximum(dk[k]-2.2-7*(rough-.35), 0)*8.; q = np.where(q < 6, 0, .72*steps*np.floor(q/steps+.35)+.28*q); fall = np.maximum(fall, zs[k]-1.6-q)
 T = np.where(deep, np.maximum(np.minimum(fall, T), BOTTOM+26*(lump-.5)), T); T = np.minimum(np.minimum(T, room-2.5), cap)
 S = np.where(rock, T, zg).astype(np.float32); K = lambda r: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*r+1, 2*r+1)); low = np.maximum(cv2.erode(S, K(9)), BOTTOM-25); lip = land & (zg-cv2.erode(S, K(4)) > 6)
 _, nl = cv2.distanceTransformWithLabels(rock.astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL); of = np.zeros(nl.max()+1, np.float32); of[nl[~rock]] = zg[~rock]; base = cv2.GaussianBlur(of[nl], (0, 0), 7)
 is_, js = np.nonzero(~rock); row = np.zeros(nl.max()+1, np.float32); row[nl[is_, js]] = is_-PAD; front = np.clip((yy-row[nl])/np.maximum(dl, 1), 0, 1)      # 1 = straight in front of the floor: there we look down on the tops, so they may be seen a little longer
+for x0, y0, x1, y1, z in LIGHTER: q = np.zeros(shape, np.float32); box(q, x0, y0, x1, y1)[:] = 1; q = cv2.GaussianBlur(q, (0, 0), 6); base = base+q*np.maximum(z-base, 0)
 base = base+cv2.GaussianBlur(front*np.clip(T-base-18, 0, 46)*np.clip(1.5-dl/85, 0, 1)*~deep, (0, 0), 3)
 np.savez(out+'/masks.npz', pad=PAD, mid=(W//2, H//2), land=land, under=under, deep=deep)
 gy, gx = np.gradient(cv2.GaussianBlur(land.astype(np.float32), (0, 0), 5)); gl = np.hypot(gx, gy)+1e-6

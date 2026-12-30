@@ -19,19 +19,20 @@ def curve(pts, step=1.6):
     p = np.array(pts, float); p = np.vstack([2*p[0]-p[1], p, 2*p[-1]-p[-2]]); q = []
     for a, b, c, d in zip(p, p[1:], p[2:], p[3:]): n = max(2, int(np.linalg.norm(c-b)/step)); t = np.arange(n)[:, None]/n; q.append(.5*(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t**3))
     return np.vstack(q+[p[-2:-1]])
-def track(way):                                                                                                      # rails along the points of `way`
+def track(way, stop=True):                                                                                                      # rails along the points of `way`
     q = curve(way); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; at_ = lambda t: np.array([np.interp(t, s, q[:, 0]), np.interp(t, s, q[:, 1])]); L = s[-1]; zg = lambda p: here(*p)
     for t in np.arange(1, L, 7.6): p = at_(t); d = at_(t+1)-at_(t-1); a = -math.atan2(d[1], d[0])+R.uniform(-.06, .06); boxes(P(*p, zg(p)-.28), flat_ax(a), (1.5, 7.4+R.uniform(-.4, .5), .7), WOOD, .25, R.uniform(.15, .6))
     for sd in (-1, 1):
         e = []
         for t in np.arange(0, L+.1, 4.5): p = at_(t); d = unit(at_(min(t+1, L))-at_(max(t-1, 0))); e.append(P(p[0]-d[1]*sd*4.6, p[1]+d[0]*sd*4.6, zg(p)+.52))
         [(beam(a, b+unit(b-a)*.12, .75, 1., IRON, tone=.75), beam(a+(0, 0, .42), b+unit(b-a)*.12+(0, 0, .42), .5, .16, STEEL, tone=.35, bevel=.04)) for a, b in zip(e, e[1:])]
+    if not stop: return
     p = at_(L); d = unit(at_(L)-at_(L-2)); z = zg(p); c = P(*(p+d*1.5), z); w_ = np.array((d[1], d[0], 0.)); [beam(c+w_*sd*5.4-(0, 0, 1.4), c+w_*sd*5.4+(0, 0, 7.5), 2.2, 2.2, tone=.4) for sd in (-1, 1)]; beam(c-w_*7.6+(0, 0, 6.4), c+w_*7.6+(0, 0, 6.4), 2.3, 3, tone=.6)      # a buffer of timber
-def tub(x, y):                                                                                                      # a mine tub, heaped with coal
-    z = here(x, y)+1.05; a0 = R.uniform(-.01, .01); ax = flat_ax(a0); q = lambda u, v, h: P(x, y, z+h)+u*ax[0]+v*ax[1]
+def tub(x, y, turn=0.):                                                                                                      # a mine tub, heaped with coal
+    z = here(x, y)+1.05; a0 = R.uniform(-.01, .01)+turn; ax = flat_ax(a0); q = lambda u, v, h: P(x, y, z+h)+u*ax[0]+v*ax[1]
     for u in (-5.6, 5.6):
         beam(q(u, -5.2, 2.5), q(u, 5.2, 2.5), 1., 1., IRON)
-        for v in (-4.6, 4.6): lathe(q(u, v-.6*np.sign(v)-.45, 2.55), [(0, 0), (2.5, 0), (2.5, .9), (1.9, .9), (1.9, .6), (.8, .6), (.8, 1.1), (0, 1.1)], IRON, 16, (0, 1, 0), .8)
+        for v in (-4.6, 4.6): lathe(q(u, v-.6*np.sign(v)-.45, 2.55), [(0, 0), (2.5, 0), (2.5, .9), (1.9, .9), (1.9, .6), (.8, .6), (.8, 1.1), (0, 1.1)], IRON, 16, (0, 1, 0) if not turn else ax[1], .8)
     for v in (-3.1, 3.1): boxes(q(0, v, 4.6), ax, (10.8, 1., .9), WOOD, .25, .3)
     boxes(q(0, 0, 5.8), ax, (9.4, 5, .5), WOOD, .2, .2); [boxes(q(sd*11.4, 0, 4.7), ax, (.9, 1.7, 1.), IRON, .3, .7) for sd in (-1, 1)]
     for k in range(3):                                                                                              # boards, a little wider towards the top

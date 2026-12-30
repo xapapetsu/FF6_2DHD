@@ -45,7 +45,7 @@ namespace FF6TwoDHD
         readonly List<Pose> posed = new List<Pose>();
         readonly List<(Transform t, Vector3 p, bool shadow, Transform root, SpriteRenderer r)> placing = new List<(Transform, Vector3, bool, Transform, SpriteRenderer)>();
         readonly HashSet<int> ids = new HashSet<int>();
-        readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
+        readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly HashSet<int> gone = new HashSet<int>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
         const int GameMapLayer = 8, UpperMapLayer = 24, CeilingLayer = 25, EffectLayer = 17, PuffPictureLayer = 14;
         const float Tile = 16f;        // the game draws one unit per original pixel
         const float GroundZ = 250f;    // depth of the ground layer
@@ -238,7 +238,7 @@ namespace FF6TwoDHD
         /// </summary>
         void FindSprites()
         {
-            sprites.Clear(); roots.Clear(); taken.Clear(); signs.Clear();
+            sprites.Clear(); roots.Clear(); taken.Clear(); signs.Clear(); riders.Clear();
             var all = UObject.FindObjectsOfType<SpriteRenderer>();
             for (int i = 0; i < all.Length; i++)
             {
@@ -286,6 +286,29 @@ namespace FF6TwoDHD
             }
         }
 
+        // Who rides: the rider's drawing, and the place in the game's family tree where the mount's own drawings hang.
+        readonly Dictionary<int, Transform> riders = new Dictionary<int, Transform>(); readonly Dictionary<int, (float up, bool front)> seats = new Dictionary<int, (float, bool)>();
+
+        static Transform Seat(Transform t)
+        {
+            var u = t.parent; for (int n = 0; u != null && n < 4; u = u.parent, n++) if (u.gameObject.name.Contains("RideOnEntity")) return u.parent;
+            return null;
+        }
+
+        /// <summary>
+        /// The game draws a rider a little higher than the mount. That means "up in the saddle" and not "farther north", or the rider would stand behind the machine.
+        /// </summary>
+        void FindSeats()
+        {
+            seats.Clear(); if (riders.Count == 0) return;
+            foreach (var (t, shadow, _, r) in sprites)
+            {
+                if (t == null || shadow || !Seen(r) || !riders.TryGetValue(r.GetInstanceID(), out var seat) || seat == null) continue;
+                foreach (var (m, dark, _, q) in sprites)
+                    if (m != null && !dark && Seen(q) && m.parent == seat) { var a = t.position; var b = m.position; seats[r.GetInstanceID()] = (Mathf.Clamp(a.y - b.y, 0f, 40f), a.z <= b.z); break; }
+            }
+        }
+
         void Take(SpriteRenderer r)
         {
             int id = r.GetInstanceID(); if (taken.Contains(id) || (Plugin.SlowPeople.Value && !Seen(r))) return;
@@ -293,6 +316,7 @@ namespace FF6TwoDHD
             var m = r.sharedMaterial; var body = r.GetComponentInParent<Last.Entity.Field.FieldEntity>(); string look = m != null && m.shader != null ? m.shader.name : "";
             if (look == "" ? body == null : !look.StartsWith("Last/Sprites/Field")) return;
             if (body != null && body.TryCast<Last.Entity.Field.FieldInteractiveIcon>() != null) signs.Add(id);
+            var seat = Seat(r.transform); if (seat != null) riders[id] = seat;
             taken.Add(id); sprites.Add((r.transform, look == "" ? r.gameObject.name.Contains("Shadow") : look.EndsWith("ShadowShader"), body != null ? body.transform : null, r));
         }
 
@@ -312,10 +336,10 @@ namespace FF6TwoDHD
         {
             if (lookFrame == Time.frameCount) return; lookFrame = Time.frameCount;
             if (!Plugin.SlowPeople.Value && Crowd() != crowd) FindSprites();
-            faces.Clear(); leadRoot = null; float best = 90f; bool mine = false;
+            faces.Clear(); gone.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(); var o = gates ? fieldMain.transform.position : Vector3.zero;
             foreach (var (t, shadow, root, r) in sprites)
             {
-                if (shadow || !Seen(r)) continue; faces.Add(r); if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID())) continue;
+                if (shadow || !Seen(r)) continue; if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
@@ -406,7 +430,7 @@ namespace FF6TwoDHD
         /// </summary>
         void StandUp(Vector3 fwd, Vector3 eye)
         {
-            posed.Clear(); placing.Clear(); ids.Clear(); raised.Clear();
+            posed.Clear(); placing.Clear(); ids.Clear(); raised.Clear(); FindSeats();
             foreach (var (t, shadow, root, r) in sprites)
             {
                 if (t == null || !Seen(r)) continue;
@@ -422,9 +446,11 @@ namespace FF6TwoDHD
             float lean = Mathf.Clamp(Plugin.LeanBack.Value, 0f, 60f);
             float stretch = 1f / Mathf.Max(0.2f, Mathf.Cos((90f - lean - (world != null && world.Ready ? 90f - world.Pitch : Plugin.LandTilt.Value)) * Mathf.Deg2Rad)), feet = Plugin.FeetBelow.Value;
             var south = Quaternion.Euler(lean - 90f, 0f, 0f);
-            foreach (var (t, p, shadow, root, r) in placing)
+            foreach (var (t, drawn, shadow, root, r) in placing)
             {
+                var p = drawn; float seated = 0f, before = 0f; if (seats.TryGetValue(r.GetInstanceID(), out var s)) { seated = s.up; before = s.front ? 0.6f : -0.6f; p.y -= seated; }
                 if (shadow) { t.position = new Vector3(p.x, p.y, world != null && world.Ready ? GroundZ + 60f : GroundZ - 0.5f); continue; }      // rebuilt maps cast their own shadows
+                if (gone.Contains(r.GetInstanceID())) { t.position = new Vector3(p.x, p.y, GroundZ + 900f); continue; }                       // this one stands there in 3D
                 if (signs.Contains(r.GetInstanceID())) { HangSign(t, p, root, r, south, stretch, eye); continue; }
                 float order = Mathf.Clamp(GroundZ - p.z, -20f, 120f) * 0.02f;   // keep the game's own front-to-back order
                 t.rotation = south;
@@ -432,7 +458,7 @@ namespace FF6TwoDHD
                 if (up == null || !ids.Contains(up.GetInstanceID())) { var k = t.localScale; t.localScale = new Vector3(k.x, k.y * stretch, k.z); }
                 float foot = feet; if (Sparkles(r)) { foot += r.sprite.pivot.y / r.sprite.pixelsPerUnit + 2f; t.gameObject.layer = 0; raised.Add(t.gameObject); }      // the layer of the smoke is not drawn: see RaiseSmoke
                 float slid = Falling(t, p); var at = slid > 0f ? GroundAt(p.x + fieldMain.transform.position.x, p.y + fieldMain.transform.position.y + slid, p.z < UpperZ) : HeightOf(root, p); if (slid > 0f) at.up -= Parts.Drop(slid);
-                t.position = new Vector3(p.x, p.y + slid + at.north - Plugin.FeetSouth.Value, GroundZ - at.up - foot * stretch) - fwd * (order + Plugin.SpriteLift.Value);
+                t.position = new Vector3(p.x, p.y + slid + at.north - Plugin.FeetSouth.Value, GroundZ - at.up - foot * stretch) - fwd * (order + before + Plugin.SpriteLift.Value) + south * Vector3.up * (seated * stretch);
             }
         }
 
@@ -751,7 +777,7 @@ namespace FF6TwoDHD
                 {
                     if (t == null || shadow || !Seen(r)) continue; var p = t.position; if (Mathf.Abs(p.x - q.x) > 40f || Mathf.Abs(p.y - q.y) > 48f) continue;
                     string path = r.gameObject.name; int n = 0; for (var u = t.parent; u != null && n < 5; u = u.parent, n++) path = u.gameObject.name + "/" + path;
-                    b.AppendLine($"  near: '{path}' picture '{r.sprite.name}' {r.sprite.rect.width:F0}x{r.sprite.rect.height:F0} pivot {r.sprite.pivot.x:F0},{r.sprite.pivot.y:F0} at {p.x - q.x:F1},{p.y - q.y:F1},{p.z:F1} belongs to '{(root == null ? "nobody" : root.gameObject.name)}' at {(root == null ? default : root.position - q)} layer {r.gameObject.layer}");
+                    b.AppendLine($"  near: '{path}' picture '{r.sprite.name}' of '{(r.sprite.texture == null ? "" : r.sprite.texture.name)}' {r.sprite.rect.width:F0}x{r.sprite.rect.height:F0} pivot {r.sprite.pivot.x:F0},{r.sprite.pivot.y:F0} at {p.x - q.x:F1},{p.y - q.y:F1},{p.z:F1} belongs to '{(root == null ? "nobody" : root.gameObject.name)}' at {(root == null ? default : root.position - q)} layer {r.gameObject.layer}");
                 }
             });
             Part("renderers", () =>

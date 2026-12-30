@@ -1,6 +1,6 @@
-"""Writes what the mod needs beside the mine itself: how high people stand, and which movable parts belong to which chest or floor.  mine_heights.py <work folder> <worlds folder>/Map_30011_1"""
+"""Writes what the mod needs beside the mine itself: how high people stand, and which movable parts belong to which chest or floor.  mine_heights.py <work folder> <worlds folder>/<map name>"""
 import json, numpy as np, os, struct, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from mine_levels import *
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from mine_place import *
 work, dst = sys.argv[1:3]; S = {(c, r) for c, r, *_ in json.load(open(work+'/lanes.json'))}; T = np.array(sorted(S), int); out = np.zeros((2, COLS, ROWS*16), np.float32)
 for i in range(COLS):
     for r in range(ROWS):
@@ -11,5 +11,7 @@ for i in range(COLS):
 assert np.abs(out).max() < 300
 with open(dst+'.heights', 'wb') as f: f.write(b'F6H1'+struct.pack('<2i', COLS, ROWS)); f.write(np.round(out*100).astype('<i2').tobytes())
 with open(dst+'.parts', 'w', newline='\n') as f:
-    f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); [f.write('chest %d %d %d %d\n' % (X(c)+8, Y(r)+8, 2*i+1, 2*i+2)) for i, (c, r) in enumerate(CHESTS)]; f.write('floor %d %d 5 6\n' % (X(57), Y(8)+8))
+    f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); [f.write(q+'\n') for q in part_lines()]
+if 'SMOKE' in globals():                                                    # which of the game's own flames and smoke are not shown, see src/Smoke.cs
+    with open(dst+'.smoke', 'w', newline='\n') as f: [f.write(q+'\n') for q in SMOKE]
 print('heights', os.path.getsize(dst+'.heights'), 'bytes, from %.1f to %.1f' % (out.min(), out.max())); print(open(dst+'.parts').read())

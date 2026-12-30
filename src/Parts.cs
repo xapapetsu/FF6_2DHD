@@ -12,12 +12,13 @@ namespace FF6TwoDHD
     /// <summary>
     /// Things on a rebuilt map that look different once something has happened: the lid of a chest, a floor that breaks. The 3D map holds both looks, and this decides
     /// which one is drawn, by asking the game's own objects. The table is written by target/mine_heights.py or room_heights.py: what, place on the original map, part
-    /// before, part after. A door is a moving picture in the flat game just like the floor, but nobody falls through it.
+    /// before, part after. A door is a moving picture in the flat game just like the floor, but nobody falls through it. A gate is a drawing that the game takes away;
+    /// its line ends with a piece of the drawing's name or with the size of its picture. The 3D gate stands as long as the drawing is there, and the drawing itself is not shown.
     /// </summary>
     public sealed class Parts
     {
-        sealed class Part { public bool Chest, Door; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
-        readonly List<Part> parts = new List<Part>(); float next; int sent = -1;
+        sealed class Part { public bool Chest, Door, Gate; public string Name; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
+        readonly List<Part> parts = new List<Part>(); float next; int sent = -1; bool gates;
 
         /// <summary>Null when nothing on the map can change.</summary>
         public static Parts Load(string file)
@@ -27,10 +28,10 @@ namespace FF6TwoDHD
             foreach (var line in File.ReadAllLines(file))
             {
                 var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue;
-                if (a.Length != 5 || (a[0] != "chest" && a[0] != "floor" && a[0] != "door")) throw new InvalidDataException(file + ": " + line);
-                var p = new Part { Chest = a[0] == "chest", Door = a[0] == "door", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
+                if (a.Length != (a[0] == "gate" ? 6 : 5) || (a[0] != "chest" && a[0] != "floor" && a[0] != "door" && a[0] != "gate")) throw new InvalidDataException(file + ": " + line);
+                var p = new Part { Chest = a[0] == "chest", Door = a[0] == "door", Gate = a[0] == "gate", Name = a[0] == "gate" ? a[5] : "", Done = a[0] == "gate", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
                 if (p.Before < 1 || p.Before > 15 || p.After < 1 || p.After > 15) throw new InvalidDataException(file + ": parts go from 1 to 15: " + line);
-                s.parts.Add(p);
+                s.parts.Add(p); s.gates |= p.Gate;
             }
             return s;
         }
@@ -41,7 +42,7 @@ namespace FF6TwoDHD
             if (Time.unscaledTime >= next)
             {
                 next = Time.unscaledTime + 1f; bool search = false;
-                foreach (var p in parts) search |= p.Chest ? p.Box == null : p.Moving == null;
+                foreach (var p in parts) search |= !p.Gate && (p.Chest ? p.Box == null : p.Moving == null);
                 if (search)
                 {
                     foreach (var b in UObject.FindObjectsOfType<Box>()) { var p = Nearest(place(b.transform.position), 14f); if (p != null) p.Box = b; }
@@ -49,7 +50,7 @@ namespace FF6TwoDHD
                     foreach (var m in UObject.FindObjectsOfType<Moving>())      // a house can have more of them than parts, so every part looks for its nearest
                     {
                         var at = place(m.transform.position);
-                        foreach (var p in parts) if (!p.Chest) { float d = Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y); if (d < (near.TryGetValue(p, out float best) ? best : 60f)) { near[p] = d; p.Moving = m; } }
+                        foreach (var p in parts) if (!p.Chest && !p.Gate) { float d = Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y); if (d < (near.TryGetValue(p, out float best) ? best : 60f)) { near[p] = d; p.Moving = m; } }
                     }
                 }
             }
@@ -57,10 +58,23 @@ namespace FF6TwoDHD
             foreach (var p in parts)
             {
                 if (p.Chest) { if (p.Box != null) p.Done = p.Box.isOpen; }
-                else if (p.Moving != null) p.Done = p.Moving.IsPlaying || p.Moving.GetElapsedFrame() > 0;
+                else if (!p.Gate && p.Moving != null) p.Done = p.Moving.IsPlaying || p.Moving.GetElapsedFrame() > 0;
                 hide |= 1 << (p.Done ? p.Before : p.After);
             }
             if (hide == sent) return -1; sent = hide; return hide;
+        }
+
+        /// <summary>Call once a picture, before asking about its drawings. False: this map has no gates.</summary>
+        public bool AskGates() { if (gates) foreach (var p in parts) if (p.Gate) p.Done = true; return gates; }
+
+        /// <summary>Most of the game's drawings are only called "Default_00", so a gate can also be known by the size of its picture, such as 48x48.</summary>
+        static bool Is(Sprite s, string name) => s.name.Contains(name) || (s.texture != null && s.texture.name.Contains(name)) || $"{s.rect.width:F0}x{s.rect.height:F0}" == name;
+
+        /// <summary>Is this visible drawing, which stands there on the original map, a gate that we have in 3D?</summary>
+        public bool IsGate(SpriteRenderer r, Vector2 at)
+        {
+            foreach (var p in parts) if (p.Gate && Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y) < 34f && Is(r.sprite, p.Name)) { p.Done = false; return true; }
+            return false;
         }
 
         /// <summary>
@@ -70,7 +84,7 @@ namespace FF6TwoDHD
         public bool OnHole(Vector2 at, out float middle)
         {
             middle = 0f;
-            foreach (var p in parts) if (!p.Chest && !p.Door && p.Done && Mathf.Abs(at.x - p.X) < 14f && at.y > p.Y - 10f && at.y < p.Y + 2f) { middle = p.Y; return true; }
+            foreach (var p in parts) if (!p.Chest && !p.Door && !p.Gate && p.Done && Mathf.Abs(at.x - p.X) < 14f && at.y > p.Y - 10f && at.y < p.Y + 2f) { middle = p.Y; return true; }
             return false;
         }
         /// <summary>How deep somebody is after sliding that far: slow at first, then faster, 100 units after three tiles.</summary>
@@ -85,7 +99,7 @@ namespace FF6TwoDHD
         public string Report(Func<Vector3, Vector2> place)
         {
             var t = "hidden now " + Convert.ToString(Math.Max(sent, 0), 2);
-            foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : p.Door ? "door" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Moving != null)} changed {p.Done}";
+            foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : p.Door ? "door" : p.Gate ? "gate" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Gate ? !p.Done : p.Moving != null)} changed {p.Done}";
             foreach (var b in UObject.FindObjectsOfType<Box>()) t += $"\n  game chest at {place(b.transform.position)} object {(b.Property == null ? -1 : b.Property.ObjectId)} open {b.isOpen}";
             foreach (var m in UObject.FindObjectsOfType<Moving>()) t += $"\n  game moving tiles at {place(m.transform.position)} raw {m.transform.position} object {(m.Property == null ? -1 : m.Property.ObjectId)} playing {m.IsPlaying} frame {m.GetElapsedFrame()} key '{m.GetCurrentAnimKey()}'";
             return t;

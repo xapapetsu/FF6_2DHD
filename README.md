@@ -23,6 +23,10 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|
 | ![The mine's entrance](docs/narshe_mine_entrance.jpg) | ![Stairs and a bridge in the mine](docs/narshe_mine_stairs.jpg) |
 
+| The rail mine: the way in | The rail mine: the crossing | The rail mine: the gate |
+|---|---|---|
+| ![The snowy way into the rail mine](docs/narshe_rail_mine_way_in.jpg) | ![The crossing of the rails](docs/narshe_rail_mine_crossing.jpg) | ![The gate in front of the first boss](docs/narshe_rail_mine_gate.jpg) |
+
 | Arvis's house |
 |---|
 | ![The inside of Arvis's house](docs/narshe_arvis_house.jpg) |
@@ -48,12 +52,13 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | Narshe mine, the first part (map 317) | Fully built in 3D: stairs, bridges, chests that open, the floor that breaks under Terra. Tried in the game: both chests, random battles, saving, the story scene, and the exits to the town and to the next part of the mine. The parts behind it still look like the original |
 | Arvis's house (map 17) | Fully built in 3D: hall, fireplace room and bedroom, with moonlight through the windows and doors that open. Tried in the game: walking through all rooms, both doors, the scene with the guards at the front door, and the way out of the back door into the town |
 | The other 13 interiors of Narshe (maps 4 to 16): school with three lesson rooms, inn, five shops, elder's house, old man's house, treasure house | Fully built in 3D, with counters, stairs, doors and chests that open. Tried in the game: every room was entered, plus the stairs, the inn's and the elder's inner doors, one chest, buying menu, and leaving and entering from the town |
-| The upper end of Narshe (map 18) | Fully built in 3D, with real heights: railway, corner houses, rope bridge, long stairs, the big mine gate and three more ways into the mine. Tried in the game: the whole way from the town to the cliffs, over and under the rope bridge, the long stairs, the big gate and one of the three doors. The mine behind them still looks like the original |
+| The upper end of Narshe (map 18) | Fully built in 3D, with real heights: railway, corner houses, rope bridge, long stairs, the big mine gate and three more ways into the mine. Tried in the game: the whole way from the town to the cliffs, over and under the rope bridge, the long stairs, the big gate and one of the three doors. Behind the big gate lies the rail mine; behind the three doors the mine still looks like the original |
+| The rail mine behind the big gate (map 323) | Fully built in 3D, with real heights: snowy way in, short tunnel, crossing with turn plates, side tunnel and the hall with the wooden gate. Tried in the game with the opening's three armours: the whole way up to the gate, breaking it open, the scene with the guard and the start of the first boss fight; also one random battle with Terra alone. Not tried: the side tunnel, winning the boss fight and the scene after it |
 | Moogle cave (map 318) | Built in 3D, with two doorways into the rock. Tried in the game in its real place: both doorways and the path from the lower room up to the hall. That path runs behind the rock for a few steps, where people are out of sight. Not tried: the story scenes and the moogle battle |
 | Narshe Cliffs | An older 3D version with simpler lighting |
-| The rest of the mine (maps 319 to 327) | Not built yet: the original flat map, tilted |
+| The rest of the mine (maps 319 to 322 and 324 to 327) | Not built yet: the original flat map, tilted |
 | Everywhere else | The original flat map, tilted |
-| Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, winning, losing, and switching the 3D view during a fight. Not tried: several heroes, back attacks, bosses |
+| Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, winning, losing, and switching the 3D view during a fight. The first boss fight with its three armours was only seen up to its first line of dialogue. Not tried: back attacks, and any fight with several heroes or a boss to its end |
 | All other battle backgrounds | The original flat picture |
 
 Known gaps: the town's doors do not open, and save points are still the original's small sparkle, now with real light.
@@ -75,7 +80,7 @@ You need Windows, the game, and:
 - Blender (made with 5.3), Python with `numpy` and `opencv-python`, and Git Bash
 
 1. Build the renderer: `native\build.cmd`
-2. Build the town, the mine and the houses, in Git Bash. The town, its upper end and the mine take one to two minutes each, a house a few seconds, the battlefields half a minute; together they write about 1.1 GB to `worlds/`:
+2. Build the town, the mine and the houses, in Git Bash. The town, its upper end and the mine take one to two minutes each, the rail mine and the battlefields half a minute, a house a few seconds; together they write about 1.2 GB to `worlds/`:
    ```bash
    export FF6_GAME="<your game folder>"
    export FF6_MAPS="<an empty folder for work files>"
@@ -84,12 +89,13 @@ You need Windows, the game, and:
    bash target/town_build.sh
    PLACE=upper bash target/town_build.sh
    bash target/mine_build.sh
+   MINE=rail bash target/mine_build.sh
    for house in arvis school lesson1 lesson2 lesson3 inn weapons smith relics items armour elder oldman treasure; do
      bash target/house_build.sh $house
    done
    bash target/battle_build.sh 09 10 18
    ```
-   Every line that starts with `CHECK` must end in 0 or "none".
+   Every line that starts with `CHECK` must end in 0 or "none", except `CHECK walkway done`, which only counts what was looked at.
 3. Build the mod and copy it into the game: `.\build.ps1 -GameDir "<your game folder>"`
 
 The moogle cave cannot be built from this repository alone yet: some of its input files came from one-off scripts that are not in here.
@@ -112,7 +118,7 @@ Settings are in `BepInEx\config\ff6.twodhd.test.cfg`.
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
 - `src/` is the mod. It finds the player, the other people and the camera, and lifts them to the height of the 3D ground.
 - `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly. In a fight (`src/Battle.cs`) it draws the 3D place where the game would show its flat background picture.
-- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together. The `mine_` scripts do the same for the mine. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave and the rail tunnel for fights, and `battle_street.py` the street.
+- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together. The `mine_` scripts do the same for the mine: `mine_levels.py` and `mine_parts.py` hold what belongs to its first part, `rail_levels.py` and `rail_parts.py` what belongs to the rail mine. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave and the rail tunnel for fights, and `battle_street.py` the street.
 - The build checks itself: nothing may stand where people walk, houses may not cut through each other, and it counts the tiles where scenery hides a person.
 - `tools/` reads map layouts from the installed game and holds helpers for testing.
 
