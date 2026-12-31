@@ -15,7 +15,7 @@ namespace FF6TwoDHD
     {
         sealed class Ramp { public string Name; public float From, To, Seconds, Time; public int Born; }
         static readonly Dictionary<string, float> now = new Dictionary<string, float>(); static readonly List<Ramp> ramps = new List<Ramp>(); static readonly float[] mood = new float[8]; static MeshRenderer hidden;
-        static bool on, ready, failed; static float strength, phase; static int said;
+        static bool on, ready, failed, ours; static float strength, phase; static int said;
 
         public static void Start()
         {
@@ -26,14 +26,14 @@ namespace FF6TwoDHD
         static float Get(string name) => now.TryGetValue(name, out float v) ? v : 0f;
 
         [HarmonyPatch(typeof(Filters), nameof(Filters.UseScreenEffectFilter)), HarmonyPostfix]
-        static void Use(Effect __0)
+        static void Use(Filters __instance, Effect __0)
         {
             try
             {
                 if (__0 == null) return; int frame = Time.frameCount; ramps.RemoveAll(r => r.Born != frame); now.Clear(); on = true;      // the game asks for the fades that belong to this effect just before it switches it on
                 now["use_raster"] = __0.use_raster ? 1f : 0f; now["use_wave"] = __0.use_wave ? 1f : 0f; now["raster_time_scale"] = __0.raster_time_scale; now["frequency"] = __0.frequency; now["amplitude"] = __0.amplitude;
                 now["sepia_ratio"] = __0.sepia_ratio; now["vignette_scale"] = __0.vignette_scale; now["blur_ratio"] = __0.blur_ratio; now["saturation_value"] = __0.apply_change_saturation ? __0.saturation_value : 1f;
-                foreach (var r in ramps) now[r.Name] = r.From; var t = "on"; foreach (var v in now) t += $" {v.Key} {v.Value}"; Say(t);
+                foreach (var r in ramps) now[r.Name] = r.From; var t = "on"; foreach (var v in now) t += $" {v.Key} {v.Value}"; Say(t); Hide(__instance);      // at once, or the flat map would be seen for one picture
             }
             catch (Exception e) { Failed(e); }
         }
@@ -49,12 +49,18 @@ namespace FF6TwoDHD
         static void Stop() { if (on) Say("off"); on = false; }
 
         static void Failed(Exception e) { failed = true; Show(); Plugin.L.LogError("memories: " + e); }
+        /// <summary>The game's own picture of the map stays unseen. Called again right before the map is drawn, because the game may bring it on at any time.</summary>
+        public static void Hide(Filters filters)
+        {
+            if (!ours || !on || failed) return;
+            try { var m = filters?.screenEffectFilter?.meshRenderer; if (m != null && m.enabled) { m.enabled = false; hidden = m; } } catch (Exception e) { Failed(e); }
+        }
         static void Show() { if (hidden != null) hidden.enabled = true; hidden = null; }
 
         /// <summary>Once a picture, before anything is drawn. own: the 3D map is there and is being shown.</summary>
         public static void Tick(Filters filters, Fx fx, bool own)
         {
-            if (!ready || failed) return;
+            if (!ready || failed) return; ours = own;
             try
             {
                 float step = Mathf.Min(Time.deltaTime, 0.05f); for (int i = ramps.Count - 1; i >= 0; i--) { var r = ramps[i]; r.Time += step; float k = r.Seconds <= 0f ? 1f : Mathf.Clamp01(r.Time / r.Seconds); now[r.Name] = Mathf.Lerp(r.From, r.To, k); if (k >= 1f) ramps.RemoveAt(i); }

@@ -66,7 +66,7 @@ def street_lights():                                                           #
     for x, y in LIGHTS: z = surf_(x, y); beam(P(x, y, z-3), P(x, y, z+30), 2.4, 2.4, tone=.5); lantern(P(x, y+2.6, z+27), 6.2e4, 2.)
 LIGHTS = [(128, -455), (212, -330), (330, -500), (392, -392), (468, -300), (520, -470), (640, -372), (700, -520), (806, -420), (900, -330), (60, -350), (470, -150), (610, -200), (330, -210), (440, 40)]
 def things():
-    reseed(5); S.bridge(); G.name('lantern'); x, y = 583, 313; z = surf_(x, y); beam(P(x, y, z-4), P(x, y, z+36), 2.3, 2.3, tone=.6); beam(P(x+2, y+.1, z+33), P(x-11, y+.1, z+33.6), 1.7, 1.9, tone=.6); beam(P(x, y, z+25), P(x-7, y, z+32.4), 1.3, 1.3, tone=.4); lantern(P(x-9, y, z+25.8), 2.4e4, 3.4); pad(P(x, y, z-.4), 3.6, 3.2, 1.2)
+    reseed(5); S.bridge(); G.name('lantern'); x, y = 595, 306; z = surf_(x, y); beam(P(x, y, z-4), P(x, y, z+36), 2.3, 2.3, tone=.6); beam(P(x+2, y+.1, z+33), P(x-11, y+.1, z+33.6), 1.7, 1.9, tone=.6); beam(P(x, y, z+25), P(x-7, y, z+32.4), 1.3, 1.3, tone=.4); lantern(P(x-9, y, z+25.8), 2.4e4, 3.4); pad(P(x, y, z-.4), 3.6, 3.2, 1.2)
     G.name('branch'); wilds.branch(276, 249)
     G.name('town'); houses(); reseed(6); street_lights(); G.name('trestles')
     for x0, x1, y, up in ((36, 128, -405, 30), (232, 330, -452, 26), (560, 664, -430, 30), (690, 800, -300, 26), (120, 214, -262, 24), (842, 940, -470, 26)): trestle(x0, x1, y, max(surf_(x0, y-8), surf_(x1, y-8))+up*.4)

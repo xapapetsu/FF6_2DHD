@@ -21,7 +21,7 @@ for %%f in (bin\*.log) do findstr /c:"error" "%%f"
 del /q bin\*.bad & exit /b 1)
 set /a N=0
 for %%f in (bin\*.ok) do set /a N+=1
-if %N% lss 25 (set /a TRIES+=1 & if %TRIES% geq 180 (echo the shaders take too long& exit /b 1) else (ping -n 2 127.0.0.1 >nul & goto wait))
+if %N% lss 25 (set /a TRIES+=1 & if %TRIES% geq 420 (echo the shaders take too long& exit /b 1) else (ping -n 2 127.0.0.1 >nul & goto wait))
 cl /nologo /O2 /MT /W3 /EHsc /D_CRT_SECURE_NO_WARNINGS /Ibin /LD ff6fx.cpp /Fobin\ff6fx.obj /Febin\ff6fx.dll d3d11.lib || exit /b 1
 cl /nologo /O2 /MT /W3 /EHsc /D_CRT_SECURE_NO_WARNINGS try.cpp /Fobin\try.obj /Febin\try.exe d3d11.lib d3dcompiler.lib || exit /b 1
 cl /nologo /O2 /MT /W3 /EHsc /D_CRT_SECURE_NO_WARNINGS try_world.cpp /Fobin\try_world.obj /Febin\try_world.exe d3d11.lib d3dcompiler.lib || exit /b 1

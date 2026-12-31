@@ -17,17 +17,26 @@ namespace FF6TwoDHD
     /// its line ends with a piece of the drawing's name or with the size of its picture. The 3D gate stands as long as the drawing is there, and the drawing itself is not shown.
     /// "slide part x y east south up seconds" moves a part for as long as the game's own moving picture at x y shows something else than its first frame, such as the rock before a hidden way out.
     /// "pull part x y z, axis x y z, degrees, east south up, person x y, pose" turns a part (a lever) around an axis and slides it (its chain) when somebody at that place takes this pose, until the map is left.
+    /// "swing part x y, hinge x y z, degrees, seconds, reach" is a door outside that turns on its hinge while the game's own door at x y stands open, and closes behind whoever came out of the house. All doors
+    /// of a town can be the same part: only what is not further from the hinge than its reach turns with it. "spin part x y z, axis x y z, degrees a second, reach" is a wheel that never stops, "chain part x y z, way x y z, units a second, reach"
+    /// a chain that runs for ever: its links are as far apart as the way is long. The renderer moves sixteen things at a time, so a map can have more wheels than that: only those near the player turn.
+    /// "fall x, from y, to y, height, speed (units a second), pose": the flat game shows a fall as a slide down the map from one y to the other; in 3D whoever does that in this pose drops from the height onto the second place.
     /// "glow x y size" names a drawing that glows from inside, such as the frozen esper. "light name colour" names drawings that wander about and shine on everything near them: colour 1 is pale, 2 is golden.
     /// </summary>
     public sealed class Parts
     {
         sealed class Part { public bool Chest, Door, Gate; public string Name; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
-        readonly List<Part> parts = new List<Part>(); float next; int sent = -1; bool gates; readonly List<(float X, float Y, string Size)> glows = new List<(float, float, string)>(); readonly List<(string Name, int Colour)> lights = new List<(string, int)>();
+        readonly List<Part> parts = new List<Part>(); float next; int sent = -1, sorted = -1; bool gates; readonly List<(float X, float Y, string Size)> glows = new List<(float, float, string)>(); readonly List<(string Name, int Colour)> lights = new List<(string, int)>();
 
-        sealed class Mover { public int Part; public bool Pull, Met, On; public Vector2 At; public Vector3 Pivot, Axis, Shift; public float Angle, Seconds, T; public string Pose; public Moving Moving; public Person Who; }
+        sealed class Mover { public int Part; public bool Pull, Swing, Spin, Chain, Met, On; public Vector2 At; public Vector3 Pivot, Axis, Shift; public float Angle, Seconds, T, Reach, Until, Far; public string Pose; public Moving Moving; public Person Who; }
+        sealed class Fall { public float X, From, To, Height, Speed, Y, T; public string Pose; public int Frame = -9; }
+        readonly List<Fall> falls = new List<Fall>(); public bool HasFalls => falls.Count > 0;
+        readonly List<Moving> tiles = new List<Moving>(); readonly List<Box> boxes = new List<Box>(); readonly List<(Person p, Transform t)> persons = new List<(Person, Transform)>(); int met = -1; float nextMeet;
         sealed class Bed { public Vector2 At; public Vector3 Feet; public float Back, T, Since; public int Empty, Full, Who, Frame; public Vector2 Last; }
         readonly List<Bed> beds = new List<Bed>(); readonly Dictionary<int, (int frame, Vector2 at)> beside = new Dictionary<int, (int, Vector2)>(); public bool HasBeds => beds.Count > 0;
-        readonly List<Mover> movers = new List<Mover>(); readonly float[] moves = new float[48]; float nextMover, born = -1f; public bool HasMovers => movers.Count > 0;
+        public const int Most = 16; readonly List<Mover> movers = new List<Mover>(); int fixedOnes; List<Mover> near = new List<Mover>(); readonly List<Mover> shown = new List<Mover>();
+        /// <summary>The doors that stand open right now: the middle of the threshold on the original map, its height, and how far they are open. Light falls out of them.</summary>
+        public readonly List<(Vector3 at, float open)> Open = new List<(Vector3, float)>(); readonly float[] moves = new float[Most * 12]; float born = -1f, lastY = -1e9f; public bool HasMovers => movers.Count > 0;
 
         /// <summary>Null when nothing on the map can change.</summary>
         public static Parts Load(string file)
@@ -40,38 +49,86 @@ namespace FF6TwoDHD
                 if (a[0] == "bed" && a.Length == 8) { s.beds.Add(new Bed { At = new Vector2(float.Parse(a[1], c), float.Parse(a[2], c)), Empty = int.Parse(a[3], c), Full = int.Parse(a[4], c), Feet = new Vector3(float.Parse(a[1], c), float.Parse(a[5], c), float.Parse(a[6], c)), Back = float.Parse(a[7], c) }); continue; }
                 if (a[0] == "slide" && a.Length == 8) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), 0f), Shift = new Vector3(float.Parse(a[4], c), -float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.right, Seconds = Mathf.Max(0.05f, float.Parse(a[7], c)) }); continue; }
                 if (a[0] == "pull" && a.Length == 15) { var f = new float[13]; for (int i = 1; i < 14; i++) f[i - 1] = float.Parse(a[i], c); s.movers.Add(new Mover { Part = (int)f[0], Pull = true, Pivot = new Vector3(f[1], f[2], f[3]), Axis = new Vector3(f[4], f[5], f[6]).normalized, Angle = f[7] * Mathf.Deg2Rad, Shift = new Vector3(f[8], -f[9], f[10]), At = new Vector2(f[11], f[12]), Pose = a[14], Seconds = 0.52f }); continue; }
+                if (a[0] == "swing" && a.Length == 10) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Swing = true, At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[4], c), float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.forward, Angle = float.Parse(a[7], c) * Mathf.Deg2Rad, Seconds = Mathf.Max(0.05f, float.Parse(a[8], c)), Reach = float.Parse(a[9], c) }); continue; }
+                if (a[0] == "spin" && a.Length == 10) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Spin = true, Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), float.Parse(a[4], c)), Axis = new Vector3(float.Parse(a[5], c), float.Parse(a[6], c), float.Parse(a[7], c)).normalized, Angle = float.Parse(a[8], c) * Mathf.Deg2Rad, Reach = float.Parse(a[9], c), Seconds = 1f }); continue; }
+                if (a[0] == "chain" && a.Length == 10) { var way = new Vector3(float.Parse(a[5], c), float.Parse(a[6], c), float.Parse(a[7], c)); s.movers.Add(new Mover { Part = int.Parse(a[1], c), Spin = true, Chain = true, Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), float.Parse(a[4], c)), Axis = Vector3.right, Shift = way, Angle = float.Parse(a[8], c) / way.magnitude, Reach = float.Parse(a[9], c), Seconds = 1f }); continue; }
+                if (a[0] == "fall" && a.Length == 7) { s.falls.Add(new Fall { X = float.Parse(a[1], c), From = float.Parse(a[2], c), To = float.Parse(a[3], c), Height = float.Parse(a[4], c), Speed = float.Parse(a[5], c), Pose = a[6] }); continue; }
                 if (a.Length != (a[0] == "gate" ? 6 : 5) || (a[0] != "chest" && a[0] != "floor" && a[0] != "door" && a[0] != "gate")) throw new InvalidDataException(file + ": " + line);
                 var p = new Part { Chest = a[0] == "chest", Door = a[0] == "door", Gate = a[0] == "gate", Name = a[0] == "gate" ? a[5] : "", Done = a[0] == "gate", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
                 if (p.Before < 1 || p.Before > 15 || p.After < 1 || p.After > 15) throw new InvalidDataException(file + ": parts go from 1 to 15: " + line);
                 s.parts.Add(p); s.gates |= p.Gate;
             }
-            if (s.movers.Count > 4) throw new InvalidDataException(file + ": only four parts can move"); return s;
+            s.fixedOnes = s.movers.FindAll(m => !m.Spin && !m.Swing).Count; s.movers.Sort((m, n) => (m.Spin || m.Swing ? 1 : 0) - (n.Spin || n.Swing ? 1 : 0)); if (s.fixedOnes > 8) throw new InvalidDataException(file + ": only 8 parts can slide or be pulled"); s.near = s.movers.GetRange(s.fixedOnes, s.movers.Count - s.fixedOnes); return s;
+        }
+
+        /// <summary>The game keeps a list of everything on the map that can change. It is read when it has grown or shrunk, and once in a while.</summary>
+        void Meet()
+        {
+            float now = Time.unscaledTime; var list = Last.Management.EntityManager.Instance?.registerEntityList; int n = list == null ? 0 : list.Count; if (n == met && now < nextMeet) return;
+            long from = Cost.Start(); met = n; nextMeet = now + 3f; tiles.Clear(); boxes.Clear(); persons.Clear();
+            for (int i = 0; i < n; i++)
+            {
+                var e = list[i]; if (e == null) continue; var m = e.TryCast<Moving>(); if (m != null) { tiles.Add(m); continue; } var b = e.TryCast<Box>(); if (b != null) { boxes.Add(b); continue; } var p = e.TryCast<Person>(); if (p != null) persons.Add((p, p.transform));
+            }
+            Cost.Stop("things that can change", from);
         }
 
         /// <summary>
-        /// Where the moving parts are right now, for Fx.Move, or null when nothing on this map moves. toFile: from a place on the original map to the 3D map's own numbers.
-        /// Whatever has already happened when the map appears is there at once; only what happens while we look is seen moving.
+        /// Where the moving parts are right now, for Fx.Move, or null when nothing on this map moves. toFile: from a place on the original map to the 3D map's own numbers. player: where the player is on the original map.
+        /// Whatever has already happened when the map appears is there at once; only what happens while we look is seen moving. count: how many parts there are.
         /// </summary>
-        public float[] Moves(Func<Vector3, Vector2> place, Func<Vector2, Vector2> toFile)
+        public float[] Moves(Func<Vector3, Vector2> place, Func<Vector2, Vector2> toFile, Vector2 player, out int count)
         {
-            if (movers.Count == 0) return null; float now = Time.unscaledTime; if (born < 0f) born = now; bool search = false;
-            foreach (var m in movers) search |= m.Pull ? !m.On && m.Who == null : m.Moving == null;
-            if (search && now >= nextMover)
+            count = 0; if (movers.Count == 0) return null; float now = Time.unscaledTime; bool begins = born < 0f; if (begins) born = now; Meet();
+            foreach (var m in movers)
             {
-                nextMover = now + 0.1f; var tiles = UObject.FindObjectsOfType<Moving>(); 
-                foreach (var m in movers) if (!m.Pull && m.Moving == null) { float best = 60f; foreach (var t in tiles) { var at = place(t.transform.position); float d = Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y - m.At.y); if (d < best) { best = d; m.Moving = t; } } }
-                bool pull = false; foreach (var m in movers) pull |= m.Pull && !m.On;
-                if (pull) foreach (var p in UObject.FindObjectsOfType<Person>()) { var at = place(p.transform.position); foreach (var m in movers) if (m.Pull && !m.On && m.Who == null && Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y - m.At.y) < 20f && (p.GetCurrentAnimKey() ?? "") == m.Pose) { m.Who = p; m.On = true; } }
+                if (m.Spin || m.Pull || m.Moving != null) continue;
+                float best = m.Swing ? 20f : 60f, up = m.Swing ? 32f : 0f; foreach (var t in tiles) { if (t == null) continue; var at = place(t.transform.position); float d = Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y + up - m.At.y);      // a door's tiles have their middle two rows above its step
+                    if (d < best) { best = d; m.Moving = t; } }
             }
-            float step = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-            for (int i = 0; i < movers.Count; i++)
+            foreach (var m in movers)
             {
-                var m = movers[i]; if (!m.Pull && m.Moving != null) { m.On = m.Moving.IsPlaying || m.Moving.GetElapsedFrame() > 0; if (!m.Met) { m.Met = true; m.T = m.On ? 1f : 0f; } }
+                if (!m.Pull || m.On) continue;
+                foreach (var (p, t) in persons) { if (p == null || t == null) continue; var at = place(t.position); if (Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y - m.At.y) < 20f && (p.GetCurrentAnimKey() ?? "") == m.Pose) { m.Who = p; m.On = true; break; } }
+            }
+            float step = Mathf.Min(Time.unscaledDeltaTime, 0.05f); Open.Clear(); bool north = player.y < lastY - 0.01f; lastY = player.y;
+            foreach (var m in movers)
+            {
+                if (m.Spin) continue;
+                if (m.Swing && begins && Mathf.Abs(player.x - m.At.x) < 10f && player.y > m.At.y - 4f && player.y < m.At.y + 48f) { m.Met = true; m.T = 1f; m.Until = now + 1.1f; }      // somebody has just come out of this door
+                if (!m.Pull && m.Moving != null) { m.On = m.Moving.IsPlaying || m.Moving.GetElapsedFrame() > 0; if (!m.Met) { m.Met = true; m.T = m.On ? 1f : 0f; } }
                 if (m.Pull && m.On && !m.Met) { m.Met = true; if (now - born < 0.35f) m.T = 1f; }
-                m.T = Mathf.MoveTowards(m.T, m.On ? 1f : 0f, step / m.Seconds); float k = m.Pull ? Swing(m.T) : m.T * m.T * (3f - 2f * m.T); int o = i * 12; var at = toFile(new Vector2(m.Pivot.x, m.Pivot.y));
-                moves[o] = at.x; moves[o + 1] = at.y; moves[o + 2] = m.Pivot.z; moves[o + 3] = m.Part; moves[o + 4] = m.Axis.x; moves[o + 5] = m.Axis.y; moves[o + 6] = m.Axis.z; moves[o + 7] = m.Angle * k; moves[o + 8] = m.Shift.x * k; moves[o + 9] = m.Shift.y * k; moves[o + 10] = m.Shift.z * k;
+                if (m.Swing && north && Mathf.Abs(player.x - m.At.x) < 10f && player.y < m.At.y + 22f && player.y > m.At.y - 12f) m.Until = now + 0.6f;                      // or goes in
+                if (m.Swing && Steps.Tell != null && (m.On || m.T > 0f)) Steps.Tell($"door,{Time.frameCount},{now:F3},{m.At.x:F0},{m.At.y:F0},{m.On},{m.T:F2},{player.y:F1}");
+                m.T = Mathf.MoveTowards(m.T, m.On || now < m.Until ? 1f : 0f, step / (m.Swing && !m.On ? m.Seconds * 2f : m.Seconds));
+                if (m.Swing && m.T > 0f) Open.Add((new Vector3(m.At.x, m.Pivot.y, m.Pivot.z), Soft(m.T)));
             }
+            // What slides or is pulled keeps its place in the list. The rest is filled up with open doors and with the wheels around the player.
+            shown.Clear(); for (int i = 0; i < fixedOnes; i++) shown.Add(movers[i]);
+            foreach (var m in near) m.Far = m.Swing ? (m.T > 0f ? -1f : 1e9f) : new Vector2(m.Pivot.x - player.x, (m.Pivot.y - player.y) * 0.8f).sqrMagnitude; near.Sort((m, n) => m.Far.CompareTo(n.Far));
+            foreach (var m in near) if (shown.Count < Most && m.Far < 1e9f) shown.Add(m);
+            count = shown.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var m = shown[i]; float k = m.Spin ? 1f : m.Pull ? Swing(m.T) : Soft(m.T), turn = m.Angle * k; if (m.Chain) { k = m.Angle * now % 1f; turn = 0f; } else if (m.Spin) turn = m.Angle * (now % (Mathf.PI * 2f / Mathf.Max(0.01f, Mathf.Abs(m.Angle))));
+                int o = i * 12; var to = toFile(new Vector2(m.Pivot.x, m.Pivot.y)); moves[o] = to.x; moves[o + 1] = to.y; moves[o + 2] = m.Pivot.z; moves[o + 3] = m.Part + m.Reach * 0.001f; moves[o + 4] = m.Axis.x; moves[o + 5] = m.Axis.y; moves[o + 6] = m.Axis.z; moves[o + 7] = turn; moves[o + 8] = m.Shift.x * k; moves[o + 9] = m.Shift.y * k; moves[o + 10] = m.Shift.z * k; moves[o + 11] = m.Swing || m.Spin ? 1f : 0f;
+            }
+            for (int i = count; i < last; i++) Array.Clear(moves, i * 12, 12); int all = Math.Max(count, last); last = count; count = all;      // a place that is free again has to be handed over once more, empty
             return moves;
+        }
+        int last; static float Soft(float t) => t * t * (3f - 2f * t);
+
+        /// <summary>Is somebody at this place falling in from above? south: how much further down the map they will land; up: how high above that place they are.</summary>
+        public bool Drops(Vector2 at, Func<string> pose, out float south, out float up)
+        {
+            south = up = 0f;
+            foreach (var f in falls)
+            {
+                if (Mathf.Abs(at.x - f.X) >= 5f || at.y <= f.From - 10f || at.y >= f.To - 0.5f || (pose() ?? "") != f.Pose) continue; int frame = Time.frameCount; float now = Time.unscaledTime;
+                if (frame - f.Frame > 3) f.Y = at.y; else if (frame != f.Frame) { float dt = Mathf.Min(now - f.T, 0.05f); f.Y = Mathf.Min(f.Y + f.Speed * dt + (at.y - f.Y) * Mathf.Min(1f, 4f * dt), f.To); }      // the game moves them in jerks, tile by tile. A fall has none
+                f.Frame = frame; f.T = now; float k = Mathf.Clamp01((f.Y - f.From) / (f.To - f.From)); south = f.To - at.y; up = f.Height * (1f - k * k); return true;
+            }
+            return false;
         }
         /// <summary>A lever that is pulled: it starts slowly, falls with the weight of the one who pulls, and springs back a little twice where it stops, at three fifths of the time.</summary>
         static float Swing(float t) { if (t < 0.6f) { t /= 0.6f; return t * t * (0.35f + 0.65f * t); } t = (t - 0.6f) / 0.4f; return 1f - 0.07f * Mathf.Abs(Mathf.Sin(t * 6.2832f)) * (1f - t); }
@@ -79,17 +136,16 @@ namespace FF6TwoDHD
         /// <summary>place: where one of the game's objects stands on the original map. Returns what to hide, one bit for each part, or -1 when nothing changed.</summary>
         public int Look(Func<Vector3, Vector2> place)
         {
-            if (Time.unscaledTime >= next)
+            Meet(); if (met != sorted || Time.unscaledTime >= next)
             {
-                next = Time.unscaledTime + 1f; bool search = false;
-                foreach (var p in parts) search |= !p.Gate && (p.Chest ? p.Box == null : p.Moving == null);
+                sorted = met; next = Time.unscaledTime + 1f; bool search = false; foreach (var p in parts) search |= !p.Gate && (p.Chest ? p.Box == null : p.Moving == null);
                 if (search)
                 {
-                    foreach (var b in UObject.FindObjectsOfType<Box>()) { var p = Nearest(place(b.transform.position), 14f); if (p != null) p.Box = b; }
+                    foreach (var b in boxes) if (b != null) { var p = Nearest(place(b.transform.position), 14f); if (p != null) p.Box = b; }
                     var near = new Dictionary<Part, float>();
-                    foreach (var m in UObject.FindObjectsOfType<Moving>())      // a house can have more of them than parts, so every part looks for its nearest
+                    foreach (var m in tiles)                                   // a house can have more of them than parts, so every part looks for its nearest
                     {
-                        var at = place(m.transform.position);
+                        if (m == null) continue; var at = place(m.transform.position);
                         foreach (var p in parts) if (!p.Chest && !p.Gate) { float d = Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y); if (d < (near.TryGetValue(p, out float best) ? best : 60f)) { near[p] = d; p.Moving = m; } }
                     }
                 }
@@ -101,8 +157,15 @@ namespace FF6TwoDHD
                 else if (!p.Gate && p.Moving != null) p.Done = p.Moving.IsPlaying || p.Moving.GetElapsedFrame() > 0;
                 hide |= 1 << (p.Done ? p.Before : p.After);
             }
-            foreach (var b in beds) { if (Time.frameCount - b.Frame > 5) { b.T = 0f; b.Who = 0; } hide |= 1 << (b.T > 0.45f ? b.Empty : b.Full); }
+            foreach (var b in beds) { if (Time.frameCount - b.Frame > 12) { b.T = 0f; b.Who = 0; } hide |= 1 << (b.T > 0.45f ? b.Empty : b.Full); }
             if (hide == sent) return -1; sent = hide; return hide;
+        }
+
+        static bool On(Bed b, Vector2 at) => Mathf.Abs(at.x - b.At.x) < 6f && Mathf.Abs(at.y - b.At.y) < 9f;
+        /// <summary>Call once a picture before Lying, with everybody who is there. When a story scene swaps the sleeper for another drawing of the same person, that one goes on sleeping.</summary>
+        public void Sleepers(List<(int who, Vector2 at)> there)
+        {
+            foreach (var b in beds) { if (b.Who == 0 || there.Exists(g => g.who == b.Who)) continue; foreach (var g in there) if (On(b, g.at)) { b.Who = g.who; b.Last = g.at; break; } }
         }
 
         /// <summary>
@@ -114,9 +177,9 @@ namespace FF6TwoDHD
             feet = default; back = 0f; float now = Time.unscaledTime; int frame = Time.frameCount;
             foreach (var b in beds)
             {
-                bool on = Mathf.Abs(at.x - b.At.x) < 6f && Mathf.Abs(at.y - b.At.y) < 9f;
+                bool on = On(b, at);
                 if (on && b.Who == 0) { bool came = beside.TryGetValue(who, out var was) && frame - was.frame < 10 && (at - was.at).magnitude < 12f; b.Who = who; b.Last = at; b.Since = came ? now : now - 9f; b.T = came ? 0f : 1f; }
-                if (!on) beside[who] = (frame, at); if (b.Who != who) continue;
+                if (!on) beside[who] = (frame, at); if (b.Who != who) { if (on && b.T >= 1f && Time.frameCount - b.Frame < 3) { feet = b.Feet; back = b.Back; return 1f; } continue; }      // for a moment both drawings of the same sleeper can be there
                 if ((at - b.Last).sqrMagnitude > 0.0025f) { b.Last = at; b.Since = now; }
                 if (b.Frame != frame) { b.Frame = frame; b.T = Mathf.MoveTowards(b.T, on && now - b.Since > 0.6f ? 1f : 0f, Mathf.Min(Time.unscaledDeltaTime, 0.05f) / 0.4f); }
                 if (b.T <= 0f) { if (!on) b.Who = 0; continue; }
@@ -169,7 +232,7 @@ namespace FF6TwoDHD
             var t = "hidden now " + Convert.ToString(Math.Max(sent, 0), 2);
             foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : p.Door ? "door" : p.Gate ? "gate" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Gate ? !p.Done : p.Moving != null)} changed {p.Done}";
             foreach (var b in beds) t += $"\n  bed at {b.At} person {b.Who:X} lies {b.T:F2}";
-            foreach (var m in movers) t += $"\n  {(m.Pull ? "pull" : "slide")} part {m.Part} at {m.At} found {(m.Pull ? m.Who != null : m.Moving != null)} on {m.On} moved {m.T:F2}";
+            foreach (var m in movers) t += $"\n  {(m.Pull ? "pull" : m.Swing ? "swing" : m.Chain ? "chain" : m.Spin ? "spin" : "slide")} part {m.Part} at {m.At} found {(m.Pull ? m.Who != null : m.Moving != null)} on {m.On} moved {m.T:F2}"; t += $"\n  the game's list: {met} things, {tiles.Count} moving tiles, {boxes.Count} chests, {persons.Count} persons";
             if (movers.Count > 0) foreach (var p in UObject.FindObjectsOfType<Person>()) t += $"\n  game person at {place(p.transform.position)} '{p.GetCurrentAnimKey()}'";
             foreach (var b in UObject.FindObjectsOfType<Box>()) t += $"\n  game chest at {place(b.transform.position)} object {(b.Property == null ? -1 : b.Property.ObjectId)} open {b.isOpen}";
             foreach (var m in UObject.FindObjectsOfType<Moving>()) t += $"\n  game moving tiles at {place(m.transform.position)} raw {m.transform.position} object {(m.Property == null ? -1 : m.Property.ObjectId)} playing {m.IsPlaying} frame {m.GetElapsedFrame()} key '{m.GetCurrentAnimKey()}'";

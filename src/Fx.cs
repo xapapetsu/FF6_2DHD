@@ -11,7 +11,7 @@ namespace FF6TwoDHD
     unsafe class Fx
     {
         readonly delegate* unmanaged<void*> getEvent; readonly delegate* unmanaged<void*, int, int, float*, void> set; readonly delegate* unmanaged<byte*, int, int*, int*, float*, void> status;
-        readonly delegate* unmanaged<int, char*, float*, int> worldLoad; readonly delegate* unmanaged<int, void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts; readonly delegate* unmanaged<float, void> worldPrints; readonly delegate* unmanaged<int, float*, void> worldMove; readonly delegate* unmanaged<float*, void> worldMood; readonly delegate* unmanaged<float*, int, void> worldSmoke, worldSave;
+        readonly delegate* unmanaged<int, char*, float*, int> worldLoad; readonly delegate* unmanaged<int, void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts; readonly delegate* unmanaged<float, void> worldPrints; readonly delegate* unmanaged<int, float*, void> worldMove; readonly delegate* unmanaged<float*, void> worldMood; readonly delegate* unmanaged<float*, int, void> worldSmoke, worldSave; readonly delegate* unmanaged<int> worldBusy; readonly delegate* unmanaged<float*, void> worldStep;
         readonly CommandBuffer[] before = { new CommandBuffer { name = "FF6TwoDHD world" }, new CommandBuffer { name = "FF6TwoDHD fight" } }; readonly UnityEngine.Camera[] hooked = new UnityEngine.Camera[2]; readonly int[] slots = new int[2]; readonly bool[] begun = new bool[2]; int slot;      // place 0 is the map, place 1 the fight
         readonly IntPtr callback; CommandBuffer buffer; bool useBuffer, broken; IntPtr picture; int pictureId, pictureW;
         public bool On = true; public int Asked;
@@ -23,7 +23,7 @@ namespace FF6TwoDHD
             getEvent = (delegate* unmanaged<void*>)NativeLibrary.GetExport(lib, "FxEvent"); set = (delegate* unmanaged<void*, int, int, float*, void>)NativeLibrary.GetExport(lib, "FxSet");
             status = (delegate* unmanaged<byte*, int, int*, int*, float*, void>)NativeLibrary.GetExport(lib, "FxStatus"); callback = (IntPtr)getEvent();
             worldLoad = (delegate* unmanaged<int, char*, float*, int>)NativeLibrary.GetExport(lib, "WorldLoadAt"); worldUnload = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldUnloadAt");
-            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet"); worldParts = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldParts"); worldPrints = (delegate* unmanaged<float, void>)NativeLibrary.GetExport(lib, "WorldPrints"); worldMove = (delegate* unmanaged<int, float*, void>)NativeLibrary.GetExport(lib, "WorldMove"); worldMood = (delegate* unmanaged<float*, void>)NativeLibrary.GetExport(lib, "WorldMood"); worldSmoke = (delegate* unmanaged<float*, int, void>)NativeLibrary.GetExport(lib, "WorldSmoke"); worldSave = (delegate* unmanaged<float*, int, void>)NativeLibrary.GetExport(lib, "WorldSave");
+            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet"); worldParts = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldParts"); worldPrints = (delegate* unmanaged<float, void>)NativeLibrary.GetExport(lib, "WorldPrints"); worldMove = (delegate* unmanaged<int, float*, void>)NativeLibrary.GetExport(lib, "WorldMove"); worldMood = (delegate* unmanaged<float*, void>)NativeLibrary.GetExport(lib, "WorldMood"); worldSmoke = (delegate* unmanaged<float*, int, void>)NativeLibrary.GetExport(lib, "WorldSmoke"); worldSave = (delegate* unmanaged<float*, int, void>)NativeLibrary.GetExport(lib, "WorldSave"); worldBusy = (delegate* unmanaged<int>)NativeLibrary.GetExport(lib, "WorldBusy"); worldStep = (delegate* unmanaged<float*, void>)NativeLibrary.GetExport(lib, "WorldStep");
         }
 
         /// <summary>Call while the map camera's picture is still the one being drawn to.</summary>
@@ -52,8 +52,12 @@ namespace FF6TwoDHD
         public void DropWorld(int place = 0) { StopWorld(place); worldUnload(place); }
         /// <summary>Which movable parts of the map stay unseen: one bit for each part, 1 to 7.</summary>
         public void SetParts(int hide) => worldParts(hide);
-        /// <summary>Turns and slides up to four parts. Twelve numbers for each: a point on the axis and the number of the part, the axis and the angle in radians, how far it slides and one that is not used.</summary>
-        public void Move(float[] v) { fixed (float* p = v) for (int i = 0; i < 4 && i * 12 + 12 <= v.Length; i++) worldMove(i, p + i * 12); }
+        /// <summary>Turns and slides parts. Twelve numbers for each: a point on the axis, the number of the part plus a thousandth of how far from the axis it reaches (0: all of the part), the axis and the angle in radians, how far it slides, and 1 if its shadow may stay where it is.</summary>
+        public void Move(float[] v, int count) { fixed (float* p = v) for (int i = 0; i < count && i * 12 + 12 <= v.Length; i++) worldMove(i, p + i * 12); }
+        /// <summary>How much of the map still has to be handed to the graphics card or be given its shadows. The scene stays black until this is 0.</summary>
+        public int Busy() => worldBusy();
+        /// <summary>The foot of a walking machine comes down on the snow and leaves its print. It points north. wide: in units; side: 1 left, -1 right.</summary>
+        public void Step(float x, float y, float z, float wide, float side) { float* v = stackalloc float[7]; v[0] = x; v[1] = y; v[2] = z; v[3] = 0f; v[4] = 1f; v[5] = wide / 6.7f; v[6] = side; worldStep(v); }
         /// <summary>Where the game's smoke leaves the chimneys, up to sixteen of them. Four numbers for each: the place and how far it reaches.</summary>
         /// <summary>Save points: x, y, z and the radius of the circle of light on the floor, two at most.</summary>
         public void Save(float[] v, int n) { fixed (float* p = v) worldSave(p, n); }

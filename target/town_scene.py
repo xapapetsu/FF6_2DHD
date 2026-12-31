@@ -8,8 +8,9 @@ def reseed(n): R.bit_generator.state = np.random.default_rng(n).bit_generator.st
 # ---- the buildings of the south gate (x, y are places on the original map, heights are real)
 def house_left():
     G.name('left house'); yb, yg, z, rise = 872, 876, 41, 27; f = Face(P(438, yb), P(515, yb)); g = Face(P(515, yg), P(555, yg)); s = Face(P(555, yg), P(555, 806)); w = Face(P(438, 812), P(438, yb)); holes = [(20, 6.5), (51, 6.5)]
+    HOLES.append(doorway(g, 21))
     for q in (f, g, s, w): masonry(q, 0, q.len, 0, 6, w=.3 if q is s else 1.6, h=6)
-    framed(f, 5.5, z, holes); window(f, 20, 17, 9.5, 14, False); window(f, 51, 17, 9.5, 14, True); tn = math.tan(math.radians(49)); framed(g, 5.5, z, [(21, 8)]); gable(g, z, 20*tn); door(g, 21); framed(s, 5.5, z, step=12); framed(w, 5.5, z, step=12)
+    framed(f, 5.5, z, holes); window(f, 20, 17, 9.5, 14, False); window(f, 51, 17, 9.5, 14, True); tn = math.tan(math.radians(49)); framed(g, 5.5, z, [(21, 8)]); HOLES.clear(); gable(g, z, 20*tn); entry(g, 21, 1391); door(g, 21, part=GEAR['leaf']); framed(s, 5.5, z, step=12); framed(w, 5.5, z, step=12)
     ry, top = 842, z+27; slope(P(438, yb+.5, z), P(536, yb+.5, z), P(438, ry, top), P(536, ry, top), seed=1, snow=.66, right=False); slope(P(536, 812-.5, z), P(438, 812-.5, z), P(536, ry, top), P(438, ry, top), seed=2, icicles=False, left=False); ridge(P(437, ry, top), P(534, ry, top))
     gt = z+20*tn; slope(P(515, 804, z), P(515, yg+1.5, z), P(535, 804, gt), P(535, yg+1.5, gt), seed=3, snow=.60, icicles=False); slope(P(555, yg+1.5, z), P(555, 804, z), P(535, yg+1.5, gt), P(535, 804, gt), seed=4, snow=.66); ridge(P(535, yg+4.2, gt), P(535, 802, gt))
     chimney(470, 836, z+14, top+13); tool_sign(g, 5.7, 22.5)
@@ -25,7 +26,7 @@ def gatehouse():
     for a, b in parts:
         q = Face(P(a, Y), P(b, Y)); L = q.len; mid = (a, b) == (592, 640); framed(q, S0+1, S1, [] if mid else [(L*.42, 5.5)], step=11 if not mid else 12)
         if not mid: window(q, L*.42, S0+10, 8.5, 11, False, panes=(2, 2))
-    sun_sign(Face(P(594, Y), P(638, Y)), 22, S0+14, S0+4, S1-3.5)                                                                                    # the sun sign over the arch
+    sun_sign(Face(P(594, Y), P(638, Y)), 22, S0+14, S0+4, S1-3.5, FANS[0][3])                                                                                    # the sun sign over the arch
     top = S1+11; ry = 771; slope(P(X0, Y+1, S1), P(X1, Y+1, S1), P(X0, ry, top), P(X1, ry, top), seed=5, snow=.66); slope(P(X1, YB-1, 71), P(X0, YB-1, 71), P(X1, ry, top), P(X0, ry, top), seed=6, icicles=False); ridge(P(X0-2, ry, top), P(X1+2, ry, top)); chimney(513, 771, S1+6, top+12)
     for x, (a, b) in enumerate(bays):                                                                                                               # two bays leaning out over the wall on struts
         out_ = 9; q = Face(P(a, Y+out_), P(b, Y+out_)); s0 = S0-4; lit = 23 if x == 0 else 9; framed(q, s0, S1+1, [(9, 5), (23, 5)], step=16, rail=False); window(q, 9, s0+10, 7.5, 13.5, lit == 9, False); window(q, 23, s0+10, 7.5, 13.5, lit == 23, False)
@@ -37,11 +38,23 @@ def gatehouse():
     G.name('terrace'); t = 21                                                                                                                       # the low walls either side of the way in, with snow on top
     for a, b, y in ((563, 588, 829), (644, 696, 811)):
         q = Face(P(a, y), P(b, y)); masonry(q, 0, q.len, 0, t, w=1.2); e = Face(P(b, y), P(b, Y)); e2 = Face(P(a, Y), P(a, y)); masonry(e, 0, e.len, 0, t); masonry(e2, 0, e2.len, 0, t); boxes(P((a+b)/2, (y+Y)/2, t/2-.5), np.eye(3), ((b-a)/2-.6, (y-Y)/2-.6, t/2-.5), COBBLE, .2, .3); cover(a-.6, Y, b+.6, y+.8, t-.1, 2.6)
-    wheel(Face(P(563, 829), P(588, 829)), 9.5, 13.6)
+    R.random(63*27)                                                                                                                                 # (as many chance numbers as the still wheel needed that was here before)
+def winding_gear(m, seed):                                                                                                                          # see MACHINES in town_levels.py
+    (x, y), (a, b), (ub, us) = gear_face(m); z = m[4]; G.up = z; f = Face(P(x, y), P(x+a, y+b)); machine(f, ub, us, seed, m[5])
+    if m[6]:                                                                                                                                        # a timber platform with its feet in the rock
+        with aside(seed+1):
+            lo, hi = min(ub, us)-(15. if ub < us else 7), max(ub, us)+(15. if us < ub else 7); G.name('posts'); n = round((hi-lo)/3.3)
+            for i in range(n): u0, u1 = lo+(hi-lo)*i/n, lo+(hi-lo)*(i+1)/n; f.box(u0+.08, u1-.08, -1.3, -.05, -7.2+R.uniform(-.6, .5), 8.6+R.uniform(-.6, .7), WOOD, .2, R.uniform(.35, .75))
+            for w in (-5.4, 6.8): f.box(lo-.8, hi+.8, -4., -1.3, w-1.2, w+1.2, WOOD, .25, .3)
+            for w in (-5.4, 6.8):
+                for u in (lo+2, (lo+hi)/2, hi-2): f.box(u-1.4, u+1.4, -34, -3.8, w-1.4, w+1.4, WOOD, .3, .35)
+                for u, sd in ((lo+2, 1), (hi-2, -1)): f.bar((u, -14), (u+sd*10, -3.6), 1.7, w-.8, w+.8, WOOD)
+            for u, w, l in ((lo+4, 7.4, 5), (hi-7, -6, 6), ((lo+hi)/2, 7.6, 4)): pad(f.p(u, -.1, w), l, 1.4, 1., .12, np.stack([f.u, f.n, f.z]))
+    G.up = 0.
 def gate():                                                                                                                                         # the approved south gate, exactly as it was
-    house_left(); gatehouse()
+    house_left(); gatehouse(); G.name('machine 1'); winding_gear(MACHINES[0], 4100)
     G.name('small wall'); q = Face(P(724, 865), P(780, 865)); masonry(q, 0, q.len, 0, 14, w=1.2); boxes(P(752, 856, 6.5), np.eye(3), (27.5, 8.5, 6.5), COBBLE, .2, .3); cover(723, 847, 781, 866.5, 13.9, 2.8)
-    G.name('boiler 1'); boiler(656, 886); G.name('barrels'); barrel(472.5, 879.8); barrel(485, 880.1); G.name('coal'); heap(664, 901.5, 4.1, IRON); heap(582, 837, 4.1, IRON)
+    G.name('boiler 1'); boiler(656, 886); G.name('barrels'); barrel(472.5, 879.8); barrel(485, 880.1); G.name('coal'); heap(664, 901.5, 4.1, IRON); heap(588.8, 842.4, 3., IRON)
 
 # ---- the houses of the town
 def emblem(f, u, v, kind):                                                                                                                         # a pale board with a dark picture, like the miners' sign
@@ -73,15 +86,17 @@ def back_slope(x0, x1, y0, z, y1, top):                                         
     q = np.array([[P(x, y0+(y1-y0)*t-3*(1-t), z+(top-z)*t+d-2.6*(1-t)) for x in np.linspace(x0-2.4, x1+2.4, 9)] for t, d in ((0, .6), (.3, 1.7), (.7, 1.9), (1, 1.2))]); sheet(q, SNOW, tone=.5); a, b, c, d = P(x0-2.2, y0-3, z-3), P(x1+2.2, y0-3, z-3), P(x1+2.2, y1, top-.6), P(x0-2.2, y1, top-.6); G.add([(a, b, c), (a, c, d)], SLATE, (.3, 0, .5))
 def house(h):
     name = h['name']; G.name(' '.join(w for w in name.split() if w not in ('front',)) if not name.startswith('smithy') else 'smithy'); z, x0, x1, yb, yf, k = h['z'], h['x0'], h['x1'], h['yb'], h['yf'], tn(h['ang']); G.up = z; W, D = x1-x0, yf-yb; top = h['floors'][-1]; seed = R.uniform(0, 200)
-    f, e, w = Face(P(x0, yf), P(x1, yf)), Face(P(x1, yf), P(x1, yb)), Face(P(x0, yb), P(x0, yf)); boxes(P((x0+x1)/2, yb+1.2, top/2), np.eye(3), (W/2-.2, 1.2, top/2), PLASTER, .1, .4); v0 = 5.5 if h.get('plinth', True) else 0
+    f, e, w = Face(P(x0, yf), P(x1, yf)), Face(P(x1, yf), P(x1, yb)), Face(P(x0, yb), P(x0, yf)); boxes(P((x0+x1)/2, yb+1.2, top/2), np.eye(3), (W/2-.2, 1.2, top/2), PLASTER, .1, .4); v0 = 5.5 if h.get('plinth', True) else 0; HOLES.extend(doorway(f, u) for t, u, v in h['holes'] if t == 'door')
     if v0: [masonry(q, 0, q.len, 0, 6, w=1.4, h=6) for q in (f, e, w)]
     wide = {'door': 8, 'lit': 6.5, 'dark': 6.5, 'small': 5.2, 'bay': 8}; tall = {'door': (0, 33), 'lit': (0, 16), 'dark': (0, 16), 'small': (0, 11), 'bay': (-13, 25)}; a = v0
     for n, b in enumerate(h['floors']):
         framed(f, a, b, [(u, wide[t]) for t, u, v in h['holes'] if t in wide and v+tall[t][0] < b-2 and v+tall[t][1] > a+2]); framed(e, a, b, step=13); framed(w, a, b, step=13)
         if n+1 < len(h['floors']): f.box(-.9, W+.9, b-1, b+1.4, -.5, 1.9, WOOD, .2, .25); pad(f.p(W/2, b+1.1, 1.1), W/2+.6, .9, .7, .06, np.stack([f.u, f.n, f.z]))
         a = b
+    HOLES.clear(); opens = PLACE == 'town'
     for t, u, v in h['holes']:
-        if t == 'door': door(f, u); boxes(f.p(u, -.15, 3.2), f.ax[[0, 2, 1]], (7.9, 3.2, .55), COBBLE, .3, .8)
+        if t == 'door' and opens: entry(f, u, int(x0+yf), next(d for a, b, d in halls() if (a, b) == (x0+u, yf)))
+        if t == 'door': door(f, u, part=GEAR['leaf'] if opens else 0); boxes(f.p(u, -.15, 3.2), f.ax[[0, 2, 1]], (7.9, 3.2, .55), COBBLE, .3, .8)
         elif t in ('lit', 'dark'): window(f, u, v, 9.5, 14, t == 'lit')
         elif t == 'small': window(f, u, v, 6.8, 8.4, False, False, (2, 2))
         elif t == 'tools': tool_sign(f, u, v)
@@ -104,7 +119,7 @@ def house(h):
     G.up = 0.
 def arch(cx, yf, yb, z, span=None, A=38, B=53):                                                                                                                           # a roofed timber gateway between two houses, with the sun sign over the road
     G.name('archway %d' % cx); G.up = z; x0, x1 = span or ((587.6, 645.4) if cx < 650 else (683.2, 742.4)); f = Face(P(x0, yf), P(x1, yf)); W = f.len; c = cx-x0; framed(f, A, B, [(c, 14)], step=13, rail=False); b = Face(P(x1, yb), P(x0, yb)); framed(b, A, B, step=14)
-    sun_sign(f, c, (A+B)/2+.3, A+2.2, B-1.6); boxes(P((x0+x1)/2, (yf+yb)/2, A-.8), np.eye(3), (W/2, (yf-yb)/2+.6, 1), WOOD, .2, .3); [beam(P(x, yb+1, A-2.6), P(x, yf-1, A-2.6), 2.2, 2.2, WOOD) for x in np.linspace(x0+4, x1-4, 5)]
+    sun_sign(f, c, A+6, A+2.2, B-1.6, 7.6); boxes(P((x0+x1)/2, (yf+yb)/2, A-.8), np.eye(3), (W/2, (yf-yb)/2+.6, 1), WOOD, .2, .3); [beam(P(x, yb+1, A-2.6), P(x, yf-1, A-2.6), 2.2, 2.2, WOOD) for x in np.linspace(x0+4, x1-4, 5)]
     for y in (yf-1.2, yb+1.2):
         for x, sd in ((x0+.9, 1), (x1-.9, -1)): beam(P(x, y, -1), P(x, y, A-1), 2.4, 1.8, WOOD, (1, 0, 0), .3); beam(P(x+sd*.8, y, A-8.4), P(x+sd*9, y, A-1.6), 2., 2.2, WOOD, (0, 1, 0), .3)
     ry = (yb+yf)/2; H = B+(yf-yb)/2*tn(34); slope(P(x0, yf+.5, B), P(x1, yf+.5, B), P(x0, ry, H), P(x1, ry, H), 3.2, -.6, .56, R.uniform(0, 90)); back_slope(x0+3, x1-3, yb, B, ry, H); ridge(P(x0+1, ry, H), P(x1-1, ry, H)); G.up = 0.
@@ -250,6 +265,7 @@ def things():
     G.up = 0.; G.name('pipes'); valve_pipe(577, 600.5, 221, 20, False, False); valve_pipe(643.6, 632, 262, 20, False); valve_pipe(462, 488, 317, 34); valve_pipe(472, 494.5, 250, 34)
     G.name('street signs'); hanging_sign(631, 378, 10+34, 'teapot', 643.8); hanging_sign(487, 506, 10+34, 'sword', 500)
     for c, r, z in SHELF: G.name('landing %d %d' % (c, r)); shelf(c, r, z)
+    for i, m in enumerate(globals().get('MACHINES', ())[1:]): G.name('machine %d' % (i+2)); winding_gear(m, 4200+10*i)
     if 'SECRET' in globals(): secret()
     G.name('street steps'); x0, x1, y0, _, zt, _ = STEPS[-1]; [boxes(P((a+b)/2, y0-1.6, zt-3), np.eye(3), ((b-a)/2-.12, 2, 3), PAVING, .5, t) for a, b, t in ((x0, x0+9.5, .62), (x0+9.5, x1, .5))]                      # the top stone reaches back to the snow
 
@@ -296,6 +312,7 @@ def ground():
     sd = np.where((at('level', X, Y) != STREET) & (near > 0), np.maximum(sd, 6+wob*.3), sd)                                                       # only the street is paved
     for a, c, b, d, zt, zb in STEPS: sd = np.where((X > a-1) & (X < c+1) & (Y > b-1) & (Y < d+1), -5, sd)
     for a, b, c, d in globals().get('TRODDEN', ()): sd = np.where((Y > b) & (Y < d) & (X > a-1) & (X < c+1), np.minimum(sd, 7-2.1*np.minimum(X-a, c-X)+wob*.55), sd)                       # worn steps under the snow
+    for a, b, d in halls() if 'halls' in globals() else (): u, v = np.abs(X-a), Y-b; sd = np.where((u < 13) & (v < -2.2) & (v > -d-1), -6, np.where((u < 14) & (v >= -2.2) & (v < 11), np.minimum(sd, -4+np.maximum((u-6.2)*2.2, 0)+np.maximum(v-4.5, 0)*1.6+wob*.35), sd)); near = np.where((u < 13) & (v < 0) & (v > -d-1), 99, near)                       # no snow in the halls behind the doors, and the doorstep is swept
     for a in (1, -1):                                                                                                                               # no crumbs of snow on the street, no loose holes in the snow
         m = (sd*a > 0) & (near > 0); core = widest(m, 6, np.minimum)
         for _ in range(8): core = widest(core, 1, np.maximum) & m

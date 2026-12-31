@@ -2,7 +2,7 @@
 x and y are places on the original map (16 to a tile), heights are real (15 units are one metre).
 A street climbs through a gorge to the gate of the mine in two flights of stairs.  High above it on both sides are snowy shelves, joined by a bridge, and above the gate a path leads north to the cliffs."""
 import math, numpy as np
-from town_levels import _house, ramp, hand, door_xy, door_uv, DOOR_W, DOOR_H, DOOR_DEEP, DOOR_TURN
+from town_levels import _house, ramp, hand, door_xy, door_uv, DOOR_W, DOOR_H, DOOR_DEEP, DOOR_TURN, GEAR
 BARREL_AT = (21.5, -4.)                                                     # nearer to the timber than in the town: the ways pass close by here
 PARTS = ('gate', 'west', 'east', 'things', 'ground', 'rocks', 'faces')                        # what town_scene.py builds at the same time
 MAP, PAVED, SIZE, COVERS, AREA = 'Map_20020', False, (848, 896), .6, (-90, -90, 990, 1010)
@@ -59,6 +59,7 @@ HOUSES = [
     _house('last house', 0, 484, 544, 850, 905, (40,), ang=46, holes=[('small', 30, 28), ('door', 18, 0)]),
     _house('last house wing', 0, 468, 544, 812, 862, (34,), 'eaves', 40, [('small', 8, 16)])]
 GONE, REDO, ARCHES = [], [], [(344.5, 602, 574, 44, (321, 368.4), 22, 37)]
+SWAPS = [f"spin {GEAR['turns']} 344.5 602 72 0 -1 0 -112 8.6", f"spin {GEAR['turns']} 418 582 64 0 -1 0 -45 17.8"]      # the fan over that gateway and the hoist's big wheel turn, see swaps() in town_levels.py
 BOILERS = [(320, 212, HIGH), (592, 180, HIGH), (401, 829, LOW)]
 RACKS = [(309, 385, SHELF_), (449, 175, HIGH), (362, 848, LOW)]              # boards with the miners' tools on two posts
 YARDS = [(x-10, y-10, x+10, y+10, z) for x, y, z in BOILERS]+[(x-8, y-4, x+8, y+3, z) for x, y, z in RACKS]

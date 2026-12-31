@@ -16,8 +16,9 @@ namespace FF6TwoDHD
     /// </summary>
     class March
     {
-        public const string Eye = "CameraBirdView"; const string Drawing = "VisualInstance"; const float Start = -200f, Slope = .02f, Longest = 3760f, Far = 9000f, Aside = 20000f, Theirs = 5000f, Heavy = 24.5f, Sunk = 1.2f;      // Start: where the game's slide begins; Aside: the plain lies far away from everything the game has at these places; Theirs: around here the game has its armours; Heavy: see snow.h; Sunk: how deep the soles sink in
+        public const string Eye = "CameraBirdView"; const string Drawing = "VisualInstance"; const float Start = -200f, Slope = .02f, Longest = 3760f, Far = 9000f, Aside = 20000f, Theirs = 5000f, Heavy = 24.7f, Sunk = 1.2f, Stance = 6.2f, Foot = 13f, Behind = 6f; const string LeftLifts = "Default_02", RightLifts = "Default_07";      // Start: where the game's slide begins; Aside: the plain lies far away from everything the game has at these places; Theirs: around here the game has its armours; Heavy: see snow.h; Sunk: how deep the soles sink in
         static readonly Vector2[] Spots = { new Vector2(0f, 0f), new Vector2(27f, 52f), new Vector2(-25f, 98f) };                                                                                  // the armour next to the camera, then those ahead of it
+        readonly string[] drawn = new string[3];
         struct Pose { public Transform t; public Vector3 pos, scale; public Quaternion rot; }
         readonly float[] head = new float[7], people = new float[32 * 8]; readonly List<SpriteRenderer> found = new List<SpriteRenderer>(); readonly List<(SpriteRenderer r, Vector3 seen)> walkers = new List<(SpriteRenderer, Vector3)>(); readonly List<Pose> posed = new List<Pose>();
         readonly Task<int> loading; readonly float gait; bool failed, told; int frame = -1; float at, rate, lastGoal, nextSearch; RenderTexture picture; int wasW, wasH, wasDepth;
@@ -78,6 +79,11 @@ namespace FF6TwoDHD
                 bool again = n > 0 && (seen - before).sqrMagnitude < 1e-6f; if (!again && n == Spots.Length) break; before = seen; if (!again) n++;      // the game draws head and body one by one, on the same spot
                 var s = Spots[n - 1]; var t = r.transform; var b = r.sprite.bounds; float y = at + s.y, z = y * Slope; int k = (n - 1) * 8; var size = b.size; posed.Add(new Pose { t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale });
                 var now = t.lossyScale; var old = t.localScale; t.localScale = new Vector3(old.x / Mathf.Max(.1f, Mathf.Abs(now.x)), old.y / Mathf.Max(.1f, Mathf.Abs(now.y)), old.z); t.rotation = south; t.position = new Vector3(Aside + s.x, y, -z + b.min.y + Sunk);
+                if (!again && drawn[n - 1] != r.sprite.name)                                      // The picture that begins to lift a foot leaves its print. The foot itself still hides it, and it comes to light as the armour walks on.
+                {
+                    var old1 = drawn[n - 1]; var name = drawn[n - 1] = r.sprite.name; float side = name.StartsWith(LeftLifts) ? -1f : name.StartsWith(RightLifts) ? 1f : 0f; if (old1 != null && side != 0f) fx.Step(s.x + side * Stance, y + Behind, (y + Behind) * Slope, Foot, -side);
+                    Steps.Tell?.Invoke($"march,{Time.frameCount},{Time.unscaledTime:F3},{n - 1},{name},{s.x:F1},{y:F2},{side}");
+                }
                 people[k] = s.x; people[k + 1] = y; people[k + 2] = z; people[k + 3] = 11f; people[k + 4] = size.y; people[k + 5] = 0f; people[k + 6] = size.x * .5f; people[k + 7] = Heavy;
             }
             mask = cam.cullingMask; sort = cam.transparencySortMode; axis = cam.transparencySortAxis; var view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(eye, rot, Vector3.one).inverse;

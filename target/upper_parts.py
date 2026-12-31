@@ -90,7 +90,7 @@ def hoist():                                                                    
         for sd in (-1, 1): beam(P(xm+sd*12.5, y, z-.2), P(xm+sd*1.2, y, z+21), 2.3, 2.5, up=(0, 1, 0), tone=.5)
         beam(P(xm-9, y, z+6), P(xm+9, y, z+6), 1.7, 1.9, tone=.4)
     ym = (ya+yb)/2-.5; lathe(P(xm, ya+6, z+20), [(1.4, 0), (1.4, yb-ya-12)], IRON, 12, (0, -1, 0), .7); lathe(P(xm, ya+10, z+20), [(0, 0), (4.6, 0), (4.6, 1), (3.4, 1.2), (3.4, 11), (4.6, 11.2), (4.6, 12.2), (0, 12.2)], WOOD, 18, (0, -1, 0), .5)
-    wheel(Face(P(x0, yb-8, z), P(x1, yb-8, z)), xm-x0, 20, 14.5, .6)
+    G.part = GEAR['turns']; wheel(Face(P(x0, yb-8, z), P(x1, yb-8, z)), xm-x0, 20, 14.5, .6); G.part = 0
     a, b = P(xm-2, ym, z+30), P(441, ym, z+34.5); beam(P(x1-3, ya+5, z), P(x1-3, ym, z+33), 2.2, 2.2, up=(1, 0, 0), tone=.45); beam(P(x1-3, yb-12, z), P(x1-3, ym, z+33), 2.2, 2.2, up=(1, 0, 0), tone=.45); beam(P(x1-16, ym, z+32), b, 2.2, 2.6, tone=.55); pad(P(x1-1, ym, z+35), 5, 1.2, 1., .2)
     beam(P(xm+3, ym, z+22), P(439, ym, z+33), .6, .6, PLASTER, tone=.4); lathe(P(439, ym+1, z+33), [(0, 0), (1.9, 0), (1.5, 1), (1.9, 2), (0, 2)], IRON, 12, (0, 1, 0), .8); beam(P(440.2, ym, z+33), P(440.2, ym, z-1.5), .6, .6, PLASTER, tone=.4)
     G.up = z-8.5-float(at('ground', 440, ym)); bucket(440.2, ym); G.up = 0.; G.name('hoist'); snow_line(P(x0+1, yb-.8, z), P(x1-1, yb-.8, z), .8, .9, .6); pad(P(x0+4, ya+4, z), 3, 3, 1.6, .2)

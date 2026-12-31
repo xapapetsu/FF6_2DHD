@@ -16,5 +16,5 @@ for u in (False, True):
 assert np.abs(out).max() < 300
 with open(dst, 'wb') as f: f.write(b'F6H1'+struct.pack('<2i', W, H)); f.write(np.round(out*100).astype('<i2').tobytes())
 if hasattr(L, 'SWAPS'):                                                       # which of the game's own drawings give way to a 3D piece, see src/Parts.cs
-    with open(os.path.splitext(dst)[0]+'.parts', 'w', newline='\n') as f: f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); [f.write(q+'\n') for q in L.SWAPS]
+    with open(os.path.splitext(dst)[0]+'.parts', 'w', newline='\n') as f: f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); [f.write(q+'\n') for q in (L.SWAPS() if callable(L.SWAPS) else L.SWAPS)]
 print('heights', dst, os.path.getsize(dst), 'bytes, from %.1f to %.1f'%(out.min(), out.max()))

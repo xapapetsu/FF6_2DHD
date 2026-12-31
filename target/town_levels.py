@@ -39,7 +39,29 @@ MOUNTAIN = [(434, 100, 54, 150, 104, 220, 124, 0, 140, False), (122, 664, 84, 96
 # ways into the mine. The original draws a timber frame around the tile where the way in begins, a barrel to the right of it and a lantern on the barrel: middle x, y of the opening and height of the ground
 MOUTHS = [(421.5, 126.5, 54), (165.5, 574.5, 84), (357.5, 702.5, 40)]
 SECRET = (248., 912., 15., 38., 66.)                                         # the hidden way out of the mine: middle and front of the opening, half its width, its height, how far it goes in.  A door of rock closes it (part 1), and sinks into the ground when Locke pulls the lever inside
-SWAPS = ['slide 1 248 888 0 0 -47 0.7']                                      # see src/Parts.cs: the part, the middle of the game's own drawing of it, how far it goes east, south and up, in how many seconds
+GEAR = {'big': (8.7, 18.5), 'small': (3.6, 15.4), 'pitch': 3.2, 'turns': 3, 'runs': (5, 7), 'leaf': 9, 'speed': 135}      # the winding gear: radius of the chain and height of the axle at the big wheel and at the small one, how long two links of the chain are, which parts turn and run (the leaves of the doors are a part, too; the odd numbers are seen from the start), and how many degrees the big wheel turns in a second, counted in the original
+# the seven winding gears: middle of the big wheel, middle of the small gear box, height of the ground there, how much lower the gear box stands, and whether they need a platform on the rock
+MACHINES = [(571.9, 837., 597.9, 841.4, 0, 0, False), (446, 243, 473, 247.5, 97, 0, True), (320, 461, 347, 465.5, 98.5, 0, True), (284, 511, 311, 515.5, 104, 0, True), (774, 74, 747, 78.5, 123, 0, True), (898, 335, 872.5, 339, 107, 0, True), (795.5, 733.5, 772.5, 736.5, 57.6, 0, False)]
+FANS = [(616, 794, 69, 8.), (616, 550, 54, 7.6), (712, 374, 54, 7.6)]        # the fans over the gates: middle x, y of the front, height of the axle, radius
+LEAF, LEAF_H, LEAF_BACK = 13.5, 30, .4                                       # a door: how wide and how high, and how far behind the front of the house its hinge is
+def strands(ub, vb, us, vs):                                                 # the two straight pieces of the chain: where each leaves the big wheel, which way it goes from there, and how long it is.  First the upper one
+    r, s = GEAR['big'][0], GEAR['small'][0]; d = math.hypot(us-ub, vs-vb); e = ((us-ub)/d, (vs-vb)/d); c = (r-s)/d; k = math.sqrt(1-c*c); up = 1 if us > ub else -1; out = []
+    for sd in (up, -up): n = (e[0]*c-e[1]*k*sd, e[1]*c+e[0]*k*sd); a = (ub+n[0]*r, vb+n[1]*r); b = (us+n[0]*s, vs+n[1]*s); L = math.dist(a, b); out.append((a, ((b[0]-a[0])/L, (b[1]-a[1])/L), L))
+    return out
+def gear_face(m): (xb, yb, xs, ys, *_) = m; l, r = ((xb, yb), (xs, ys)) if xs > xb else ((xs, ys), (xb, yb)); d = math.dist(l, r); u = ((r[0]-l[0])/d, (r[1]-l[1])/d); return l, u, (0., d) if xs > xb else (d, 0.)      # the left end, the way to the right, and where the big and the small wheel are along it
+def swaps():                                                                 # what moves on this map, see src/Parts.cs
+    out = ['slide 1 248 888 0 0 -47 0.7']                                    # the rock before the hidden way out: the part, the middle of the game's own drawing of it, how far it goes east, south and up, in how many seconds
+    for x, y, z, r in FANS: out.append(f"spin {GEAR['turns']} {x} {y} {z} 0 -1 0 -112 {r+1:g}")
+    for m in MACHINES:
+        (x, y), (a, b), (ub, us) = gear_face(m); z, low = m[4:6]; (rb, vb), (rs, vs) = GEAR['big'], GEAR['small']; vs -= low; way = 1 if us > ub else -1; at = lambda u, v, d=0: f'{x+a*u-b*d:.2f} {y+b*u+a*d:.2f} {z+v:.2f}'      # d: in front of it
+        out += [f"spin {GEAR['turns']} {at(ub, vb)} {-b:.4f} {-a:.4f} 0 {way*GEAR['speed']} 12.6", f"spin {GEAR['turns']} {at(us, vs)} {-b:.4f} {-a:.4f} 0 {way*GEAR['speed']*rb/rs:.1f} 5.6"]
+        for k, (p, d, L) in enumerate(strands(ub, vb, us, vs)): s = (-1, 1)[k]*GEAR['pitch']; out.append(f"chain {GEAR['runs'][k]} {at(p[0]+d[0]*L/2, p[1]+d[1]*L/2)} {a*d[0]*s:.4f} {-b*d[0]*s:.4f} {d[1]*s:.4f} {math.radians(GEAR['speed'])*rb:.2f} {L/2+4:.1f}")
+    for tx, ty in REGIONS: x, y, z = min(((h['x0']+u, h['yf'], h['z']) for h in HOUSES for t, u, v in h['holes'] if t == 'door'), key=lambda q: abs(q[0]-tx*16-8)+abs(q[1]-ty*16-20)) if (tx, ty) != (33, 54) else (536, 876, 0); assert abs(x-tx*16-8) < 9 and abs(y-ty*16-16) < 24, (tx, ty, x, y); out.append(f"swing {GEAR['leaf']} {tx*16+8} {ty*16+16} {x-LEAF/2:g} {y-LEAF_BACK:g} {z:g} 88 0.45 36")
+    return out
+HALL = 20                                                                    # how deep the little hall behind such a door is
+def halls(): return [(536, 876, 20)]+[(h['x0']+u, h['yf'], 14.5 if h['name'] == 'shield shop front' else 18 if h['name'] == 'east house front' else HALL) for h in HOUSES for t, u, v in h['holes'] if t == 'door']      # middle x, y of the front, depth
+REGIONS = [(33, 54), (41, 36), (32, 30), (29, 25), (41, 22), (43, 11), (46, 10), (49, 12), (32, 16), (18, 22), (52, 37)]      # the doors that can be opened: where the game has its moving picture of them, in tiles
+SWAPS = swaps
 MATES = [{'secret door', q} for q in ('rocks', 'secret barrel', 'secret drifts')]+[{'secret drifts', 'secret barrel'}, {'secret drifts', 'rocks'}, {'secret barrel', 'rocks'}]
 DOOR_W, DOOR_H, DOOR_DEEP, DOOR_TURN, BARREL_AT = 24, 34, 64, math.radians(30), (24.5, -1.5)      # clear width and height, depth of the tunnel, turned this much to the right as in the original, place of the barrel (to the right, forward)
 def hand(m): return m[3] if len(m) > 3 else 1                                                       # 1: barrel on the right, way in turned to the right, -1: the other way round

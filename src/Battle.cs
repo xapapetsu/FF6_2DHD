@@ -38,10 +38,10 @@ namespace FF6TwoDHD
         const string PhotoCamera = "CameraBattlebackGround", FightCamera = "CameraBattle"; const int Scale = 5, Nothing = 1 << 31;
         readonly float[] head = new float[7], people = new float[32 * 8]; readonly Dictionary<int, string> names = new Dictionary<int, string>(); readonly List<Fighter> fighters = new List<Fighter>(), flat = new List<Fighter>();
         readonly List<(RenderTexture rt, int w, int h, int depth, FilterMode f)> enlarged = new List<(RenderTexture, int, int, int, FilterMode)>();
-        readonly List<Backdrop> drops = new List<Backdrop>(); Task<int> loading; string wanted = "", place = "", shown = ""; bool on, ready, drawing; float nextLook, nextSearch, nextCount, asked; UCamera photo, stage; Rect whole; int mask; CameraClearFlags flags; Lens lens; Matrix4x4 toPicture;
+        readonly List<Backdrop> drops = new List<Backdrop>(); Task<int> loading; string wanted = "", place = "", shown = ""; bool on, ready, drawing; int cameras; float nextLook, nextSearch, nextCount, asked, wideDrops, wideFighters; readonly List<Transform> tops = new List<Transform>(); UCamera photo, stage; Rect whole; int mask; CameraClearFlags flags; Lens lens; Matrix4x4 toPicture;
 
         public bool Fighting => photo != null && photo.isActiveAndEnabled;
-        public string Status => $"3D place '{place}' ready {ready}, fight on {Fighting}, showing '{Shown()}', {fighters.Count} fighters, larger pictures {enlarged.Count}";
+        public string Status => $"3D place '{place}' ready {ready}, fight on {Fighting}, showing '{Shown()}', {fighters.Count} fighters, larger pictures {enlarged.Count}, found below {string.Join(", ", tops.ConvertAll(t => t == null ? "gone" : t.name))}";
 
         static string FileFor(string background)
         {
@@ -52,6 +52,18 @@ namespace FF6TwoDHD
 
         /// <summary>The background that the game shows now. It keeps a second, unused one far off to the right.</summary>
         string Shown() { foreach (var d in drops) if (d != null && Mathf.Abs(d.transform.position.x) < 1000f) { var n = NameOf(d); if (n != "") return n; } return ""; }
+
+        /// <summary>
+        /// Everything of a kind that is there now. Going through the whole game takes 20 ms, which is a picture that comes late. So that is done at most once a second, only
+        /// while nothing is found, and from then on the search stays below the places in the game's tree where something was found before.
+        /// </summary>
+        List<T> All<T>(float now, ref float wide) where T : Component
+        {
+            var found = new List<T>(); tops.RemoveAll(t => t == null); foreach (var t in tops) foreach (var x in t.GetComponentsInChildren<T>(false)) if (x != null) found.Add(x);
+            if (found.Count > 0 || now < wide) return found;
+            wide = now + 1f; foreach (var x in UObject.FindObjectsOfType<T>()) if (x != null) { found.Add(x); var top = x.transform.root; if (!tops.Exists(t => t == top)) tops.Add(top); }
+            return found;
+        }
 
         /// <summary>Once a frame, before anything is drawn.</summary>
         public void Tick(Fx fx, bool wantOn)
@@ -65,14 +77,15 @@ namespace FF6TwoDHD
             if (on && now >= nextLook)
             {
                 nextLook = now + .1f;
-                if (now >= nextSearch || drops.Exists(d => d == null)) { nextSearch = now + (Fighting ? 1f : 2f); drops.Clear(); foreach (var d in UObject.FindObjectsOfType<Backdrop>()) drops.Add(d); }
+                int eyes = UCamera.allCamerasCount;                         // Outside of fights the game's backgrounds stay the same, and a new camera tells when that changes.
+                if (drops.Exists(d => d == null) || eyes != cameras || now >= nextSearch && (Fighting || drops.Count == 0)) { cameras = eyes; nextSearch = now + (Fighting ? 1f : 2f); drops.Clear(); long from = Cost.Start(); drops.AddRange(All<Backdrop>(now, ref wideDrops)); Cost.Stop("looking for backgrounds", from); }
                 foreach (var d in drops)                                 // the game picks the background while the screen is still fading, which is the time to read ours
                 {
                     if (d == null) continue; var n = NameOf(d); int id = d.GetInstanceID(); if (names.TryGetValue(id, out var was) && was == n) continue;
                     names[id] = n; if (n != "" && FileFor(n) != null) wanted = n;
                 }
                 shown = Shown();
-                if (Fighting && (now >= nextCount || fighters.Exists(e => e == null))) { nextCount = now + (fighters.Count == 0 ? .1f : .7f); fighters.Clear(); foreach (var e in UObject.FindObjectsOfType<Fighter>()) if (e != null && e.MeshRenderer != null) { if (!e.gameObject.name.Contains("Shadow")) fighters.Add(e); else if (ready && shown == place && e.gameObject.name == "EnemyShadow" && !e.MeshRenderer.forceRenderingOff) { e.MeshRenderer.forceRenderingOff = true; flat.Add(e); } } }      // the game paints an enemy's shadow in the colour of its outline: on a dark floor that is a light stain, and the 3D place has shadows of its own
+                if (Fighting && (now >= nextCount || fighters.Exists(e => e == null))) { nextCount = now + (fighters.Count == 0 ? .1f : .7f); fighters.Clear(); long from = Cost.Start(); var all = All<Fighter>(now, ref wideFighters); Cost.Stop("looking for fighters", from); foreach (var e in all) if (e.MeshRenderer != null) { if (!e.gameObject.name.Contains("Shadow")) fighters.Add(e); else if (ready && shown == place && e.gameObject.name == "EnemyShadow" && !e.MeshRenderer.forceRenderingOff) { e.MeshRenderer.forceRenderingOff = true; flat.Add(e); } } }      // the game paints an enemy's shadow in the colour of its outline: on a dark floor that is a light stain, and the 3D place has shadows of its own
                 if (wanted != "" && wanted != place && loading == null) { var file = FileFor(wanted); ready = false; place = wanted; asked = now; if (file != null) loading = Task.Run(() => fx.LoadWorld(file, head, 1)); }
             }
             if (on && ready && Fighting && shown == place) Enlarge(); else if (enlarged.Count > 0 && (!on || Fighting)) Restore(fx);

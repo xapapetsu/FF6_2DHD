@@ -5,14 +5,14 @@ using BepInEx.Unity.IL2CPP;
 
 namespace FF6TwoDHD
 {
-    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.30.0")]
+    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.31.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource L;
         internal static ConfigFile Cfg;
         internal static ConfigEntry<float> Tilt, Fov, BlockTiles, Zoom, LandTilt, LandZoom, SpriteLift, FeetBelow, FeetSouth, LeanBack, PrintSeconds, Sharp, Blur, BlurRange, Haze, HazeLength, Glow, GlowFrom, Vignette, Brightness;
         internal static ConfigEntry<int> ResolutionScale;
-        internal static ConfigEntry<string> Cameras, CaptureDir, TerrainDir, TryMap, TryAt, PutAt, GoTo, Fight, Marks, TimeOfDay, HazeColour, Tint; internal static ConfigEntry<bool> SlowPeople, TwoDHD;
+        internal static ConfigEntry<string> Cameras, CaptureDir, TerrainDir, TryMap, TryAt, PutAt, GoTo, Fight, Marks, TimeOfDay, HazeColour, Tint; internal static ConfigEntry<bool> TwoDHD;
 
         public override void Load()
         {
@@ -34,7 +34,6 @@ namespace FF6TwoDHD
             Cameras = Config.Bind("View", "Cameras", "auto", "auto, or a comma separated list of camera object names to tilt.");
             BlockTiles = Config.Bind("Block", "SizeInTiles", 2f, "Size of the test block, in map tiles.");
             TryMap = Config.Bind("Debug", "TryMap", "", "For testing: draw this rebuilt map (for example Map_30011_2) on whatever map the player is on. Empty is normal.");
-            SlowPeople = Config.Bind("Debug", "SlowPeople", false, "Only for comparing: look for new people four times a second, as before 0.8.1. They flash when they appear.");
             TryAt = Config.Bind("Debug", "TryAt", "15,14", "For testing with TryMap: the tile of that map where the player starts. Add \",upper\" to stand on the upper level, for example on a bridge.");
             PutAt = Config.Bind("Debug", "PutAt", "", "For testing: F5 puts the player on this tile of the map they are on, for example 48,30 or 49,37,upper. Walls and stairs then work as always. Do not save the game after it. Empty is normal.");
             GoTo = Config.Bind("Debug", "GoTo", "", "For testing: F5 takes the player to this map and entrance, the way a door does, for example 8,1 for the inn of Narshe. A third part names a scene of that map: the next F5 there starts it. The game may save by itself on the way. Empty is normal.");

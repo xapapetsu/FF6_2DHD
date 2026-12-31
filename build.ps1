@@ -11,5 +11,5 @@ New-Item -ItemType Directory -Force $dest | Out-Null
 Copy-Item "$PSScriptRoot\bin\Release\net6.0\FF6TwoDHD.dll" $dest -Force -ErrorAction Stop
 Copy-Item "$PSScriptRoot\native\bin\ff6fx.dll" "$dest\ff6fx.native" -Force -ErrorAction Stop   # another name, so the mod loader does not take it for a mod
 New-Item -ItemType Directory -Force "$dest\maps" | Out-Null
-Get-ChildItem "$PSScriptRoot\worlds" -ErrorAction SilentlyContinue | Copy-Item -Destination "$dest\maps" -Force -ErrorAction Stop
+Get-ChildItem "$PSScriptRoot\worlds" -ErrorAction SilentlyContinue | Where-Object { $old = Get-Item "$dest\maps\$($_.Name)" -ErrorAction SilentlyContinue; -not $old -or $old.Length -ne $_.Length -or $old.LastWriteTimeUtc -ne $_.LastWriteTimeUtc } | Copy-Item -Destination "$dest\maps" -Force -ErrorAction Stop      # only what has changed: Windows scans every new file when the game opens it for the first time, and the town alone has 340 MB
 Get-Item "$dest\FF6TwoDHD.dll" | ForEach-Object { "Installed $($_.FullName) ($($_.Length) bytes)" }

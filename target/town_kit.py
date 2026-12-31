@@ -5,7 +5,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); PLACE = os.environ.get('PLACE', 'town'); exec(f'from {PLACE}_levels import *')                       # which part of Narshe: town_levels.py or upper_levels.py
 out = sys.argv[sys.argv.index('--')+1]
-R = np.random.default_rng(11); PITCH, FOV, TALL = 42, 24, 240; M = np.load(out+'/masks.npz'); PAD = int(M['pad']); OX, OY = [int(v) for v in M['mid']] if 'mid' in M.files else (512, 512); mask = {k: M[k] for k in M.files if k not in ('pad', 'mid')}; M = np.load(out+'/fields.npz'); mask.update({k: M[k] for k in M.files})
+R = np.random.default_rng(11); PITCH, FOV, TALL = 42, 24, 240; M = np.load(out+'/masks.npz'); PAD = int(M['pad']); OX, OY = [int(v) for v in M['mid']] if 'mid' in M.files else (512, 512); mask = {k: M[k] for k in M.files if k not in ('pad', 'mid')}; M = np.load(out+'/fields.npz'); mask.update({k: M[k] for k in M.files}); TURNS = PLACE in ('town', 'upper')                    # there the wheels and fans are parts that the mod turns
 STONE, COBBLE, WOOD, IRON, GLASS, SNOW, SLATE, PLASTER, BRASS, PAVING, PAINT, STEEL = range(12)
 def at(k, x, y): m = mask[k]; return m[np.clip((np.asarray(y)+PAD).astype(int), 0, m.shape[0]-1), np.clip((np.asarray(x)+PAD).astype(int), 0, m.shape[1]-1)]
 P = lambda x, y, z=0.: np.array((x-OX, OY-y, z), float); unit = lambda v: np.asarray(v, float)/np.linalg.norm(v)
@@ -35,10 +35,24 @@ for k in range(3):
         for sj in (-1, 1): c0, c1 = [_c([si if e == i else sj if e == j else sk for e in range(3)]) for sk in (-1, 1)]; _quad(_v(c0, i), _v(c1, i), _v(c1, j), _v(c0, j), 1)
 for c in range(8): _t.append((_v(c, 0), _v(c, 1), _v(c, 2))); _w.append(1); _p.append(_p[-1]+1)
 BT, BW, BP = np.array(_t), np.array(_w, float), np.array(_p); _q = np.array([SIGN[c]*(1-.1*(1-np.eye(3)[i])) for c in range(8) for i in range(3)])[BT]; _f = (np.cross(_q[:, 1]-_q[:, 0], _q[:, 2]-_q[:, 0])*_q.mean(1)).sum(1) < 0; BT[_f] = BT[_f][:, ::-1]
+HOLES = []                                                                                                                                         # ways through a wall that is being built: (face, from, to, bottom, top)
+def _spare(ax, c, half, *more):                                                                                                                    # boxes that belong to such a wall end where the hole begins: what is left of them is a piece on the left, one on the right and one above
+    for f, u0, u1, v0, v1 in HOLES:
+        r = c-f.o; m = np.stack([r@f.u, r@f.z, r@f.n], 1); hit = (np.abs(ax @ np.stack([f.u, f.z, f.n], 1))[:, range(3), range(3)] > .999).all(1) & (np.abs(m[:, 2]) < 4) & (m[:, 0]+half[:, 0] > u0+.02) & (m[:, 0]-half[:, 0] < u1-.02) & (m[:, 1]+half[:, 1] > v0+.02) & (m[:, 1]-half[:, 1] < v1-.02)
+        if not hit.any(): continue
+        new = [[q[~hit]] for q in (c, half, ax, *more)]
+        for i in np.flatnonzero(hit):
+            a, b, d, e = m[i, 0]-half[i, 0], m[i, 0]+half[i, 0], m[i, 1]-half[i, 1], m[i, 1]+half[i, 1]
+            for l, r_, lo, hi in ((a, u0, d, e), (u1, b, d, e), (max(a, u0), min(b, u1), v1, e)):
+                if r_-l > .25 and hi-lo > .25: [n.append(q) for n, q in zip(new, (f.p((l+r_)/2, (lo+hi)/2, m[i, 2])[None], np.array([[(r_-l)/2, (hi-lo)/2, half[i, 2]]]), ax[i:i+1], *[q[i:i+1] for q in more]))]
+        c, half, ax, *more = [np.concatenate(n) for n in new]
+    return (ax, c, half, *more)
 def boxes(c, ax, half, kind, bevel=.18, tone=None, spread=.35):
-    c, half = np.atleast_2d(np.asarray(c, float)), np.atleast_2d(np.asarray(half, float)); n = len(c); half = np.broadcast_to(half, (n, 3)); ax = np.broadcast_to(np.asarray(ax, float), (n, 3, 3)); ax = np.where((np.linalg.det(ax) < 0)[:, None, None]*np.array([1, 0, 0])[None, :, None] > 0, -ax, ax); bv = np.minimum(np.broadcast_to(np.asarray(bevel, float), n), half.min(1)*.6)
-    loc = SIGN[None, :, None, :]*(half[:, None, None, :]-bv[:, None, None, None]*(1-np.eye(3))[None, None]); w = (loc.reshape(n, 24, 3) @ ax)+c[:, None]; t = np.broadcast_to(R.random(n)*spread*2+.5-spread if tone is None else np.asarray(tone, float), n)
-    sh = np.stack([np.repeat(t[:, None], len(BT), 1), np.repeat(BW[None], n, 0), R.random((n, 26))[:, BP]], 2); G.add(w[:, BT].reshape(-1, 3, 3), kind, sh.reshape(-1, 3))
+    c, half = np.atleast_2d(np.asarray(c, float)), np.atleast_2d(np.asarray(half, float)); n = len(c); half = np.broadcast_to(half, (n, 3)); ax = np.broadcast_to(np.asarray(ax, float), (n, 3, 3)); ax = np.where((np.linalg.det(ax) < 0)[:, None, None]*np.array([1, 0, 0])[None, :, None] > 0, -ax, ax); bv = np.minimum(np.broadcast_to(np.asarray(bevel, float), n), half.min(1)*.6); t = np.broadcast_to(R.random(n)*spread*2+.5-spread if tone is None else np.asarray(tone, float), n); own = R.random((n, 26))
+    if HOLES: ax, c, half, bv, t, own = _spare(ax, c, half, bv, t, own); n = len(c)
+    if not n: return
+    loc = SIGN[None, :, None, :]*(half[:, None, None, :]-bv[:, None, None, None]*(1-np.eye(3))[None, None]); w = (loc.reshape(n, 24, 3) @ ax)+c[:, None]
+    sh = np.stack([np.repeat(t[:, None], len(BT), 1), np.repeat(BW[None], n, 0), own[:, BP]], 2); G.add(w[:, BT].reshape(-1, 3, 3), kind, sh.reshape(-1, 3))
 def beam(a, b, w, h, kind=WOOD, up=(0, 0, 1), tone=None, bevel=.22):                                                                           # w across, h along `up`
     a, b = np.asarray(a, float), np.asarray(b, float); d = b-a; z = unit(d); x = np.cross(up, z); x = np.array((1., 0, 0)) if np.linalg.norm(x) < 1e-3 else unit(x); y = np.cross(z, x); boxes((a+b)/2, np.stack([x, y, z]), (w/2, h/2, np.linalg.norm(d)/2), kind, bevel, tone)
 def lathe(c, prof, kind, seg=18, axis=(0, 0, 1), tone=.5, squash=1.):                                                                            # something turned: barrels, pipes, the boiler
@@ -116,12 +130,34 @@ def window(f, c, v, w, h, lit, shutters=True, panes=(2, 3)):
             for i in range(3): f.box(a+(b-a)*i/3+.06, a+(b-a)*(i+1)/3-.06, v-.4, v+h+.3, .75, 1.35, WOOD, .1, R.uniform(.3, .6))
             for y in (v+h*.2, v+h*.8): f.box(a, b, y-.4, y+.4, 1.3, 1.65, WOOD, .08, .15)
     if lit: lamps.append((f.p(c, v+h*.5, 6), 2600.))
-def door(f, c, w=13.5, h=30, lit=False):
+def door(f, c, w=13.5, h=30, lit=False, part=0):                                                                                                    # part: the leaf can turn on its hinges
+    G.part = part
     for i in range(5): f.box(c-w/2+w*i/5+.05, c-w/2+w*(i+1)/5-.05, .8, h, -.4, .45, WOOD, .12, R.uniform(.55, .9))
     for y in (6, 14.5): f.box(c-w/2, c+w/2-2, y-.7, y+.7, .3, .85, IRON, .1, 1.)
     f.box(c-3.6, c+3.6, 18, 25.5, .2, .6, GLASS if lit else IRON, .05, .2)
     for a, b, d, e in ((c-4.4, c-3.6, 17.2, 26.3), (c+3.6, c+4.4, 17.2, 26.3), (c-4.4, c+4.4, 25.5, 26.4), (c-4.4, c+4.4, 17.1, 18), (c-.35, c+.35, 18, 25.5), (c-3.6, c+3.6, 21.5, 22.1)): f.box(a, b, d, e, .3, 1.05, WOOD, .08, .3)
-    f.box(c-w/2-2.4, c-w/2, 0, h+.4, -.4, 1.8, WOOD, tone=.25); f.box(c+w/2, c+w/2+2.4, 0, h+.4, -.4, 1.8, WOOD, tone=.25); f.box(c-w/2-3.4, c+w/2+3.4, h+.4, h+3, -.4, 2.3, WOOD, tone=.35); lathe(f.p(c+w/2-2.2, 14, .5), [(0, 0), (.75, .1), (.75, .7), (0, .9)], BRASS, 10, f.n, .8)
+    G.part = 0
+    f.box(c-w/2-2.4, c-w/2, 0, h+.4, -.4, 1.8, WOOD, tone=.25); f.box(c+w/2, c+w/2+2.4, 0, h+.4, -.4, 1.8, WOOD, tone=.25); f.box(c-w/2-3.4, c+w/2+3.4, h+.4, h+3, -.4, 2.3, WOOD, tone=.35); G.part = part; lathe(f.p(c+w/2-2.2, 14, .5), [(0, 0), (.75, .1), (.75, .7), (0, .9)], BRASS, 10, f.n, .8); G.part = 0
+class aside:                                                                                                                                       # what is built in here has chance numbers of its own, so that everything after it stays as it was
+    def __init__(s, seed): s.seed = seed
+    def __enter__(s): s.was = R.bit_generator.state; R.bit_generator.state = np.random.default_rng(s.seed).bit_generator.state
+    def __exit__(s, *_): R.bit_generator.state = s.was
+def doorway(f, c, w=13.5, h=30): return (f, c-w/2-1.2, c+w/2+1.2, -1, h+.4)
+def entry(f, c, seed, deep=20., wide=12., h=36., w=13.5):                                                                                          # the little hall behind a door that opens: boards, plaster between posts, a panelled back wall, a bench, coats on pegs, and a lantern hanging from the ceiling
+    with aside(seed):
+        a, b, back = c-wide, c+wide, -deep; f.box(a, b, -.8, .25, back, -2.9, WOOD, .1, .3); f.box(c-w/2-1, c+w/2+1, -.8, .3, -3, .6, WOOD, .15, .4)
+        for i in range(8): f.box(a+(b-a)*i/8+.06, a+(b-a)*(i+1)/8-.06, .2, .55, back, -2.9, WOOD, .1, R.uniform(.45, .8))
+        for u0, u1 in ((a-1.4, a), (b, b+1.4)): f.box(u0, u1, 0, h, back-1.4, -2.9, PLASTER, .1, .55)
+        f.box(a, b, 0, h, back-1.4, back, PLASTER, .1, .6); f.box(a, b, h, h+1.2, back-1.4, -2.9, WOOD, .1, .3)
+        for i in range(9): f.box(a+(b-a)*i/9+.05, a+(b-a)*(i+1)/9-.05, 0, 12.6, back, back+.55, WOOD, .12, R.uniform(.35, .7))
+        f.box(a, b, 12.6, 13.8, back, back+1.1, WOOD, .15, .35); f.box(a, b, 21.4, 22.8, back, back+.8, WOOD, .15, .4)
+        for u in (a+.9, b-.9): f.box(u-.9, u+.9, 0, h, back, back+1.4, WOOD, .15, .3); f.box(u-.9, u+.9, 0, h, -4.6, -2.9, WOOD, .15, .3)
+        for w0 in (back*.35, back*.7): f.box(a, b, h-2.2, h, w0-.9, w0+.9, WOOD, .15, .3)
+        for i in range(4):                                                                                                                         # pegs, and what hangs on them
+            u = c-7+i*4.6; beam(f.p(u, 22, back+.7), f.p(u, 22.5, back+2.2), .5, .5, WOOD, tone=.7)
+            if i != 2: l = R.uniform(8, 11); q = np.array([[f.p(u+s*(.5+1.5*t**.6)*(1+.12*math.sin(9*t+i)), 22.2-l*t, back+1.+.9*math.sin(math.pi*(s+1)/2)*(.6+.4*t)+.2*math.sin(5*s+3*i)) for s in np.linspace(-1, 1, 9)] for t in np.linspace(0, 1, 7)]); sheet(q[:, ::-1], (WOOD, SLATE, 0, PLASTER)[i], tone=(.75, .5, 0, .2)[i])
+        f.box(a+1.2, a+9.5, 5.4, 6.4, back+.8, back+5., WOOD, .15, .6); [f.box(u, u+1.1, .5, 5.4, w0, w0+1.1, WOOD, .12, .4) for u in (a+1.8, a+7.8) for w0 in (back+1.2, back+3.6)]                                    # the bench
+        l = f.p(c+5.4, h-10.5, back*.55); lathe(l, [(0, 0), (2., .1), (2., .8), (1.6, 1.)], BRASS, 12); lathe(l+(0, 0, 1), [(1.45, 0), (1.55, 1.8), (1.35, 3.6)], GLASS, 10, tone=.25); G.s[-1][:, 1:] = (.7, 1.); lathe(l+(0, 0, 4.6), [(1.9, 0), (1.5, .9), (.6, 1.7), (0, 1.8)], BRASS, 12); beam(l+(0, 0, 6.3), l+(0, 0, 10.5), .3, .3, IRON)
 def tool_sign(f, u, v):                                                                                                                              # the miners' sign: a pickaxe and a shovel crossed on a board
     for i in range(3): f.box(u-5.1, u+5.1, v-4.9+i*3.3+.05, v-4.9+(i+1)*3.3-.05, 1., 1.7, PAINT, .15, R.uniform(.35, .65))
     for y0, y1 in ((v-5.6, v-4.8), (v+4.9, v+5.7)): f.box(u-5.5, u+5.5, y0, y1, .8, 2.2, WOOD, .15, .3)
@@ -245,13 +281,51 @@ def boiler(x, y, ends=None):                                                    
 def valve(v):                                                                                                                                      # the hand wheel on a pipe
     beam(v, v+(0, 0, 3), .9, .9, BRASS); an = np.arange(16)*2*math.pi/16
     [beam(v+(math.cos(t)*3.1, 0, 6+math.sin(t)*3.1), v+(math.cos(t+math.pi/8)*3.1, 0, 6+math.sin(t+math.pi/8)*3.1), .75, .75, BRASS, tone=.8) for t in an]; [beam(v+(0, 0, 6), v+(math.cos(t)*3, 0, 6+math.sin(t)*3), .5, .5, BRASS, (0, 1, 0)) for t in an[::4]]
-def wheel(f, u, v, r=11.5, w=1.2):                                                                                                                  # the winch wheel that works the gate
+def wheel(f, u, v, r=11.5, w=1.2):                                                                                                                  # a winch wheel of one piece
     n = 20; q = lambda t, s: (u+math.cos(t)*s, v+math.sin(t)*s)
     for j in range(n): t0, t1 = 2*math.pi*j/n, 2*math.pi*(j+1)/n; f.bar(q(t0, r), q(t1, r), 1.7, w, w+2, BRASS); f.bar(q(t0, r*.62), q(t1, r*.62), 1.1, w+.3, w+1.5, BRASS); f.bar(q((t0+t1)/2, r+.6), q((t0+t1)/2, r+2.3), 1.5, w+.2, w+1.8, BRASS)
     for j in range(3): f.bar(q(j*math.pi/3+.3, -r), q(j*math.pi/3+.3, r), 1.6, w+.3, w+1.5, WOOD)
     lathe(f.p(u, v, 0), [(2.6, 0), (2.6, w+2.6), (1.4, w+3.4), (0, w+3.4)], IRON, 14, f.n, .8)
+def ring(f, u, v, r0, r1, w0, w1, kind, tone=.5, n=40, a0=0., a1=2*math.pi):                                                                         # a flat band bent round a middle: between two radii, from w0 to w1 in depth
+    t = np.linspace(a0, a1, n+1); q = lambda r, w: np.array([f.p(u+math.cos(a)*r, v+math.sin(a)*r, w) for a in t]); c = [q(r0, w0), q(r0, w1), q(r1, w1), q(r1, w0), q(r0, w0)]
+    for a, b, s in zip(c, c[1:], (.2, .6, .45, .1)): sheet(np.stack([a, b]), kind, tone=tone); G.s[-1][:, 1] = s
+    if a1-a0 < 6.2: [G.add(np.array([[c[0][i], c[1][i], c[2][i]], [c[0][i], c[2][i], c[3][i]]]), kind, (tone, .2, .5)) for i in (0, -1)]
+def machine(f, ub, us, seed, low=0.):                                                                                                                # the winding gear that stands about in Narshe: a big wheel under a hood of brass, and a chain that runs out of it to a small gear box on two feet.  ub, us: middle of the wheel and of the gear box along the face; low: how much lower the gear box stands
+    with aside(seed):
+        s = 1 if us > ub else -1; (rb, vb), (rs, vs) = GEAR['big'], GEAR['small']; vs -= low; q = lambda u, v, a, r: (u+math.cos(a)*r*s, v+math.sin(a)*r)                                       # angles are counted from the side of the gear box
+        dark = lambda u, v, r, w, a0, a1: (lambda d: G.add(np.stack([np.repeat(f.p(u, v, w)[None], 24, 0), d[:-1], d[1:]], 1), IRON, (.1, 0, .5)))(np.array([f.p(*q(u, v, a, r), w) for a in np.linspace(a0, a1, 25)])); arc = lambda u, v, r0, r1, w0, w1, kind, t, n, a0, a1: ring(f, u, v, r0, r1, w0, w1, kind, t, n, *((a0, a1) if s > 0 else (math.pi-a1, math.pi-a0)))
+        for w in (-3.6, 3.6): f.box(ub-13.8, ub+13.8, 0, 1.7, w-1, w+1, WOOD, .25, .35); f.box(ub-13.2, ub+13.2, 6.6, 8., w-.6, w+.6, BRASS, .15, .6)                   # the frame the wheel stands in
+        for i in range(8): u = ub-11.9+i*3.4; f.box(u-.75, u+.75, 1.5, 6.8, 3.2, 4.1, IRON, .12, .85); f.box(u-.75, u+.75, 1.5, 6.8, -4.1, -3.2, IRON, .12, .4)
+        f.box(ub-13.4, ub+13.4, .3, 1.4, -3.2, 3.2, IRON, .1, .15); f.box(ub-12.8, ub+12.8, 1.2, vb, -3.7, -3.2, IRON, .1, .1); dark(ub, vb, 12.6, -3.3, 0, math.pi)                                                                                 # dark behind the spokes
+        f.box(ub-13*s-.8, ub-13*s+.8, 1.5, vb, -3.5, 3.5, BRASS, .2, .45); [f.box(ub+13*s-.7, ub+13*s+.7, 1.5, vb+.4, w-.7, w+.7, BRASS, .15, .6) for w in (-3.2, 3.2)]                               # closed behind, open where the chain comes out
+        arc(ub, vb, 12.2, 13.6, -3.5, 3.5, BRASS, .5, 26, math.radians(47), math.pi)
+        for w0, w1, t in ((2.3, 3.9, .8), (-3.9, -2.3, .4)): arc(ub, vb, 12.4, 14.4, w0, w1, BRASS, t, 30, 0., math.pi)
+        for i in range(9): a = (i+.5)*math.pi/9; lathe(f.p(*q(ub, vb, a, 13.4), 3.8), [(.5, 0), (.45, .4), (0, .55)], IRON, 8, f.n, .9)
+        an = np.linspace(math.radians(54), math.radians(130), 15); sheet(np.array([[f.p(*q(ub, vb, a, 14.0+h*(1-(abs(a-math.radians(92))/math.radians(38.01))**3)), w) for a in an] for w, h in ((3.8, .1), (3.2, 1.1), (1.2, 1.8), (-1.2, 1.85), (-3.2, 1.1), (-3.8, .1))]), SNOW, tone=.55)
+        lathe(f.p(us, 5.4-low, -3.2), [(0, 0), (5.2, 0), (5.6, .5), (5.6, 5.6), (5.1, 6.2), (4.2, 6.2), (3.9, 5.6), (0, 5.6)], BRASS, 22, f.n, .45); ring(f, us, 5.4-low, 1.2, 2.2, 2.3, 3.4, IRON, .8, 16); [lathe(f.p(*q(us, 5.4-low, a, 4.7), 2.9), [(.4, 0), (.35, .4), (0, .5)], IRON, 8, f.n, .9) for a in np.arange(6)*math.pi/3+.4]           # the gear box
+        arc(us, vs, 5.0, 6.1, -2.9, 2.9, BRASS, .55, 18, math.radians(-88), math.radians(75)); [ring(f, us, vs, 5.0, 6.4, w0, w1, BRASS, t, 28) for w0, w1, t in ((2.0, 3.1, .75), (-3.1, -2.0, .4))]; dark(us, vs, 5.4, -2.7, 0, 2*math.pi); f.box(us-2.4, us+2.4, 9.2-low, vs-4.8, -2.6, 2.4, BRASS, .3, .45)
+        for sd in (-1, 1): f.box(us+sd*3.4-1.5, us+sd*3.4+1.5, -low, 1.9-low, -3.2, 4.2, IRON, .3, .6); f.box(us+sd*3.2-1., us+sd*3.2+1., 1.5-low, 4.2-low, -1.8, 1.8, IRON, .2, .5)
+        pad(f.p(us, vs+6.0, 0), 3.4, 2.5, 1.1)
+        G.part = GEAR['turns'] if TURNS else 0                                                                                                           # ---- what turns
+        for w0, w1, t in ((1.35, 2.4, .7), (-2.4, -1.35, .35)): ring(f, ub, vb, 9.7, 11.6, w0, w1, BRASS, t)
+        ring(f, ub, vb, 6.7, 8.1, -.7, .7, IRON, .8, 32); ring(f, ub, vb, 9.7, 10.2, -1.4, 1.4, IRON, .3)
+        for i in range(5):                                                                                                                               # five spokes, broad at the hub, like a star
+            a = i*2*math.pi/5+.3; o = np.array((math.cos(a), math.sin(a))); l = np.array((-o[1], o[0])); g = [np.array((ub, vb))+o*r+l*h for r, h in ((1.2, -1.75), (10.2, -.75), (10.2, .75), (1.2, 1.75))]; up, dn = [np.array([f.p(*p, w) for p in g]) for w in (2.6, 1.2)]; G.add(np.array([[up[0], up[1], up[2]], [up[0], up[2], up[3]]]), BRASS, (.95, .3, .5)); G.add(np.array([t for e, h in ((0, 1), (2, 3)) for t in ((dn[e], dn[h], up[h]), (dn[e], up[h], up[e]))]), BRASS, (.4, .6, .5)); f.bar(tuple(np.array((ub, vb))+o*1.5), tuple(np.array((ub, vb))+o*7.4), 1.4, -.5, .5, IRON)
+        for i in range(20): a = i*math.pi/10; f.bar(q(ub, vb, a, 11.2), q(ub, vb, a, 12.0), 1.4, 1.4, 2.3, BRASS)
+        lathe(f.p(ub, vb, -2.9), [(2.6, 0), (2.6, 5.6), (1.7, 6.2), (1.5, 6.9), (0, 7.2)], IRON, 14, f.n, .8)
+        for i in range(4): a = i*math.pi/2+.4; f.bar((us+math.cos(a)*.4, vs+math.sin(a)*.4), (us+math.cos(a)*4.4, vs+math.sin(a)*4.4), 1.3, 1.1, 2.0, BRASS); G.s[-1][:, 0] = .95
+        for w0, w1, t in ((1.0, 1.9, .7), (-1.9, -1.0, .35)): ring(f, us, vs, 3.9, 4.7, w0, w1, BRASS, t, 24)
+        ring(f, us, vs, 1.8, 3.0, -.7, .7, IRON, .8, 20); lathe(f.p(us, vs, -2.4), [(1.3, 0), (1.3, 4.6), (.8, 5.4), (0, 5.4)], IRON, 12, f.n, .8)
+        def link(p, d, i): x = np.cross(f.n, d); y, e = (f.n, x) if i % 2 else (x, f.n); [beam(p-d*.95+y*.58*sd, p+d*.95+y*.58*sd, .52, .52, STEEL, e, .55, .12) for sd in (-1, 1)]; [beam(p+d*.95*sd-y*.8, p+d*.95*sd+y*.8, .52, .52, STEEL, e, .45, .12) for sd in (-1, 1)]
+        for u, v, r in ((ub, vb, rb), (us, vs, rs)):                                                                                                 # the chain lies on both wheels
+            n = 2*round(2*math.pi*r/GEAR['pitch']); [link(f.p(u+math.cos(a)*r, v+math.sin(a)*r), f.u*-math.sin(a)+f.z*math.cos(a), i) for i in range(n) for a in (i*2*math.pi/n,)]
+        for k, (a, d, L) in enumerate(strands(ub, vb, us, vs)): G.part = GEAR['runs'][k] if TURNS else 0; D = f.u*d[0]+f.z*d[1]; n = int(round(L/GEAR['pitch']*2)); [link(f.p(a[0], a[1])+D*(i*GEAR['pitch']/2), D, i) for i in range(-1, n+1)]
+        G.part = 0
+def sun_sign(q, u, v, v0, v1, r=8.):                                                                                                                 # the board with the fan that turns over a gate
+    q.box(u-14, u+14, v0, v1, .6, 1.7, WOOD, .2, .35); R.random(12*27)                                                                               # (as many chance numbers as the still star needed that was here before)
+    ring(q, u, v, r+.35, r+1.35, 1.0, 3.4, BRASS, .6, 36); G.add(np.stack([np.repeat(q.p(u, v, 1.75)[None], 32, 0), *(lambda d: (d, np.roll(d, -1, 0)))(np.array([q.p(u+math.cos(a)*(r+.4), v+math.sin(a)*(r+.4), 1.75) for a in np.arange(32)*math.pi/16]))], 1), IRON, (.12, 0, .5))
+    G.part = GEAR['turns'] if TURNS else 0
+    for j in range(8):                                                                                                                               # eight blades, set at a slant and a little hollow
+        a = j*math.pi/4; o, l = q.u*math.cos(a)+q.z*math.sin(a), q.z*math.cos(a)-q.u*math.sin(a); g = [[q.p(u, v, 2.7)+o*(1.5+(r-1.7)*t)+l*(s*(.55+1.25*t**.8)*(1 if t < .95 else .8))+q.n*(s*(.62-.2*t)+.18*(1-s*s)) for s in np.linspace(-1, 1, 5)] for t in (0, .3, .6, .85, 1.)]; sheet(np.array(g), BRASS, tone=1. if j % 2 else .82); sheet(np.array(g)[:, ::-1]-q.n*.25, BRASS, tone=.2)
+    lathe(q.p(u, v, 1.8), [(0, 0), (1.9, 0), (1.9, 1.5), (1.3, 2.1), (0, 2.3)], BRASS, 18, q.n, .7); G.part = 0
 ROCKS, ROCKS_SMALL = Pile(), Pile()
-def sun_sign(q, u, v, v0, v1):
-    q.box(u-14, u+14, v0, v1, .6, 1.7, WOOD, .2, .35); c = (u, v)
-    for j in range(12): t = j*math.pi/6; q.bar((c[0]+math.cos(t)*3.4, c[1]+math.sin(t)*3.4), (c[0]+math.cos(t)*(10.5 if j % 2 == 0 else 7.5)*(1 if abs(math.sin(t)) < .6 else .82), c[1]+math.sin(t)*(10.5 if j % 2 == 0 else 7.5)*.82), .9, 1.6, 2.4, BRASS)
-    lathe(q.p(c[0], c[1], 1.6), [(0, 0), (3.2, 0), (3.2, 1), (2.2, 1.5), (0, 1.7)], BRASS, 18, q.n, .7)

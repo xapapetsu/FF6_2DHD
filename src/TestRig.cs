@@ -41,12 +41,11 @@ namespace FF6TwoDHD
         float lift, liftNorth, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
         int mapId = -1; bool painted, sheetBroken; Transform sheet; UnityEngine.Rendering.CommandBuffer sheetDraw; const int SheetLayer = 23;       // painted: a story scene with one painted picture instead of a map; sheet: what the game colours the whole picture with
         float nextSprites, nextLook, veil, askedAt; Material black; FieldMap fieldMap;       // veil: while a 3D map is being read the scene stays black instead of showing the flat original, then it opens up
-        readonly List<(Transform t, bool shadow, Transform root, SpriteRenderer r)> sprites = new List<(Transform, bool, Transform, SpriteRenderer)>();
-        readonly List<Transform> roots = new List<Transform>(); readonly HashSet<int> taken = new HashSet<int>(), signs = new HashSet<int>(); int crowd, lookFrame, setups; (int, Vector3, float, string) setup; (float up, float north) heldHeight; Transform leadRoot; Vector3 leadAt; Vector2 heldAt; float heldTime = -9f; bool leadMine, leadHeld; Vector2 calmAt, fellAt; float calmFocus, fellMiddle, fellTime = -9f; bool calm; readonly Dictionary<int, (float x, float middle)> fallers = new Dictionary<int, (float, float)>();
+        readonly Crowd crowd = new Crowd(); int lookFrame, setups; (int, Vector3, float, string) setup; (float up, float north) heldHeight; Transform leadRoot; Vector3 leadAt; float leadUp; Vector2 heldAt; float heldTime = -9f; bool leadMine, leadHeld, dark; Vector2 calmAt, fellAt; float calmFocus, fellMiddle, fellTime = -9f; bool calm; readonly Dictionary<int, (float x, float middle)> fallers = new Dictionary<int, (float, float)>();
         readonly List<Pose> posed = new List<Pose>();
         readonly List<(Transform t, Vector3 p, bool shadow, Transform root, SpriteRenderer r)> placing = new List<(Transform, Vector3, bool, Transform, SpriteRenderer)>();
         readonly HashSet<int> ids = new HashSet<int>();
-        readonly List<Transform> puffs = new List<Transform>(); readonly List<GameObject> raised = new List<GameObject>(); readonly HashSet<int> gone = new HashSet<int>(), shining = new HashSet<int>(); readonly Dictionary<int, int> stars = new Dictionary<int, int>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
+        readonly List<GameObject> raised = new List<GameObject>(); readonly HashSet<int> gone = new HashSet<int>(), shining = new HashSet<int>(); readonly Dictionary<int, int> stars = new Dictionary<int, int>(); readonly Dictionary<int, (RenderTexture rt, int w, int h, FilterMode f)> soft = new Dictionary<int, (RenderTexture, int, int, FilterMode)>();
         const int GameMapLayer = 8, UpperMapLayer = 24, CeilingLayer = 25, EffectLayer = 17, PuffPictureLayer = 14;
         const float Tile = 16f;        // the game draws one unit per original pixel
         const float GroundZ = 250f;    // depth of the ground layer
@@ -54,7 +53,7 @@ namespace FF6TwoDHD
         const float Flatten = 0.01f;   // the game's layers sit 100 units apart; squash that gap but keep their order
         bool tilt, hooked, legacyInput = true, reported, announced;
         int preCalls; bool coarse, staged;
-        float nextSearch, foundAt, nextErrorLog;
+        float nextSearch, foundAt, nextErrorLog, nextField, nextPainted, nextSoft;
 
         void Start()
         {
@@ -94,6 +93,7 @@ namespace FF6TwoDHD
 
         void Update()
         {
+            Cost.Frame(Time.unscaledTime); long from = Cost.Start();
             try { Tick(); }
             catch (Exception e)
             {
@@ -101,6 +101,7 @@ namespace FF6TwoDHD
                 if (Time.unscaledTime < nextErrorLog) return;
                 nextErrorLog = Time.unscaledTime + 5f; Plugin.L.LogError(e);
             }
+            finally { Cost.Stop("everything before the picture", from); }
         }
 
         void Tick()
@@ -126,17 +127,17 @@ namespace FF6TwoDHD
             if (march != null) { if (march.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; } march.Sharpen(tilt ? Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12) : 0); }
             if (stage != null && stage.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; }
             LookAhead();
-            if (player != null && Time.unscaledTime >= nextSprites) { nextSprites = Time.unscaledTime + 0.25f; FindSprites(); FollowMap(); }
+            if (player != null && Time.unscaledTime >= nextSprites) { nextSprites = Time.unscaledTime + 0.25f; long from = Cost.Start(); FollowMap(); if (tilt && Time.unscaledTime >= nextSoft && crowd.Puffs.Count > 0) { nextSoft = Time.unscaledTime + 1f; SoftSmoke(); } Cost.Stop("watching the map", from); }
             if (player != null && !reported && Time.unscaledTime > foundAt + 3f) { reported = true; Report(); }
 
-            try { battle.Tick(tilt ? GetFx() : fx, tilt); } catch (Exception e) { battle.Failed(e, fx); }
+            long fight = Cost.Start(); try { battle.Tick(tilt ? GetFx() : fx, tilt); } catch (Exception e) { battle.Failed(e, fx); } Cost.Stop("watching for fights", fight);
 
             if (Key(KeyCode.F4) && fx != null) { fx.On = !fx.On; fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects " + (fx.On ? "on" : "off") + "."); }
             if (fx != null && fxLog > 0f && Time.unscaledTime > fxLog) { Plugin.L.LogInfo($"Picture effects {(fx.On ? "on" : "off")}: {(Time.frameCount - frames) / (Time.unscaledTime - framesFrom):F0} frames a second; {fx.Status()}"); fxLog = 0f; }
             if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); SetView(Plugin.TwoDHD.Value); mapId = -1; try { Story.Set(Plugin.Marks.Value); } catch (Exception e) { Plugin.L.LogError("marks: " + e.Message); } if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (battle.Fighting) Plugin.L.LogInfo("A fight is on: GoTo, PutAt and Fight wait until it is over, or doors would stop working."); else if (!StartFight() && !Travel()) PutPlayer(); }
             if (coarse) { coarse = false; if (tilt) { fx?.Forget(); SetResolution(true); } }
             if (Key(KeyCode.F6)) SetView(!tilt);
-            Choice.Tick(tilt); if (fx != null) Memory.Tick(fieldMap != null && fieldMap.fieldController != null ? fieldMap.fieldController.filterManager : null, fx, tilt && player != null && world != null && world.Ready);
+            long choice = Cost.Start(); Choice.Tick(tilt); Cost.Stop("menu line", choice); if (fx != null) Memory.Tick(fieldMap != null && fieldMap.fieldController != null ? fieldMap.fieldController.filterManager : null, fx, tilt && player != null && world != null && world.Ready);
             if (Key(KeyCode.F7)) ToggleBlock();
             if (Key(KeyCode.F8)) Report();
             if (Key(KeyCode.F9)) Capture();
@@ -209,13 +210,14 @@ namespace FF6TwoDHD
         /// <summary>Load the 3D landscape for the current map, if one has been built.</summary>
         void FollowMap()
         {
-            var fm = fieldMap = UObject.FindObjectOfType<FieldMap>();
+            float now = Time.unscaledTime; if (fieldMap == null || (!fieldMap.isActiveAndEnabled && now >= nextField)) { nextField = now + 1f; var found = UObject.FindObjectOfType<FieldMap>(); if (found != null) fieldMap = found; }      // while a menu or a fight is open the field is switched off, but it is still the same one
+            var fm = fieldMap;
             var model = fm != null && fm.mapManager != null ? fm.mapManager.CurrentMapModel : null;
-            if (sheet == null || !sheet.gameObject.activeInHierarchy) { var g = GameObject.Find("FilterTexture"); sheet = g == null ? null : g.transform; }
-            if (model == null) return; if (model.mapId == mapId) { if (terrain == null && world == null && stage == null && march == null) painted = Painted(GameTiles()); return; }
+            FindSheet(fm, now);
+            if (model == null) return; if (model.mapId == mapId) { if (terrain == null && world == null && stage == null && march == null && now >= nextPainted) { nextPainted = now + (now - shownAt < 3f ? 0.25f : 3f); painted = Painted(GameTiles()); } return; }
             var gameMat = GameTiles(); var file = Terrain.FileFor(Plugin.TerrainDir.Value, model.mapId); var attempt = Plugin.TryMap.Value.Trim(); if (attempt != "") file = Path.Combine(Plugin.TerrainDir.Value, attempt + ".world"); if (attempt != "" && !File.Exists(file)) file = null;
             bool walk = file != null && March.Is(Terrain.LineFor(Plugin.TerrainDir.Value, model.mapId)), scene = walk || Stage.Is(file); if (gameMat == null && file != null && !scene) return;       // the map is still loading: try again shortly
-            mapId = model.mapId; painted = scene || file == null && Painted(gameMat); DropLand(); int light = 0; if (file != null && !scene) try { light = Story.Light(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("time of day: " + e.Message); }
+            mapId = model.mapId; Cost.Place = "map " + mapId; shownAt = now; painted = scene || file == null && Painted(gameMat); DropLand(); int light = 0; if (file != null && !scene) try { light = Story.Light(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("time of day: " + e.Message); }
             Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape yet." : "loading " + Path.GetFileName(file) + (light == 1 ? ", by day." : light == 2 ? ", on a dull day." : "")));
             if (file == null) return;
             if (walk) { if (GetFx() != null) { march = new March(fx, file, Terrain.LineFor(Plugin.TerrainDir.Value, mapId)); askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
@@ -229,6 +231,19 @@ namespace FF6TwoDHD
                 Plugin.L.LogInfo($"Landscape {terrain.Name} ready, region {terrain.RegionW}x{terrain.RegionH}" + (cf == null ? "" : $", game says {cf.mapSizeWidth}x{cf.mapSizeHeight}"));
             }
             catch (Exception e) { Plugin.L.LogError("landscape: " + e); DropLand(); }
+        }
+
+        // The game keeps its coloured sheets ready and switches them on when a flash or a fade begins.
+        readonly List<Transform> sheets = new List<Transform>(); float nextSheets, shownAt;
+        void FindSheet(FieldMap fm, float now)
+        {
+            if (now >= nextSheets || sheets.Exists(q => q == null))
+            {
+                nextSheets = now + 2f; sheets.Clear(); var top = fm != null && fm.fieldController != null && fm.fieldController.filterManager != null ? fm.fieldController.filterManager.rootTransform : null;
+                if (top != null) foreach (var r in top.GetComponentsInChildren<MeshRenderer>(true)) if (r != null && r.gameObject.name == "FilterTexture") sheets.Add(r.transform);
+                if (sheets.Count == 0) { var g = GameObject.Find("FilterTexture"); if (g != null) sheets.Add(g.transform); }
+            }
+            if (sheet != null && sheet.gameObject.activeInHierarchy) return; sheet = null; foreach (var q in sheets) if (q != null && q.gameObject.activeInHierarchy) { sheet = q; break; }
         }
 
         /// <summary>The game leaves out empty tiles at the edge of a map and puts the middle of what is left at 0,0. The 3D map has all tiles, so it has to be moved by half the difference.</summary>
@@ -250,29 +265,7 @@ namespace FF6TwoDHD
             if (world != null) { try { world.Loading.Wait(); } catch { } fx?.DropWorld(); world = null; }
             if (stage != null) { stage.Drop(fx); stage = null; }
             if (march != null) { march.Drop(fx); march = null; marched = false; }
-            fallers.Clear(); fellTime = -9f; calm = false;
-        }
-
-        /// <summary>
-        /// Everybody on the map, also those who are hidden or have no picture yet: the game shows them later without a word. Whether somebody is seen is asked for every picture.
-        /// </summary>
-        void FindSprites()
-        {
-            sprites.Clear(); roots.Clear(); taken.Clear(); signs.Clear(); riders.Clear();
-            var all = UObject.FindObjectsOfType<SpriteRenderer>();
-            for (int i = 0; i < all.Length; i++)
-            {
-                var r = all[i]; if (r == null) continue;
-                Take(r); if (!taken.Contains(r.GetInstanceID())) continue;
-                var top = r.transform.root; bool known = false; foreach (var q in roots) if (q == top) { known = true; break; }
-                if (!known) roots.Add(top);
-            }
-            foreach (var top in roots) foreach (var r in top.GetComponentsInChildren<SpriteRenderer>(true)) if (r != null) Take(r);
-            crowd = Crowd();
-            puffs.Clear(); if (world == null || !world.Ready) return;
-            foreach (var r in UObject.FindObjectsOfType<MeshRenderer>())
-                if (r != null && r.gameObject.layer == EffectLayer && r.sharedMaterial != null && r.sharedMaterial.shader.name == "Last/FieldEffectEntityShader") puffs.Add(r.transform);
-            if (tilt) SoftSmoke();
+            fallers.Clear(); fellTime = -9f; calm = false; crowd.Forget(); Steps.Forget();
         }
 
         /// <summary>The game draws each kind of smoke with a small camera of its own, one point to a map pixel. More points make it soft instead of blocky.</summary>
@@ -296,9 +289,9 @@ namespace FF6TwoDHD
         void RaiseSmoke(Quaternion rot, Vector3 fwd)
         {
             if (fieldMain == null) return; var o = fieldMain.transform.position; float left = world.Sx - world.W * 0.5f - o.x, top = world.H * 0.5f + world.Sy - o.y; int n = 0;
-            foreach (var t in puffs)
+            foreach (var t in crowd.Puffs)
             {
-                if (t == null) continue; var p = t.position; float x = p.x - left, y = top - p.y; bool shown = true; Vector3 to;
+                if (t == null || !t.gameObject.activeInHierarchy) continue; var p = t.position; float x = p.x - left, y = top - p.y; bool shown = true; Vector3 to;
                 if (world.Smoke == null || !world.Smoke.Find(x, y, out shown, out to)) { shown = true; var g = GroundAt(p.x + o.x, p.y + o.y, false); to = new Vector3(x, y - g.north, g.up + 6f); }
                 if (!shown || Mathf.Abs(to.x + left) > 420f || Mathf.Abs(top - to.y) > 420f) continue;
                 posed.Add(new Pose { t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale });
@@ -309,38 +302,20 @@ namespace FF6TwoDHD
             GetFx()?.Smoke(smokes, n);
         }
 
-        // Who rides: the rider's drawing, and the place in the game's family tree where the mount's own drawings hang.
-        readonly Dictionary<int, Transform> riders = new Dictionary<int, Transform>(); readonly Dictionary<int, (float up, bool front)> seats = new Dictionary<int, (float, bool)>();
-
-        static Transform Seat(Transform t)
-        {
-            var u = t.parent; for (int n = 0; u != null && n < 4; u = u.parent, n++) if (u.gameObject.name.Contains("RideOnEntity")) return u.parent;
-            return null;
-        }
+        readonly Dictionary<int, (float up, bool front)> seats = new Dictionary<int, (float, bool)>();
 
         /// <summary>
         /// The game draws a rider a little higher than the mount. That means "up in the saddle" and not "farther north", or the rider would stand behind the machine.
         /// </summary>
         void FindSeats()
         {
-            seats.Clear(); if (riders.Count == 0) return;
-            foreach (var (t, shadow, _, r) in sprites)
+            seats.Clear(); if (crowd.Riders.Count == 0) return;
+            foreach (var (t, shadow, _, r) in crowd.There)
             {
-                if (t == null || shadow || !Seen(r) || !riders.TryGetValue(r.GetInstanceID(), out var seat) || seat == null) continue;
-                foreach (var (m, dark, _, q) in sprites)
-                    if (m != null && !dark && Seen(q) && m.parent == seat) { var a = t.position; var b = m.position; seats[r.GetInstanceID()] = (Mathf.Clamp(a.y - b.y, 0f, 40f), a.z <= b.z); break; }
+                if (shadow || !crowd.Riders.TryGetValue(r.GetInstanceID(), out var seat) || seat == null) continue;
+                foreach (var (m, dark, _, q) in crowd.There)
+                    if (!dark && m.parent == seat) { var a = t.position; var b = m.position; seats[r.GetInstanceID()] = (Mathf.Clamp(a.y - b.y, 0f, 40f), a.z <= b.z); break; }
             }
-        }
-
-        void Take(SpriteRenderer r)
-        {
-            int id = r.GetInstanceID(); if (taken.Contains(id) || (Plugin.SlowPeople.Value && !Seen(r))) return;
-            int l = r.gameObject.layer; if (l != 0 && l != 17) return;
-            var m = r.sharedMaterial; var body = r.GetComponentInParent<Last.Entity.Field.FieldEntity>(); string look = m != null && m.shader != null ? m.shader.name : "";
-            if (look == "" ? body == null : !look.StartsWith("Last/Sprites/Field")) return;
-            if (body != null && body.TryCast<Last.Entity.Field.FieldInteractiveIcon>() != null) signs.Add(id);
-            var seat = Seat(r.transform); if (seat != null) riders[id] = seat;
-            taken.Add(id); sprites.Add((r.transform, look == "" ? r.gameObject.name.Contains("Shadow") : look.EndsWith("ShadowShader"), body != null ? body.transform : null, r));
         }
 
         /// <summary>A drawing that belongs to nobody and lies on the layer of the smoke: the spark of a save point. It stands above the floor and shines by itself.</summary>
@@ -375,10 +350,7 @@ namespace FF6TwoDHD
 
         static bool Sparkles(SpriteRenderer r) => r != null && r.gameObject.layer == EffectLayer;
 
-        /// <summary>How many objects the people's family trees hold. It changes in the very frame in which the game brings on somebody new.</summary>
-        int Crowd() { int n = 0; foreach (var top in roots) if (top != null) n += top.hierarchyCount; return n; }
-
-        static bool Seen(SpriteRenderer r) => r != null && r.enabled && r.sprite != null && r.gameObject.activeInHierarchy;
+        static bool Seen(SpriteRenderer r) => Crowd.Seen(r);
 
         /// <summary>
         /// Once a frame, before anything is drawn: who is there, and whom does the camera look at? That is the player, or in a story scene, where the game hides the
@@ -386,36 +358,37 @@ namespace FF6TwoDHD
         /// </summary>
         void LookAround(Vector3 c)
         {
-            if (lookFrame == Time.frameCount) return; lookFrame = Time.frameCount;
-            if (!Plugin.SlowPeople.Value && Crowd() != crowd) FindSprites();
+            if (lookFrame == Time.frameCount) return; lookFrame = Time.frameCount; airs.Clear();
             faces.Clear(); gone.Clear(); shining.Clear(); stars.Clear(); savePoints.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(), lights = world != null && world.Ready && world.Parts != null && world.Parts.HasLights; var o = gates ? fieldMain.transform.position : Vector3.zero;
-            foreach (var (t, shadow, root, r) in sprites)
+            foreach (var (t, shadow, root, r) in crowd.There)
             {
-                if (shadow) continue; if (world != null && world.Ready && IsSave(r)) { gone.Add(r.GetInstanceID()); if (r.enabled && r.gameObject.activeInHierarchy) savePoints.Add((t.position, t.position.z < UpperZ)); continue; }
-                if (!Seen(r)) continue; if (world != null && world.Ready && world.View != null && world.View.Waits(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
+                if (shadow) continue; if (world != null && world.Ready && IsSave(r)) { gone.Add(r.GetInstanceID()); savePoints.Add((t.position, t.position.z < UpperZ)); continue; }
+                if (world != null && world.Ready && world.View != null && world.View.Waits(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || crowd.Signs.Contains(r.GetInstanceID()) || crowd.Riders.ContainsKey(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
             }
-            leadMine = mine; Hold(mine);
+            leadUp = 0f; if (leadRoot != null) { var air = InAir(leadRoot); leadAt.x += air.east; leadAt.y += air.north; leadUp = air.up; }      // where they are drawn, also in the middle of a hop or a fall
+            leadMine = mine; Hold(mine, c);
         }
 
         /// <summary>
         /// When a story scene swaps the player for a stand-in, nobody is there for a moment, and somebody far below would become the one to look at. So the camera
-        /// waits up to 0.6 seconds for the stand-in before it turns to another person.
+        /// waits up to 0.6 seconds for the stand-in before it turns to another person. After a cut to another place that spot is far outside the picture, and then there is nothing to wait for.
         /// </summary>
-        void Hold(bool mine)
+        void Hold(bool mine, Vector3 c)
         {
             leadHeld = false; if (fieldMain == null) return; var o = fieldMain.transform.position; float now = Time.unscaledTime;
             var at = new Vector2(leadAt.x + o.x, leadAt.y + o.y);
-            if (!mine && now - heldTime < 0.6f && (leadRoot == null || (at - heldAt).sqrMagnitude > 24f * 24f)) { leadHeld = true; leadAt = new Vector3(heldAt.x - o.x, heldAt.y - o.y, leadAt.z); return; }
+            if (!mine && now - heldTime < 0.6f && Mathf.Abs(heldAt.x - o.x - c.x) < 130f && Mathf.Abs(heldAt.y - o.y - c.y) < 90f && (leadRoot == null || (at - heldAt).sqrMagnitude > 24f * 24f)) { leadHeld = true; leadAt = new Vector3(heldAt.x - o.x, heldAt.y - o.y, leadAt.z); leadUp = 0f; return; }
             if (leadRoot == null) return; heldAt = at; heldHeight = HeightOf(leadRoot, leadAt); heldTime = now;
         }
 
         [HideFromIl2Cpp] (float up, float north) LeadHeight() => leadHeld ? heldHeight : HeightOf(leadRoot, leadAt);
 
         // Nothing the game relies on stays changed: everything set here is put back as soon as the picture is drawn.
-        void OnPre(UCamera cam)
+        void OnPre(UCamera cam) { long from = Cost.Start(); Prepare(cam); Cost.Stop("setting up the cameras", from); }
+        void Prepare(UCamera cam)
         {
             preCalls++;
             if (cam == null) return;
@@ -435,8 +408,9 @@ namespace FF6TwoDHD
                 bool own = tilt && world != null && world.Ready, land = own || (tilt && terrain != null);
                 PlaceBlock(land);
                 if (!tilt) return;
-                if (cam.name == "CameraTileMap") { var rt = cam.targetTexture; if (rt != null && rt.name == MapPicture && rt.width < 320 * Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12)) coarse = true; }      // the game makes a new, small picture after a loaded save or a visit to the world map
-                if (stage != null) { try { stage.Before(cam, fx, sprites); staged = cam.name == "CameraTileMap"; } catch (Exception e) { StageFailed(e); } }
+                if (cam.name == "CameraTileMap") { Memory.Hide(fieldMap != null && fieldMap.fieldController != null ? fieldMap.fieldController.filterManager : null); var rt = cam.targetTexture; if (rt != null && rt.name == MapPicture && rt.width < 320 * Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12)) coarse = true; }      // the game makes a new, small picture after a loaded save or a visit to the world map
+                if (land || stage != null) { long from = Cost.Start(); crowd.Look(); Cost.Stop("people", from); }
+                if (stage != null) { try { stage.Before(cam, fx, crowd.All); staged = cam.name == "CameraTileMap"; } catch (Exception e) { StageFailed(e); } }
                 if (painted) return; if (land) LookAround(cam.transform.position);
                 int id = cam.GetInstanceID();
                 if (saved.ContainsKey(id)) return;
@@ -467,11 +441,11 @@ namespace FF6TwoDHD
                     {
                         fxNear = dist * 0.2f; fxFar = far; fxFocus = dist;
                         if (falling) fxFocus = calmFocus; else if (away != null) { }
-                        else if (leadRoot != null || leadHeld) { var s = own ? LeadHeight() : default; fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y + s.north, GroundZ - s.up) - pivot, fwd); }
-                        calmFocus = fxFocus; ShowLand(true); StandUp(fwd, pivot - fwd * dist); cam.cullingMask &= ~(1 << SheetLayer); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);
+                        else if (leadRoot != null || leadHeld) { var s = own ? LeadHeight() : default; fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y + s.north, GroundZ - s.up - leadUp) - pivot, fwd); }
+                        calmFocus = fxFocus; ShowLand(true); long stand = Cost.Start(); StandUp(fwd, pivot - fwd * dist); Cost.Stop("standing people up", stand); cam.cullingMask &= ~(1 << SheetLayer); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); long start = Cost.Start(); StartWorld(cam, view, pivot - fwd * dist); Cost.Stop("handing over", start); }
                     }
                 }
-                if (!announced) { announced = true; Plugin.L.LogInfo($"Tilting '{cam.name}', distance {dist:F1}, 3D landscape {land}, own renderer {own}, sprites {sprites.Count}"); }
+                if (!announced) { announced = true; Plugin.L.LogInfo($"Tilting '{cam.name}', distance {dist:F1}, 3D landscape {land}, own renderer {own}, drawings {crowd.All.Count}"); }
             }
             catch (Exception e) { Plugin.L.LogError("tilt: " + e); tilt = false; }
         }
@@ -487,7 +461,9 @@ namespace FF6TwoDHD
         /// <summary>A change of map is noticed at once, not only with the next look at the people, so that reading the 3D map starts while the picture is still black.</summary>
         void LookAhead()
         {
-            if (tilt && (world != null && !world.Ready || stage != null && stage.Loading || march != null && march.Loading) && Time.unscaledTime - askedAt < 6f) veil = 1f; else if (veil > 0f) veil = Mathf.Max(0f, veil - Mathf.Min(Time.unscaledDeltaTime, 0.04f) / 0.35f);
+            bool wait = tilt && (fx != null && (world != null || stage != null || march != null) && fx.Busy() > 0 || world != null && !world.Ready || stage != null && stage.Loading || march != null && march.Loading) && Time.unscaledTime - askedAt < 6f;
+            if (dark && !wait) Plugin.L.LogInfo($"Shown after {Time.unscaledTime - askedAt:F2} s."); dark = wait;
+            if (wait) veil = 1f; else if (veil > 0f) veil = Mathf.Max(0f, veil - Mathf.Min(Time.unscaledDeltaTime, 0.04f) / 0.35f);
             if (player == null || fieldMap == null || Time.unscaledTime < nextLook) return; nextLook = Time.unscaledTime + 0.03f;
             var model = fieldMap.mapManager != null ? fieldMap.mapManager.CurrentMapModel : null; if (model != null && model.mapId != mapId) FollowMap();
         }
@@ -518,10 +494,9 @@ namespace FF6TwoDHD
         /// </summary>
         void StandUp(Vector3 fwd, Vector3 eye)
         {
-            posed.Clear(); placing.Clear(); ids.Clear(); raised.Clear(); FindSeats();
-            foreach (var (t, shadow, root, r) in sprites)
+            posed.Clear(); placing.Clear(); ids.Clear(); raised.Clear(); aloft.Clear(); FindSeats();
+            foreach (var (t, shadow, root, r) in crowd.There)
             {
-                if (t == null || !Seen(r)) continue;
                 posed.Add(new Pose { t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale });
                 placing.Add((t, t.position, shadow, root, r)); if (!shadow) ids.Add(t.GetInstanceID());
             }
@@ -535,18 +510,21 @@ namespace FF6TwoDHD
             float stretch = 1f / Mathf.Max(0.2f, Mathf.Cos((90f - lean - (world != null && world.Ready ? 90f - world.Pitch : Plugin.LandTilt.Value)) * Mathf.Deg2Rad)), feet = Plugin.FeetBelow.Value;
             var south = Quaternion.Euler(lean - 90f, 0f, 0f);
             lying.Clear(); bool beds = world != null && world.Ready && world.Parts != null && world.Parts.HasBeds && fieldMain != null;
+            if (beds) { sleepers.Clear(); foreach (var (_, p, shadow, root, _) in placing) if (!shadow && root != null) sleepers.Add((root.GetInstanceID(), OnMap(p + fieldMain.transform.position))); world.Parts.Sleepers(sleepers); }
+            airs.Clear(); if (fieldMain != null) foreach (var (t, p, shadow, root, r) in placing) if (!shadow && root != null && !crowd.Signs.Contains(r.GetInstanceID()) && t.parent != null && !ids.Contains(t.parent.GetInstanceID())) Steps.Lift(root.GetInstanceID(), p.y + fieldMain.transform.position.y - root.position.y);
             foreach (var (t, drawn, shadow, root, r) in placing)
             {
                 var p = drawn; float seated = 0f, before = 0f; if (seats.TryGetValue(r.GetInstanceID(), out var s)) { seated = s.up; before = s.front ? 0.6f : -0.6f; p.y -= seated; }
+                var air = shadow || root == null ? default : InAir(root); p.x += air.east; p.y += air.north;
                 if (shadow) { t.position = new Vector3(p.x, p.y, world != null && world.Ready ? GroundZ + 60f : GroundZ - 0.5f); continue; }      // rebuilt maps cast their own shadows
                 if (gone.Contains(r.GetInstanceID())) { t.position = new Vector3(p.x, p.y, GroundZ + 900f); continue; }                       // this one stands there in 3D
-                if (signs.Contains(r.GetInstanceID())) { HangSign(t, p, root, r, south, stretch, eye); continue; }
+                if (crowd.Signs.Contains(r.GetInstanceID())) { HangSign(t, p, root, r, south, stretch, eye); continue; }
                 float order = Mathf.Clamp(GroundZ - p.z, -20f, 120f) * 0.02f;   // keep the game's own front-to-back order
                 t.rotation = south;
                 var up = t.parent;                                             // a part inside another part is already stretched with it
                 if (up == null || !ids.Contains(up.GetInstanceID())) { var k = t.localScale; t.localScale = new Vector3(k.x, k.y * stretch, k.z); }
                 float foot = feet; if (Sparkles(r)) { foot += r.sprite.pivot.y / r.sprite.pixelsPerUnit + 2f; t.gameObject.layer = 0; raised.Add(t.gameObject); }      // the layer of the smoke is not drawn: see RaiseSmoke
-                float slid = Falling(t, p); var at = slid > 0f ? GroundAt(p.x + fieldMain.transform.position.x, p.y + fieldMain.transform.position.y + slid, p.z < UpperZ) : HeightOf(root, p); if (slid > 0f) at.up -= Parts.Drop(slid);
+                float slid = Falling(t, p); var at = slid > 0f ? GroundAt(p.x + fieldMain.transform.position.x, p.y + fieldMain.transform.position.y + slid, p.z < UpperZ) : HeightOf(root, p); if (slid > 0f) at.up -= Parts.Drop(slid); if (air.up > 1f) { aloft.Add((new Vector3(p.x, p.y + at.north, at.up), r.sprite.bounds.extents.x)); at.up += air.up; }
                 t.position = new Vector3(p.x, p.y + slid + at.north - Plugin.FeetSouth.Value, GroundZ - at.up - foot * stretch) - fwd * (order + before + Plugin.SpriteLift.Value) + south * Vector3.up * (seated * stretch);
                 if (beds && root != null)                                      // whoever rests on a bed lies down in it
                 {
@@ -566,8 +544,20 @@ namespace FF6TwoDHD
             var owner = root.parent != null ? root.parent : root; float side = 0f; var o = fieldMain == null ? Vector3.zero : fieldMain.transform.position; const float Near = 0.10f;
             if (leadMine && r.sprite.name.Contains("Exclamation")) { side = player.transform.position.x - owner.position.x; owner = player.transform; }
             var g = HeightOf(owner, p);
-            float foot = owner.position.y - o.y - 8f, tall = Mathf.Clamp(p.y - foot, owner.GetComponent<Last.Entity.Field.FieldCharaEntity>() != null ? 36f : 26f, 60f); if (owner == player.transform) tall = 36f; var at = new Vector3(p.x + side, foot + g.north - Plugin.FeetSouth.Value, GroundZ - g.up - tall * stretch);
+            var air = InAir(owner); float foot = owner.position.y + air.north - o.y - 8f, tall = Mathf.Clamp(p.y - foot, owner.GetComponent<Last.Entity.Field.FieldCharaEntity>() != null ? 42f : 26f, 60f); if (owner == player.transform) tall = 42f; var at = new Vector3(p.x + side + air.east, foot + g.north - Plugin.FeetSouth.Value, GroundZ - g.up - air.up - tall * stretch);
             var k = t.localScale; t.localScale = new Vector3(k.x * (1f - Near), k.y * (1f - Near) * stretch, k.z); t.rotation = south; t.position = Vector3.Lerp(at, eye, Near);
+        }
+
+        // ---- in the air -------------------------------------------------------------------------
+        // For everybody in this picture who hops, falls in from above or was put somewhere else in one go: how far from the game's own place they are drawn, and how high above the ground.
+        readonly Dictionary<int, (float east, float north, float up)> airs = new Dictionary<int, (float, float, float)>(); readonly List<(Vector3 at, float wide)> aloft = new List<(Vector3, float)>(); readonly List<(int who, Vector2 at)> sleepers = new List<(int, Vector2)>();
+        [HideFromIl2Cpp] (float east, float north, float up) InAir(Transform root)
+        {
+            if (world == null || !world.Ready || fieldMain == null) return default; int id = root.GetInstanceID(); if (airs.TryGetValue(id, out var a)) return a;
+            var q = root.position; float hop = Steps.Up(id); a = (0f, -hop, hop);
+            if (world.Parts != null && world.Parts.HasFalls && world.Parts.Drops(OnMap(q), () => root.GetComponent<Last.Entity.Field.FieldEntity>()?.GetCurrentAnimKey(), out float south, out float up)) a = (0f, -south, up);
+            else if (root != player.transform) { var late = Steps.Behind(id, new Vector2(q.x, q.y - hop)); a.east = late.x; a.north += late.y; }
+            airs[id] = a; return a;
         }
 
         // ---- heights ---------------------------------------------------------------------------
@@ -602,8 +592,8 @@ namespace FF6TwoDHD
             if (world == null || !world.Ready || world.Land == null || fieldMain == null) return default;
             var o = fieldMain.transform.position;
             if (root == null) return GroundAt(drawn.x + o.x, drawn.y + o.y, drawn.z < UpperZ);
-            var q = root.position;
-            return GroundAt(q.x, q.y + 2f, q.z < UpperZ);       // the game draws people 2 units north of the middle of their tile; the same for all parts of a person
+            var q = root.position; var air = InAir(root);
+            return GroundAt(q.x + air.east, q.y + air.north + 2f, q.z < UpperZ);       // the game draws people 2 units north of the middle of their tile; the same for all parts of a person
         }
 
         /// <summary>Once a frame: a trial map gets its place, and the camera rises and sinks softly with the player.</summary>
@@ -628,7 +618,8 @@ namespace FF6TwoDHD
             liftSet = true; liftAt = at; liftTime = now;
         }
 
-        void OnPost(UCamera cam)
+        void OnPost(UCamera cam) { long from = Cost.Start(); Finish(cam); Cost.Stop("after the cameras", from); }
+        void Finish(UCamera cam)
         {
             if (cam == null) return;
             if (film != null && cam.targetTexture == null && cam.name == "CameraFrontFilter") FilmFrame();
@@ -684,10 +675,13 @@ namespace FF6TwoDHD
                 {
                     var r = nearby[i].r; var b = r.sprite.bounds; var c = b.center; var e = b.extents; var t = r.transform;
                     Vector3 lo = Back(t.TransformPoint(new Vector3(c.x, c.y - e.y, 0f))), hi = Back(t.TransformPoint(new Vector3(c.x, c.y + e.y, 0f))); float tall = hi.z - lo.z, wide = e.x * Mathf.Abs(t.lossyScale.x); int k = i * 8;
-                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = lying.Contains(r.GetInstanceID()) ? 0.3f : Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : e.y > 18.5f ? 24.5f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
+                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = lying.Contains(r.GetInstanceID()) ? 0.3f : Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : crowd.Signs.Contains(r.GetInstanceID()) ? -.25f : e.y > 18.5f ? 24.5f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
                 }
+                Trace();
+                if (world.Parts != null) foreach (var (at, open) in world.Parts.Open) if (n < 32) { int k = n++ * 8; people[k] = at.x - world.Ox; people[k + 1] = world.Oy - at.y + 6f; people[k + 2] = at.z + 20f; people[k + 3] = open * 0.55f; people[k + 4] = people[k + 5] = 0f; people[k + 6] = -9f; people[k + 7] = -4f; }      // a warm light just inside an open door, which also falls on the snow in front of it
+                foreach (var (at, wide) in aloft) if (n < 32) { int k = n++ * 8; people[k] = at.x - tx; people[k + 1] = at.y - ty; people[k + 2] = at.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = people[k + 5] = people[k + 6] = 0f; people[k + 7] = .01f; }      // their shadow stays on the ground below them
                 SendCircles();
-                if (world.Parts != null) { int hide = world.Parts.Look(OnMap); if (hide >= 0) fx.SetParts(hide); if (world.Parts.HasMovers) { fx.Move(world.Parts.Moves(OnMap, q => new Vector2(q.x - world.Ox, world.Oy - q.y))); } }
+                if (world.Parts != null) { int hide = world.Parts.Look(OnMap); if (hide >= 0) fx.SetParts(hide); if (world.Parts.HasMovers) { var moves = world.Parts.Moves(OnMap, q => new Vector2(q.x - world.Ox, world.Oy - q.y), OnMap(player.transform.position), out int moving); fx.Move(moves, moving); } }
                 var toPicture = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true) * view * place;
                 fx.BeginWorld(cam, toPicture, Back(eye), fxFocus, people, n);
             }
@@ -818,6 +812,19 @@ namespace FF6TwoDHD
             if (film != null) { StopFilm(); return; }
             Directory.CreateDirectory(Plugin.CaptureDir.Value); var f = Path.Combine(Plugin.CaptureDir.Value, "film_" + DateTime.Now.ToString("HHmmss") + ".raw");
             film = File.Create(f); film.Write(BitConverter.GetBytes(FilmW), 0, 4); film.Write(BitConverter.GetBytes(FilmH), 0, 4); filmLeft = 720; Plugin.L.LogInfo("Filming: " + f);
+            trace = new StreamWriter(f + ".csv"); trace.WriteLine("frame,time,who,name,drawing,picture,x,y,z,drawnx,drawny,pose,sign,east,north,up,shownx,showny,shownz"); Steps.Tell = s => trace?.WriteLine(s);
+        }
+
+        StreamWriter trace;
+        /// <summary>While a film runs: where the game has everybody in this picture, and where they are drawn.</summary>
+        void Trace()
+        {
+            if (trace == null || world == null || !world.Ready || fieldMain == null) return; var o = fieldMain.transform.position; var c = System.Globalization.CultureInfo.InvariantCulture;
+            foreach (var (t, p, shadow, root, r) in placing)
+            {
+                if (shadow || Mathf.Abs(p.x) > 200f || Mathf.Abs(p.y) > 130f) continue; var q = root == null ? p + o : root.position; var m = OnMap(q); var d = OnMap(p + o); var s = OnMap(t.position + o); var a = root == null ? default : InAir(root); string pose = ""; try { pose = root == null ? "" : root.GetComponent<Last.Entity.Field.FieldEntity>().GetCurrentAnimKey(); } catch { }
+                trace.WriteLine(string.Format(c, "{0},{1:F3},{2:X},{3},{4},{5},{6:F2},{7:F2},{8:F1},{9:F2},{10:F2},{11},{12},{13:F2},{14:F2},{15:F2},{16:F2},{17:F2},{18:F2}", Time.frameCount, Time.unscaledTime, root == null ? 0 : root.GetInstanceID(), root == null ? "nobody" : root.gameObject.name, r.gameObject.name, r.sprite.name, m.x, m.y, q.z, d.x, d.y, pose, crowd.Signs.Contains(r.GetInstanceID()), a.east, a.north, a.up, s.x, s.y, GroundZ - t.position.z));
+            }
         }
 
         void FilmFrame()
@@ -833,7 +840,7 @@ namespace FF6TwoDHD
             catch (Exception e) { Plugin.L.LogError("film: " + e); StopFilm(); }
         }
 
-        void StopFilm() { film?.Dispose(); film = null; Plugin.L.LogInfo("Film finished."); }
+        void StopFilm() { film?.Dispose(); film = null; Steps.Tell = null; trace?.Dispose(); trace = null; Plugin.L.LogInfo("Film finished."); }
 
         void Report()
         {
@@ -841,6 +848,7 @@ namespace FF6TwoDHD
             void Part(string name, Action a) { try { a(); } catch (Exception e) { b.AppendLine($"[{name} failed: {e.GetType().Name} {e.Message}]"); } }
 
             Part("screen", () => b.AppendLine($"screen {Screen.width}x{Screen.height}; colour space {QualitySettings.activeColorSpace}; camera hooks {hooked}, calls {preCalls}"));
+            Part("time", () => Cost.Report(b)); Part("people", () => b.AppendLine(crowd.Report() + $"\n  coloured sheets {sheets.Count}"));
             Part("pipeline", () => { var rp = UnityEngine.Rendering.GraphicsSettings.renderPipelineAsset; b.AppendLine("pipeline: " + (rp == null ? "built-in" : rp.name)); });
             Part("cameras", () =>
             {
@@ -879,7 +887,7 @@ namespace FF6TwoDHD
             Part("near", () =>
             {
                 if (player == null) return; var q = player.transform.position;
-                foreach (var (t, shadow, root, r) in sprites)
+                foreach (var (t, shadow, root, r) in crowd.All)
                 {
                     if (t == null || shadow || !Seen(r)) continue; var p = t.position; if (Mathf.Abs(p.x) > 170f || Mathf.Abs(p.y) > 130f) continue;
                     string path = r.gameObject.name; int n = 0; for (var u = t.parent; u != null && n < 5; u = u.parent, n++) path = u.gameObject.name + "/" + path;
@@ -903,18 +911,18 @@ namespace FF6TwoDHD
             Part("lit drawings", () =>
             {
                 b.AppendLine($"save points: {savePoints.Count} {string.Join(" ", savePoints.ConvertAll(q => OnMap(q.at + (fieldMain == null ? Vector3.zero : fieldMain.transform.position)).ToString()))} circle {circles[0]:F0},{circles[1]:F0},{circles[2]:F0}");
-                b.AppendLine($"lit drawings: {nearby.Count}"); foreach (var (far, r) in nearby) if (r != null && r.sprite != null) { var m = OnMap(r.transform.position + (fieldMain == null ? Vector3.zero : fieldMain.transform.position)); b.AppendLine($"  lit '{r.gameObject.name}' picture '{r.sprite.name}' at {m.x:F0},{m.y:F0} sign {signs.Contains(r.GetInstanceID())} spark {Sparkles(r)} star {stars.ContainsKey(r.GetInstanceID())} shining {shining.Contains(r.GetInstanceID())} clear {r.color.a:F2} scale {r.transform.lossyScale.x:F2} shader '{(r.sharedMaterial == null || r.sharedMaterial.shader == null ? "none" : r.sharedMaterial.shader.name)}'"); }
-                foreach (var (t, shadow, root, r) in sprites) if (r != null && signs.Contains(r.GetInstanceID())) { var m = OnMap(t.position + (fieldMain == null ? Vector3.zero : fieldMain.transform.position)); b.AppendLine($"  sign '{r.gameObject.name}' picture '{(r.sprite == null ? "none" : r.sprite.name)}' at {m.x:F0},{m.y:F0} seen {Seen(r)} clear {r.color.a:F2} scale {r.transform.lossyScale.x:F2}"); }
+                b.AppendLine($"lit drawings: {nearby.Count}"); foreach (var (far, r) in nearby) if (r != null && r.sprite != null) { var m = OnMap(r.transform.position + (fieldMain == null ? Vector3.zero : fieldMain.transform.position)); b.AppendLine($"  lit '{r.gameObject.name}' picture '{r.sprite.name}' at {m.x:F0},{m.y:F0} sign {crowd.Signs.Contains(r.GetInstanceID())} spark {Sparkles(r)} star {stars.ContainsKey(r.GetInstanceID())} shining {shining.Contains(r.GetInstanceID())} clear {r.color.a:F2} scale {r.transform.lossyScale.x:F2} shader '{(r.sharedMaterial == null || r.sharedMaterial.shader == null ? "none" : r.sharedMaterial.shader.name)}'"); }
+                foreach (var (t, shadow, root, r) in crowd.All) if (r != null && crowd.Signs.Contains(r.GetInstanceID())) { var m = OnMap(t.position + (fieldMain == null ? Vector3.zero : fieldMain.transform.position)); b.AppendLine($"  sign '{r.gameObject.name}' picture '{(r.sprite == null ? "none" : r.sprite.name)}' at {m.x:F0},{m.y:F0} seen {Seen(r)} clear {r.color.a:F2} scale {r.transform.lossyScale.x:F2}"); }
             });
             Part("smoke", () =>
             {
-                b.AppendLine($"smoke: {puffs.Count} puffs, table {(world == null || world.Smoke == null ? 0 : world.Smoke.Count)}, softened pictures {soft.Count}"); if (fieldMain == null || world == null) return; var o = fieldMain.transform.position;
-                if (Plugin.CaptureDir.Value != "") foreach (var t in puffs) if (t != null && Mathf.Abs(t.position.x - fieldMain.transform.position.x) < 200f && Mathf.Abs(t.position.y - fieldMain.transform.position.y) < 160f)
+                b.AppendLine($"smoke: {crowd.Puffs.Count} puffs, table {(world == null || world.Smoke == null ? 0 : world.Smoke.Count)}, softened pictures {soft.Count}"); if (fieldMain == null || world == null) return; var o = fieldMain.transform.position;
+                if (Plugin.CaptureDir.Value != "") foreach (var t in crowd.Puffs) if (t != null && Mathf.Abs(t.position.x - fieldMain.transform.position.x) < 200f && Mathf.Abs(t.position.y - fieldMain.transform.position.y) < 160f)
                 {
                     var from = t.GetComponent<MeshRenderer>().sharedMaterial.mainTexture.TryCast<RenderTexture>(); if (from == null) continue; var to = new Texture2D(from.width, from.height, TextureFormat.RGBA32, false); var was = RenderTexture.active; RenderTexture.active = from; to.ReadPixels(new Rect(0, 0, from.width, from.height), 0, 0, false); RenderTexture.active = was;
                     byte[] raw = to.GetRawTextureData(); Directory.CreateDirectory(Plugin.CaptureDir.Value); File.WriteAllBytes(Path.Combine(Plugin.CaptureDir.Value, $"puff_{from.width}x{from.height}_{from.format}_{t.GetInstanceID():X}.raw"), raw); UObject.Destroy(to); b.AppendLine($"  picture of a puff saved: {from.width}x{from.height} {from.format} filter {from.filterMode} shader '{t.GetComponent<MeshRenderer>().sharedMaterial.shader.name}'");
                 }
-                foreach (var t in puffs) if (t != null) { var m = t.GetComponent<MeshRenderer>(); var x = m.sharedMaterial.mainTexture; b.AppendLine($"  puff at {t.position.x + o.x - world.Sx + world.W * 0.5f:F0},{world.H * 0.5f - t.position.y - o.y + world.Sy:F0} z {t.position.z:F0} size {m.bounds.size} middle {m.bounds.center - t.position} picture {(x == null ? "none" : x.width + "x" + x.height)} seen {m.enabled && t.gameObject.activeInHierarchy} colour {(m.sharedMaterial.HasProperty("_Color") ? m.sharedMaterial.color.ToString() : "-")}"); }
+                foreach (var t in crowd.Puffs) if (t != null) { var m = t.GetComponent<MeshRenderer>(); var x = m.sharedMaterial.mainTexture; b.AppendLine($"  puff at {t.position.x + o.x - world.Sx + world.W * 0.5f:F0},{world.H * 0.5f - t.position.y - o.y + world.Sy:F0} z {t.position.z:F0} size {m.bounds.size} middle {m.bounds.center - t.position} picture {(x == null ? "none" : x.width + "x" + x.height)} seen {m.enabled && t.gameObject.activeInHierarchy} colour {(m.sharedMaterial.HasProperty("_Color") ? m.sharedMaterial.color.ToString() : "-")}"); }
             });
             Part("shaders", () =>
             {
