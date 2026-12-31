@@ -42,5 +42,7 @@ DEEP = [[(23.3, 18.5), (25.4, 17.4), (28.6, 17.0), (33.0, 20.0), (33.0, 34.0), (
 BOTTOM = -118
 OPEN, SETS = [], []
 def in_hole(x, y, grow=0.): return np.zeros(np.shape(x), bool)              # no floor breaks here
-def part_lines(): return []
+def part_lines():                                                             # the lever in the wall comes down with its chain when Locke, who stands in front of it, lifts his hands
+    from mine_place import lane; z = float(lane(9, 28)[1](456.6))+23.4; who = '152 472 HandsUpB'
+    return ['pull 1 152.6 458.6 %.2f 1 0 0 60 0 0 0 %s' % (z, who), 'pull 3 152.6 458.6 %.2f 1 0 0 0 0 0 -6.2 %s' % (z, who)]
 SMOKE = ['%d %d -   # the game\'s own fire: ours burns in an iron basket' % q for q in ((184, 449), (312, 241), (376, 241), (360, 113))]

@@ -5,6 +5,7 @@ using System.IO;
 using UnityEngine;
 using Box = Last.Entity.Field.FieldTresureBox;
 using Moving = Last.Entity.Field.FieldTileAnimRegionEntity;
+using Person = Last.Entity.Field.FieldCharaEntity;
 using UObject = UnityEngine.Object;
 
 namespace FF6TwoDHD
@@ -14,12 +15,17 @@ namespace FF6TwoDHD
     /// which one is drawn, by asking the game's own objects. The table is written by target/mine_heights.py or room_heights.py: what, place on the original map, part
     /// before, part after. A door is a moving picture in the flat game just like the floor, but nobody falls through it. A gate is a drawing that the game takes away;
     /// its line ends with a piece of the drawing's name or with the size of its picture. The 3D gate stands as long as the drawing is there, and the drawing itself is not shown.
+    /// "slide part x y east south up seconds" moves a part for as long as the game's own moving picture at x y shows something else than its first frame, such as the rock before a hidden way out.
+    /// "pull part x y z, axis x y z, degrees, east south up, person x y, pose" turns a part (a lever) around an axis and slides it (its chain) when somebody at that place takes this pose, until the map is left.
     /// "glow x y size" names a drawing that glows from inside, such as the frozen esper. "light name colour" names drawings that wander about and shine on everything near them: colour 1 is pale, 2 is golden.
     /// </summary>
     public sealed class Parts
     {
         sealed class Part { public bool Chest, Door, Gate; public string Name; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
         readonly List<Part> parts = new List<Part>(); float next; int sent = -1; bool gates; readonly List<(float X, float Y, string Size)> glows = new List<(float, float, string)>(); readonly List<(string Name, int Colour)> lights = new List<(string, int)>();
+
+        sealed class Mover { public int Part; public bool Pull, Met, On; public Vector2 At; public Vector3 Pivot, Axis, Shift; public float Angle, Seconds, T; public string Pose; public Moving Moving; public Person Who; }
+        readonly List<Mover> movers = new List<Mover>(); readonly float[] moves = new float[48]; float nextMover, born = -1f; public bool HasMovers => movers.Count > 0;
 
         /// <summary>Null when nothing on the map can change.</summary>
         public static Parts Load(string file)
@@ -29,13 +35,43 @@ namespace FF6TwoDHD
             foreach (var line in File.ReadAllLines(file))
             {
                 var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue; if (a[0] == "glow" && a.Length == 4) { s.glows.Add((float.Parse(a[1], c), float.Parse(a[2], c), a[3])); continue; } if (a[0] == "light" && a.Length == 3) { s.lights.Add((a[1], int.Parse(a[2], c))); continue; }
+                if (a[0] == "slide" && a.Length == 8) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), 0f), Shift = new Vector3(float.Parse(a[4], c), -float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.right, Seconds = Mathf.Max(0.05f, float.Parse(a[7], c)) }); continue; }
+                if (a[0] == "pull" && a.Length == 15) { var f = new float[13]; for (int i = 1; i < 14; i++) f[i - 1] = float.Parse(a[i], c); s.movers.Add(new Mover { Part = (int)f[0], Pull = true, Pivot = new Vector3(f[1], f[2], f[3]), Axis = new Vector3(f[4], f[5], f[6]).normalized, Angle = f[7] * Mathf.Deg2Rad, Shift = new Vector3(f[8], -f[9], f[10]), At = new Vector2(f[11], f[12]), Pose = a[14], Seconds = 0.52f }); continue; }
                 if (a.Length != (a[0] == "gate" ? 6 : 5) || (a[0] != "chest" && a[0] != "floor" && a[0] != "door" && a[0] != "gate")) throw new InvalidDataException(file + ": " + line);
                 var p = new Part { Chest = a[0] == "chest", Door = a[0] == "door", Gate = a[0] == "gate", Name = a[0] == "gate" ? a[5] : "", Done = a[0] == "gate", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
                 if (p.Before < 1 || p.Before > 15 || p.After < 1 || p.After > 15) throw new InvalidDataException(file + ": parts go from 1 to 15: " + line);
                 s.parts.Add(p); s.gates |= p.Gate;
             }
-            return s;
+            if (s.movers.Count > 4) throw new InvalidDataException(file + ": only four parts can move"); return s;
         }
+
+        /// <summary>
+        /// Where the moving parts are right now, for Fx.Move, or null when nothing on this map moves. toFile: from a place on the original map to the 3D map's own numbers.
+        /// Whatever has already happened when the map appears is there at once; only what happens while we look is seen moving.
+        /// </summary>
+        public float[] Moves(Func<Vector3, Vector2> place, Func<Vector2, Vector2> toFile)
+        {
+            if (movers.Count == 0) return null; float now = Time.unscaledTime; if (born < 0f) born = now; bool search = false;
+            foreach (var m in movers) search |= m.Pull ? !m.On && m.Who == null : m.Moving == null;
+            if (search && now >= nextMover)
+            {
+                nextMover = now + 0.1f; var tiles = UObject.FindObjectsOfType<Moving>(); 
+                foreach (var m in movers) if (!m.Pull && m.Moving == null) { float best = 60f; foreach (var t in tiles) { var at = place(t.transform.position); float d = Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y - m.At.y); if (d < best) { best = d; m.Moving = t; } } }
+                bool pull = false; foreach (var m in movers) pull |= m.Pull && !m.On;
+                if (pull) foreach (var p in UObject.FindObjectsOfType<Person>()) { var at = place(p.transform.position); foreach (var m in movers) if (m.Pull && !m.On && m.Who == null && Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y - m.At.y) < 20f && (p.GetCurrentAnimKey() ?? "") == m.Pose) { m.Who = p; m.On = true; } }
+            }
+            float step = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            for (int i = 0; i < movers.Count; i++)
+            {
+                var m = movers[i]; if (!m.Pull && m.Moving != null) { m.On = m.Moving.IsPlaying || m.Moving.GetElapsedFrame() > 0; if (!m.Met) { m.Met = true; m.T = m.On ? 1f : 0f; } }
+                if (m.Pull && m.On && !m.Met) { m.Met = true; if (now - born < 0.35f) m.T = 1f; }
+                m.T = Mathf.MoveTowards(m.T, m.On ? 1f : 0f, step / m.Seconds); float k = m.Pull ? Swing(m.T) : m.T * m.T * (3f - 2f * m.T); int o = i * 12; var at = toFile(new Vector2(m.Pivot.x, m.Pivot.y));
+                moves[o] = at.x; moves[o + 1] = at.y; moves[o + 2] = m.Pivot.z; moves[o + 3] = m.Part; moves[o + 4] = m.Axis.x; moves[o + 5] = m.Axis.y; moves[o + 6] = m.Axis.z; moves[o + 7] = m.Angle * k; moves[o + 8] = m.Shift.x * k; moves[o + 9] = m.Shift.y * k; moves[o + 10] = m.Shift.z * k;
+            }
+            return moves;
+        }
+        /// <summary>A lever that is pulled: it starts slowly, falls with the weight of the one who pulls, and springs back a little twice where it stops, at three fifths of the time.</summary>
+        static float Swing(float t) { if (t < 0.6f) { t /= 0.6f; return t * t * (0.35f + 0.65f * t); } t = (t - 0.6f) / 0.4f; return 1f - 0.07f * Mathf.Abs(Mathf.Sin(t * 6.2832f)) * (1f - t); }
 
         /// <summary>place: where one of the game's objects stands on the original map. Returns what to hide, one bit for each part, or -1 when nothing changed.</summary>
         public int Look(Func<Vector3, Vector2> place)
@@ -108,6 +144,8 @@ namespace FF6TwoDHD
         {
             var t = "hidden now " + Convert.ToString(Math.Max(sent, 0), 2);
             foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : p.Door ? "door" : p.Gate ? "gate" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Gate ? !p.Done : p.Moving != null)} changed {p.Done}";
+            foreach (var m in movers) t += $"\n  {(m.Pull ? "pull" : "slide")} part {m.Part} at {m.At} found {(m.Pull ? m.Who != null : m.Moving != null)} on {m.On} moved {m.T:F2}";
+            if (movers.Count > 0) foreach (var p in UObject.FindObjectsOfType<Person>()) t += $"\n  game person at {place(p.transform.position)} '{p.GetCurrentAnimKey()}'";
             foreach (var b in UObject.FindObjectsOfType<Box>()) t += $"\n  game chest at {place(b.transform.position)} object {(b.Property == null ? -1 : b.Property.ObjectId)} open {b.isOpen}";
             foreach (var m in UObject.FindObjectsOfType<Moving>()) t += $"\n  game moving tiles at {place(m.transform.position)} raw {m.transform.position} object {(m.Property == null ? -1 : m.Property.ObjectId)} playing {m.IsPlaying} frame {m.GetElapsedFrame()} key '{m.GetCurrentAnimKey()}'";
             return t;

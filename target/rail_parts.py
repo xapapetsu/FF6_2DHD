@@ -8,13 +8,23 @@ def tunnel():                                                                   
     w = Way('tunnel'); w.frame(0, 4.6, .6, True); w.frame(-11.5, 3.4, .45, False); w.frame(-23, 4., .5, True); w.lining([1.4, -11.5, -23.5]); w.lamp(-w.w+5.5, -6.2, w.h-4.6, 1.9e4, 2.6)
 def side():                                                                                                          # the rails turn off into the rock here, towards the storerooms
     w = Way('side'); [w.frame(v, 4.4 if not v else 3.4, (.62, .5, .42, .35, .3)[k], not v) for k, v in enumerate((0, -14, -29, -45, -62))]; w.lining([1.4, -14, -29, -45, -64]); w.lamp(6, -24, w.h-5.5, 3.6e4); beam(w.q(-w.w-4, .4, w.h+1.8), w.q(-w.w-12.4, 2.8, w.h+1.5), 1.8, 1.9, tone=.5); w.lamp(-w.w-10.6, 2.4, w.h-7.4, 2.4e4, 5.6)
-def north():                                                                                                         # behind the gate: cold light and frost from the cave with the frozen esper
+def north():                                                                                                         # behind the gate: the path goes on between its timbers, and frost from the cave with the frozen esper creeps along both sides
     w = Way('north'); [w.frame(v, 4.8 if not v else 3.6, (.62, .5, .42, .35, .3)[k], not v) for k, v in enumerate((0, -16, -33, -51, -70))]; w.lining([1.4, -16, -33, -51, -72])
     G.name('frost')
-    for u, v, r, h in ((-19, -9, 6, .8), (-14, -20, 8, 1.), (15, -14, 7, .9), (20, -5, 4, .7), (3, -30, 12, .9), (-7, -44, 14, 1.2), (12, -47, 12, 1.2), (-20.5, -1, 2.6, .5), (0, -62, 20, 1.6), (18, -31, 7, .9)): pad(w.q(u, v, -.1), r, r*.62, h, .16)
+    was = R.bit_generator.state; reseed(431)
+    for sd in (-1, 1):
+        v = -5.
+        while v > -70: d = R.uniform(4.5, 8.5); r = R.uniform(1.6, 3.4)+.03*-v; pad(w.q(sd*(w.w+1.6-r*.55), v-d, -.1), r, d*R.uniform(.95, 1.25), .5+.32*r, .3); v -= 2*d*R.uniform(.9, 1.35)
+    G.name('north path'); v = 1.
+    while v > -72:                                                                                                   # flat stones, trodden smooth, with gaps where one has gone
+        d, u = R.uniform(4.2, 6.4), -15.5+R.uniform(-2, 2)
+        while u < 14: l = R.uniform(4.6, 8.6); (boxes(w.q(u+l/2, v-d/2+R.uniform(-.4, .4), -.75+R.uniform(-.18, .16)), w.ax, (l/2-.35, d/2-.35, 1.), COBBLE, .5, R.uniform(.2, .85)) if R.random() > .09 else None); u += l
+        v -= d
+    G.name('north lantern'); w.lamp(-15.5, -17.5, 27, 1.25e4, 2.)                                                    # it shows that there is a way on
+    R.bit_generator.state = was; R.bit_generator.advance(190); G.name('frost')                                       # the chance numbers of everything after this stay as they were
     for u in np.r_[R.uniform(-24, -9, 7), R.uniform(10, 24, 6)]: l = R.uniform(1.6, 6.5); lathe(w.q(u, 2.3+R.uniform(-.4, .3), w.h-.3), [(.62, 0), (.40, -l*.45), (.05, -l)][::-1], SNOW, 7, tone=.8)       # icicles under the cap
 def cold():                                                                                                          # must be the last lamps
-    w = Way('north'); lamps.append((w.q(4, -34, 27), 1.7e4)); lamps.append((w.q(-6, -62, 20), 1.5e4)); return 2
+    w = Way('north'); lamps.append((w.q(13, -46, 22), 3.2e3)); lamps.append((w.q(-10, -66, 18), 3.0e3)); return 2
 
 # ---- the gate
 def plank(x, z0, z1, w, y, tone, thick=1.5): boxes(P(x, y, (z0+z1)/2), I3, (w/2, thick/2, (z1-z0)/2), WOOD, .22, tone)

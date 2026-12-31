@@ -55,8 +55,12 @@ def switch():                                                                   
     x, y = SWITCH; z = here(x, y); G.name('switch'); beam(P(x, y-2., z-2), P(x, y-2.4, z+37), 4.2, 3., up=(0, 1, 0), tone=.4); boxes(P(x, y, z+25), I3, (5.4, .8, 8.6), WOOD, .3, .75); [boxes(P(x, y+.95, z+25+q), I3, (5.6, .25, .8), IRON, .1, .6) for q in (-6.4, 6.4)]
     [boxes(P(x+sd*4.4, y+1.3, z+25+q), I3, (.5, .3, .5), STEEL, .1, .4) for sd in (-1, 1) for q in (-6.4, 6.4)]; boxes(P(x, y+1.2, z+25), I3, (2.7, .5, 5.2), IRON, .3, .75)
     t = np.linspace(-.9, .9, 9); q = [P(x, y+1.6+math.cos(a)*3.1, z+24.4+math.sin(a)*4.8) for a in t]; [beam(a+(sd*1.3, 0, 0), b+(sd*1.3, 0, 0), .6, .8, BRASS, tone=.4) for a, b in zip(q, q[1:]) for sd in (-1, 1)]
-    lathe(P(x-2.4, y+2., z+23.4), [(0, 0), (1.3, 0), (1.3, 4.8), (0, 4.8)], STEEL, 12, (1, 0, 0), .4); beam(P(x, y+2., z+23.4), P(x+.4, y+6.2, z+32.6), 1.2, 1.2, STEEL, tone=.25); lathe(P(x+.4, y+6., z+32.), [(0, 0), (1.2, .4), (1.75, 1.7), (1.2, 3.), (0, 3.4)], BRASS, 14, tone=.7)
-    for k in range(14): boxes(P(x-3.6, y+.4-(k*.16), z+34+k*1.55), I3, (.62, .24, .95) if k % 2 else (.24, .62, .95), IRON, .1, .85)
+    lathe(P(x-2.4, y+2., z+23.4), [(0, 0), (1.3, 0), (1.3, 4.8), (0, 4.8)], STEEL, 12, (1, 0, 0), .4)
+    G.name('lever'); G.part = 1; a = P(x, y+2., z+23.4); b = P(x+.2, y+3.9, z+34.3); beam(a, b, 1.5, 1.5, STEEL, tone=.25); beam(b-(8.4, 0, 0), b+(8.4, 0, 0), 1.7, 1.7, WOOD, tone=.85)      # a bar for both hands, it swings down when Locke pulls, see part_lines
+    [lathe(b+(sd*8.2, 0, 0), [(0, 0), (1.25, 0), (1.45, .5), (1.1, 1.3), (0, 1.6)], BRASS, 14, (sd, 0, 0), .7) for sd in (-1, 1)]; boxes(b, I3, (1.5, 1.15, 1.15), IRON, .25, .7)
+    G.name('switch chain'); G.part = 3
+    for k in range(18): boxes(P(x-3.6, y+.4-(k*.16), z+34+k*1.55), I3, (.62, .24, .95) if k % 2 else (.24, .62, .95), IRON, .1, .85)
+    G.part = 0; G.name('switch wheel')
     lathe(P(x-4.4, y-1.6, z+55.6), [(0, 0), (2.7, 0), (2.2, .6), (2.2, 1.1), (2.7, 1.7), (0, 1.7)], IRON, 16, (1, 0, 0), .6)
 
 # ---- both ways out
@@ -88,7 +92,7 @@ def shoulders(low):                                                             
                 top = Z_TOP+44-9*k*(1 if sd < 0 else 1.1)-abs(y-222)*.5
                 for z in np.arange(Z_TOP-26, top, 8.5): r = R.uniform(5.6, 8.2); BIG.put(low[R.integers(0, 30)], P(x0+sd*(r+k*7.5+R.uniform(0, 1.5)), y+R.uniform(-1.5, 1.5), z-r*.5), r, .12)
 EASY = {'hoist'}
-MATES = [{a, b} for a, b in (('footing', 'rocks'), ('fire', 'fire baskets'), ('way out', 'rocks'), ('snow', 'way out'), ('hoist', 'landing'), ('hoist', 'load'), ('hoist', 'rocks'), ('store', 'ladder'), ('upper way', 'rocks'))]      # these belong together
+MATES = [{a, b} for a, b in (('footing', 'rocks'), ('fire', 'fire baskets'), ('way out', 'rocks'), ('snow', 'way out'), ('lever', 'switch'), ('switch chain', 'switch'), ('switch chain', 'switch wheel'), ('hoist', 'landing'), ('hoist', 'load'), ('hoist', 'rocks'), ('store', 'ladder'), ('upper way', 'rocks'))]      # these belong together
 MOVES = set()
 CAST = [('locke_front', 21, 11, 0), ('terra_front', 24, 9, 0), ('locke_front', 21, 15, 0), ('terra_up', 20, 20, 0), ('locke_front', 17, 26, 0), ('locke_up', 9, 29, 0), ('terra_front', 11, 31, 0), ('locke_front', 11, 33, 0)]
 SHAFT, COLD, CLEAR = (*P(560, 290, 330), 9.e4, *P(356, 396, 10), math.radians(11)), 1, .45      # a pale beam that falls through a crack far above into the drop
