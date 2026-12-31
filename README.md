@@ -194,13 +194,13 @@ You need Windows, the game, and:
 Back up your saves before you try a mod.
 
 ## Keys in the game
-**The game starts with its original flat view. Press F6 to switch to 3D.**
+**2D-HD is a third value in the game's own setting "Graphic Display": Standard, Classic or 2D-HD.** You find it while playing in the main menu under Configuration. (The Configuration on the title screen does not have this line.) The first start is in 2D-HD, and after that the mod remembers your choice. Standard and Classic stay exactly as the game made them, and the save files hold nothing of the mod.
 
 | Key | What it does |
 |---|---|
 | F4 | Picture effects on or off |
 | F5 | Reload the settings |
-| F6 | 3D view on or off |
+| F6 | 2D-HD on or off, the quick way, also in the middle of a fight |
 | F7 | Place or remove a test block |
 | F8 | Write a report to the log |
 | F9 | Save a screenshot |
@@ -211,7 +211,7 @@ Settings are in `BepInEx\config\ff6.twodhd.test.cfg`. `TimeOfDay` there can keep
 ## How it works
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
 - `src/` is the mod. It tilts the camera, finds the player and the other people, and lifts them to the height of the 3D ground.
-- `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly. In a fight (`src/Battle.cs`) it draws the 3D place where the game would show its flat background picture. `src/Stage.cs` does the same for painted story scenes; `worlds/maps.txt` says which scene gets which battlefield. `src/View.cs` gives a scene its own camera, and `src/March.cs` turns the flat picture of the opening's march into a walk across a real plain.
+- `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly. In a fight (`src/Battle.cs`) it draws the 3D place where the game would show its flat background picture. `src/Stage.cs` does the same for painted story scenes; `worlds/maps.txt` says which scene gets which battlefield. `src/Choice.cs` adds 2D-HD to the game's setting. `src/View.cs` gives a scene its own camera, and `src/March.cs` turns the flat picture of the opening's march into a walk across a real plain.
 - `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together; `upper_levels.py` and `upper_parts.py` hold what belongs to the upper end, and the pairs that begin with `cliffs_`, `summit_` and `opening_` what belongs to the cliffs, the summit and the ridge of the opening. `march_scene.py` builds the plain of the march, `vector_scene.py` the tower and the city of Vector. The `mine_` scripts do the same for the mine: `mine_levels.py` and `mine_parts.py` hold what belongs to its first part, `rail_levels.py` and `rail_parts.py` what belongs to the rail mine, and the pairs that begin with `esper_`, `wayout_`, `shaft_`, `trial_`, `den_`, `spur_`, `depot_` and `loop_` what belongs to the frozen esper's cave, the way out, the shaft, the hall of lights, the moogles' home, the loading place, the storeroom and the repair yard. `mine_kit.py`, `mine_ways.py`, `mine_yard.py` and `mine_ice.py` hold what several caves share: tools and lanterns, ways through the rock, the miners' yards, and crystals. `cave_scene.py` makes the moogle cave. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave, the rail tunnel and the mossy cave for fights, `plants.py` holds the moss, ferns and vines that grow there, and `battle_street.py` makes the street.
 - The build checks itself: nothing may stand where people walk, houses may not cut through each other, and it counts the tiles where scenery hides a person.
 - `tools/` reads map layouts from the installed game, holds the older way to build a map from its picture (`build_terrain.py`, no longer used), and helpers for testing.

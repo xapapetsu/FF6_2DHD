@@ -67,6 +67,7 @@ namespace FF6TwoDHD
                 hooked = true;
             }
             catch (Exception e) { Plugin.L.LogWarning("Camera hooks unavailable: " + e.Message); }
+            tilt = Plugin.TwoDHD.Value; Choice.Start(tilt, SetView);
         }
 
         bool Key(KeyCode k)
@@ -132,13 +133,20 @@ namespace FF6TwoDHD
 
             if (Key(KeyCode.F4) && fx != null) { fx.On = !fx.On; fxLog = Time.unscaledTime + 3f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo("Picture effects " + (fx.On ? "on" : "off") + "."); }
             if (fx != null && fxLog > 0f && Time.unscaledTime > fxLog) { Plugin.L.LogInfo($"Picture effects {(fx.On ? "on" : "off")}: {(Time.frameCount - frames) / (Time.unscaledTime - framesFrom):F0} frames a second; {fx.Status()}"); fxLog = 0f; }
-            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); mapId = -1; try { Story.Set(Plugin.Marks.Value); } catch (Exception e) { Plugin.L.LogError("marks: " + e.Message); } if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (battle.Fighting) Plugin.L.LogInfo("A fight is on: GoTo, PutAt and Fight wait until it is over, or doors would stop working."); else if (!StartFight() && !Travel()) PutPlayer(); }
+            if (Key(KeyCode.F5)) { fx?.Forget(); Plugin.Cfg.Reload(); SetView(Plugin.TwoDHD.Value); mapId = -1; try { Story.Set(Plugin.Marks.Value); } catch (Exception e) { Plugin.L.LogError("marks: " + e.Message); } if (tilt) { SetResolution(false); SetResolution(true); } Plugin.L.LogInfo("Settings reloaded."); if (battle.Fighting) Plugin.L.LogInfo("A fight is on: GoTo, PutAt and Fight wait until it is over, or doors would stop working."); else if (!StartFight() && !Travel()) PutPlayer(); }
             if (coarse) { coarse = false; if (tilt) { fx?.Forget(); SetResolution(true); } }
-            if (Key(KeyCode.F6)) { fx?.Forget(); tilt = !tilt; announced = false; SetResolution(tilt); if (!tilt) ShowLand(false); Plugin.L.LogInfo("Tilt " + (tilt ? "on" : "off") + ", camera hook calls so far: " + preCalls); }
+            if (Key(KeyCode.F6)) SetView(!tilt);
+            Choice.Tick(tilt);
             if (Key(KeyCode.F7)) ToggleBlock();
             if (Key(KeyCode.F8)) Report();
             if (Key(KeyCode.F9)) Capture();
             if (Key(KeyCode.F10)) StartFilm();
+        }
+
+        /// <summary>2D-HD or the game's own flat picture: chosen in the game's configuration or with F6, and remembered for the next start.</summary>
+        void SetView(bool hd)
+        {
+            if (tilt == hd) return; fx?.Forget(); tilt = hd; announced = false; SetResolution(tilt); if (!tilt) ShowLand(false); Plugin.TwoDHD.Value = hd; Plugin.L.LogInfo("2D-HD " + (hd ? "on" : "off") + ", camera hook calls so far: " + preCalls);
         }
 
         /// <summary>A test help: start a fight the way the game's own scripts do it.  True if it starts.</summary>
@@ -378,6 +386,7 @@ namespace FF6TwoDHD
         {
             preCalls++;
             if (cam == null) return;
+            try { Choice.Glass(cam); } catch (Exception e) { Choice.Failed(e); }
             try { if (battle.Before(cam, fx)) return; } catch (Exception e) { battle.Failed(e, fx); return; }
             if (player == null) return;
             try

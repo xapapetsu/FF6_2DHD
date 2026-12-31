@@ -5,18 +5,19 @@ using BepInEx.Unity.IL2CPP;
 
 namespace FF6TwoDHD
 {
-    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.27.0")]
+    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.28.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource L;
         internal static ConfigFile Cfg;
         internal static ConfigEntry<float> Tilt, Fov, BlockTiles, Zoom, LandTilt, LandZoom, SpriteLift, FeetBelow, FeetSouth, LeanBack, PrintSeconds, Sharp, Blur, BlurRange, Haze, HazeLength, Glow, GlowFrom, Vignette, Brightness;
         internal static ConfigEntry<int> ResolutionScale;
-        internal static ConfigEntry<string> Cameras, CaptureDir, TerrainDir, TryMap, TryAt, PutAt, GoTo, Fight, Marks, TimeOfDay, HazeColour, Tint; internal static ConfigEntry<bool> SlowPeople;
+        internal static ConfigEntry<string> Cameras, CaptureDir, TerrainDir, TryMap, TryAt, PutAt, GoTo, Fight, Marks, TimeOfDay, HazeColour, Tint; internal static ConfigEntry<bool> SlowPeople, TwoDHD;
 
         public override void Load()
         {
             L = Log; Cfg = Config;
+            TwoDHD = Config.Bind("View", "TwoDHD", true, "true: 2D-HD. false: the game's own flat picture. The game's setting Graphic Display (Configuration in its main menu) and F6 change this, too.");
             Tilt = Config.Bind("View", "TiltDegrees", 30f, "How far the camera leans back from straight overhead.");
             Fov = Config.Bind("View", "FieldOfView", 20f, "Perspective strength. Lower is flatter.");
             Zoom = Config.Bind("View", "Zoom", 1.35f, "Moves closer, which hides the edge of the strip of map the game draws.");
@@ -52,7 +53,7 @@ namespace FF6TwoDHD
             Brightness = Config.Bind("Picture", "Brightness", 0.62f, "Overall brightness of the map picture.");
             Tint = Config.Bind("Picture", "Tint", "0.82,0.93,1.14", "Colour mood: red, green, blue. 1,1,1 is neutral.");
             AddComponent<TestRig>();
-            L.LogInfo("Ready. F6 tilt, F7 block, F8 scene report, F9 screenshot, F4 picture effects, F5 reload settings.");
+            L.LogInfo("Ready. F6 2D-HD, F7 block, F8 scene report, F9 screenshot, F4 picture effects, F5 reload settings.");
         }
     }
 }
