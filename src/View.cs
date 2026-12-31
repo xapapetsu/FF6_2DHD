@@ -9,32 +9,34 @@ namespace FF6TwoDHD
     /// Some places are made to be looked at across a valley instead of from above. For them maps.txt says where the camera is, depending on how far down the map the
     /// game's own camera looks: "| view 5:8:150:240:0 24:24:112:240:130" means row:pitch:height:tall:north for as many rows as needed, and in between it glides.
     /// The pitch is how many degrees it looks down, the height is that of the point it looks at, tall is how much of the world fits into the picture there, and north
-    /// moves that point away from the game's own.  "| shy" keeps people out of sight until they walk: the game parks them just below the edge of its own picture.
+    /// moves that point away from the game's own.  "| until 1:0" ends that once this mark of the story is set: the place then has the usual camera. "| far 8" shows the world up to
+    /// eight times as far as the camera is away from what it looks at, instead of four.  "| shy" keeps people out of sight until they walk: the game parks them just below the edge of its own picture.
     /// </summary>
     sealed class View
     {
         const int Values = 5;
         readonly List<float[]> keys = new List<float[]>(); readonly Dictionary<int, Vector2> stood = new Dictionary<int, Vector2>(); readonly Dictionary<int, int> steps = new Dictionary<int, int>();
-        bool shy; int frame = -1; readonly HashSet<int> seen = new HashSet<int>();
+        bool shy, over; int frame = -1; readonly HashSet<int> seen = new HashSet<int>();
         public bool Moves => keys.Count > 0;
-        public float Pitch, Height, Tall, North;
+        public float Pitch, Height, Tall, North, Far = 4f;
 
         /// <summary>Is this a word of maps.txt that this class understands? All others are about the light, see Story.</summary>
-        public static bool Knows(string word) => word == "view" || word == "shy";
+        public static bool Knows(string word) => word == "view" || word == "shy" || word == "until" || word == "far";
 
         public static View For(string folder, int mapId)
         {
             var parts = Terrain.LineFor(folder, mapId); if (parts == null) return null; var v = new View();
             for (int r = 1; r < parts.Length; r++)
             {
-                var words = parts[r].Split((char[])null, StringSplitOptions.RemoveEmptyEntries); if (words.Length == 0) continue; if (words[0] == "shy") v.shy = true; if (words[0] != "view") continue;
+                var words = parts[r].Split((char[])null, StringSplitOptions.RemoveEmptyEntries); if (words.Length == 0) continue; if (words[0] == "shy") v.shy = true;
+                if (words[0] == "until") for (int i = 1; i < words.Length; i++) v.over |= Story.Has(words[i]); if (words[0] == "far") v.Far = float.Parse(words[1], CultureInfo.InvariantCulture); if (words[0] != "view") continue;
                 for (int i = 1; i < words.Length; i++)
                 {
                     var p = words[i].Split(':'); var k = new float[Values]; if (p.Length != Values) throw new FormatException($"'{words[i]}' is not row:pitch:height:tall:north");
                     for (int j = 0; j < Values; j++) k[j] = float.Parse(p[j], CultureInfo.InvariantCulture); if (v.keys.Count > 0 && k[0] <= v.keys[v.keys.Count - 1][0]) throw new FormatException("the rows of a view have to rise"); v.keys.Add(k);
                 }
             }
-            return v.shy || v.Moves ? v : null;
+            if (v.over) v.keys.Clear(); return v.shy || v.Moves ? v : null;
         }
 
         /// <summary>Where the camera is when the game's own looks at this row. The way between the given rows is smooth: no corner in it, and never beyond the values on both sides.</summary>

@@ -27,6 +27,7 @@ TextureCubeArray<float> Shade : register(t6); Texture2D Scene : register(t1); Te
 SamplerComparisonState Cmp : register(s0); SamplerState Lin : register(s1); SamplerState Pt : register(s2);
 static const float FAR = 320;
 #define WIDE (OUT && !FIGHT ? Pane[1].z : 0)                     // above 0: a wide plain in a snowstorm, and how deep the air is there
+#define FORGE (OUT && !FIGHT && Pane[1].z < 0)                  // a city of iron at sunset, see vector_scene.py: burning sky, smog between the towers, metal that shines, sparks instead of snow.  Dust then holds the chimneys: where their smoke begins, and how wide it is
 #define NEAR (OUT ? 4.6 : 1.6)
 #define SUNNY (HOME ? saturate(PaneH.z) : 0)                   // in a house: 1 = it is day outside
 #define MURK (HOME ? saturate(PaneH.z - 1) : 0)                // and 1 = that day is dull and foggy
@@ -61,6 +62,20 @@ static const float3 RAMP[108] = {
     float3(.012,.034,.022), float3(.022,.060,.038), float3(.036,.090,.056), float3(.054,.122,.076), float3(.080,.160,.100), float3(.120,.210,.135),                           // 15 green cloth
     float3(.010,.022,.085), float3(.018,.060,.190), float3(.030,.135,.330), float3(.070,.260,.480), float3(.190,.460,.640), float3(.480,.760,.860),                           // 16 crystal, only on battlefields
     float3(.012,.026,.018), float3(.026,.050,.034), float3(.048,.084,.055), float3(.080,.126,.074), float3(.132,.178,.078), float3(.215,.250,.088) };                         // 17 moss, only on battlefields: 17 on floor stones, 18 on rock, 19 leaves, 20 soft lumps
+// The iron city has colours of its own: six for each material, from the darkest to the brightest
+static const float3 PLATE[72] = {
+    float3(.030,.018,.018), float3(.048,.028,.026), float3(.070,.041,.036), float3(.095,.057,.048), float3(.125,.077,.062), float3(.160,.100,.080),                           // 0 walls of the city far below
+    float3(.016,.014,.016), float3(.028,.024,.026), float3(.044,.038,.040), float3(.064,.056,.056), float3(.090,.080,.077), float3(.125,.112,.106),                           // 1 oily machines
+    float3(.044,.017,.010), float3(.082,.031,.016), float3(.130,.050,.024), float3(.185,.075,.036), float3(.250,.110,.054), float3(.330,.160,.085),                           // 2 rust
+    float3(.026,.021,.019), float3(.046,.037,.031), float3(.072,.058,.047), float3(.104,.084,.067), float3(.145,.119,.095), float3(.205,.170,.138),                           // 3 dark plates
+    float3(1,.36,.075), float3(1,.36,.075), float3(1,.36,.075), float3(1,.36,.075), float3(1,.36,.075), float3(1,.36,.075),                                                   // 4 lit glass
+    float3(.012,.010,.010), float3(.018,.015,.015), float3(.026,.022,.022), float3(.036,.030,.030), float3(.048,.041,.040), float3(.064,.055,.053),                           // 5 openings and soot
+    float3(.052,.030,.044), float3(.088,.052,.072), float3(.130,.080,.104), float3(.180,.115,.142), float3(.240,.160,.188), float3(.320,.225,.255),                           // 6 the plates of the gates
+    float3(.060,.050,.046), float3(.095,.080,.073), float3(.135,.115,.104), float3(.180,.155,.140), float3(.230,.200,.182), float3(.290,.255,.235),                           // 7 bare sheet metal
+    float3(.085,.034,.017), float3(.160,.064,.029), float3(.250,.104,.047), float3(.350,.155,.071), float3(.460,.220,.110), float3(.600,.320,.180),                           // 8 copper
+    float3(.052,.037,.039), float3(.082,.060,.061), float3(.118,.088,.088), float3(.158,.120,.117), float3(.204,.158,.152), float3(.262,.208,.198),                           // 9 floor plates
+    float3(.170,.120,.102), float3(.230,.168,.142), float3(.295,.222,.187), float3(.365,.282,.238), float3(.440,.348,.296), float3(.530,.430,.370),                           // 10 the worn way in the middle of the floor
+    float3(.100,.084,.080), float3(.152,.130,.122), float3(.215,.186,.172), float3(.290,.254,.234), float3(.375,.332,.305), float3(.480,.430,.395) };                         // 11 steel
 // every triangle says what it is made of (0-15) and to which movable part it belongs (1-15, 0 = always there).  Both share one signed byte, so the parts from 8 up arrive as negative numbers
 int code(float4 n) { int v = (int)round(n.w * 127); return v < 0 ? v + 256 : v; }
 int what(float4 n) { return FIGHT ? code(n) : code(n) & 15; }
@@ -86,6 +101,21 @@ float3 skin(float3 p, float4 st, int kind)
     if (HOME) return c * lerp(1, .22, saturate((p.z - ground - 44) / 24));                                      // between the rooms it is black, and high up the walls it gets dark
     if (kind == 0) { if (fbm(q * .9 + 11, 0) * fbm(q * .12 + 5, 1) > .47) c = float3(.40, .19, .07); c *= lerp(1, .04, saturate((p.z - ground - 24) / 42)); }
     return OUT ? c : c * sunk;
+}
+// iron: rust runs down the walls, the floor plates have rows of small raised dots.  w = how much it shines
+float4 iron(float3 p, float3 n, float4 st, int kind)
+{
+    float3 q = floor(p * 2) * .5 + .25; float wide = fbm(q * .07 + 31, 2), v = fbm(q * .42, 3) * .62 + wide * .34 + (st.x - .5) * .42 + .10 + st.y * .10 + st.z * .13; kind = min(kind, 11); int k = v < .44 ? 0 : min(1 + (int)((v - .44) / .085), 5);
+    float3 c = PLATE[kind * 6 + k]; float shine = kind == 11 ? 1 : kind == 8 ? .85 : kind == 9 ? .42 : kind == 3 || kind == 6 ? .34 : kind == 10 ? .30 : kind == 7 ? .5 : kind == 1 ? .4 : .08;
+    [branch] if (kind == 3 || kind == 11 || kind == 1 || kind == 7 || kind == 6)
+    {
+        float run = abs(n.z) < .8 ? fbm(float3(q.xy * .55, q.z * .075) + 9, 2) * .62 + wide * .38 : fbm(q * .16 + 60, 3); float r = smoothstep(.55, .66, run + (kind == 3 ? .025 : -.045) + (st.z - .5) * .06); c = lerp(c, PLATE[12 + k], r * .85); shine *= 1 - .8 * r;
+    }
+    if (kind == 9 && n.z > .8)
+    {
+        float blur = max(fwidth(p.x), fwidth(p.y)), fade = saturate(1.5 - blur * 1.4), odd = frac(floor(q.y / 2) * .5) * 2; float2 e = frac(float2(q.x / 4 + odd * .5, q.y / 2)) * float2(4, 2); c *= lerp(1, e.x < 1 && e.y > 1 ? 1.45 : e.x < 1.5 && e.y > .5 ? .62 : 1, fade);
+    }
+    return float4(c, shine);
 }
 // what is left where the rock has gone dark: nothing far above, a cold mist far below
 float3 mist(float3 p, float w, int kind) { if (OUT || HOME || FIGHT || w > .998) return 0; float g = w * 255 - 120, up = kind == 0 ? saturate((p.z - g - 24) / 42) : 0, down = saturate((g - 16 - p.z) / 80); return float3(.003, .004, .008) * up + float3(.0075, .0125, .0225) * down * down * (.8 + .7 * perlin(float3(p.xy * .017 + Eye.w * float2(.05, .02), Eye.w * .06))); }
@@ -148,18 +178,18 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     else
     {
         float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap));
-        [branch] if (c > 0) { float3 q = mul(MoonVP, float4(p + n * .5, 1)).xyz; float s = 0; [unroll] for (int k = 0; k < 8; k++) s += MoonS.SampleCmpLevelZero(Cmp, q.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, q.z); if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : lerp(lerp(float3(.50, .66, 1), float3(1, .78, .58), EVE), float3(1, .94, .86), GLOOM)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
+        [branch] if (c > 0) { float3 q = mul(MoonVP, float4(p + n * .5, 1)).xyz; float s = 0; [unroll] for (int k = 0; k < 8; k++) s += MoonS.SampleCmpLevelZero(Cmp, q.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, q.z); if (FORGE && any(abs(q.xy) > .998)) s = 8; if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : FORGE ? float3(1, .44, .155) : lerp(lerp(float3(.50, .66, 1), float3(1, .78, .58), EVE), float3(1, .94, .86), GLOOM)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
         [loop] for (int j = 0; j < SKY; j++)
         {
             float e = saturate((dot(n, Sky[j].xyz) + wrap) / (1 + wrap)); if (e <= 0) continue; float3 q = mul(SkyVP[j], float4(p + n * 1.2, 1)).xyz;
-            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q.z); sum += Sky[j].w * lerp(lerp(float3(.34, .43, .78), float3(.36, .48, .76), EVE), float3(.50, .50, .53), GLOOM) * e * a * .5;
+            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q.z); if (FORGE && any(abs(q.xy) > .99)) a = 2; sum += Sky[j].w * (FORGE ? lerp(float3(.30, .25, .42), float3(1.05, .46, .25), saturate(.45 - .62 * Sky[j].x)) : lerp(lerp(float3(.34, .43, .78), float3(.36, .48, .76), EVE), float3(.50, .50, .53), GLOOM)) * e * a * .5;
         }
-        sum += lerp(lerp(float3(.030, .036, .062), float3(.055, .068, .108), EVE), float3(.040, .040, .046), GLOOM) * (.7 + .3 * n.z);
+        sum += (FORGE ? float3(.050, .034, .046) : lerp(lerp(float3(.030, .036, .062), float3(.055, .068, .108), EVE), float3(.040, .040, .046), GLOOM)) * (.7 + .3 * n.z);
     }
     [loop] for (int i = 0; i < (int)Count.x; i++)
     {
         float3 d = Lamp[i].xyz - p; float r2 = dot(d, d), far = FIGHT ? 315 : 190; if (r2 > far * far) continue; float3 l = d / sqrt(r2); float c = saturate((dot(n, l) + wrap) / (1 + wrap)); if (c <= 0) continue;
-        float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? float3(.34, .66, 1) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
+        float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? FORGE ? float3(1, .06, .025) : float3(.34, .66, 1) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
     }
     [branch] if (!FIGHT && Lens.x > .5) { [loop] for (int g = 0; g < (int)Count.y; g++) if (Look[g].w < -2.5) { float3 to, e = star(g, p, to); float c = saturate((dot(n, to) + wrap) / (1 + wrap)); if (c * e.b > .002) sum += e * c * body(p, p + to * 40, me); } }
     [branch] if (FIGHT) { [loop] for (int m = 0; m < (int)Count.y; m++) if (Look[m].w < -8)                                                  // whoever flares up in a story scene lights the place: Look holds the colour, Who.w the strength
@@ -170,6 +200,19 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     return sum;
 }
 
+// the burning sky over the iron city, first without its clouds
+float3 dusk(float3 d)
+{
+    float l = max(length(d.xy), .01), h = d.z / l, west = saturate(.42 - d.x / l * .95); float3 c = lerp(float3(.345, .098, .062), float3(.500, .186, .080), smoothstep(.02, .17, h)); c = lerp(c, float3(.290, .152, .122), smoothstep(.17, .75, h)); c = lerp(float3(.060, .017, .021), c, smoothstep(-.12, .03, h));
+    return c * (.62 + .80 * west);
+}
+float3 blaze(float3 d)
+{
+    float l = max(length(d.xy), .01), h = d.z / l, a = atan2(d.x, max(d.y, .01)); float3 c = dusk(d); if (h < -.03) return c;
+    float2 q = float2(a * 9 + Eye.w * .004, h * 30); float n = fbm(float3(q.x * .55, q.y * .42, 4), 4), up = fbm(float3(q.x * .55 - .16, q.y * .42 + .22, 4), 3), bank = smoothstep(.47, .60, n + .20 - 1.9 * abs(h - .035)) * smoothstep(-.03, .0, h);      // a bank of clouds lies on the horizon, its tops still in the light
+    c = lerp(c, lerp(float3(.165, .044, .044), float3(.64, .270, .140), smoothstep(-.02, .11, n - up + .035)) * (.70 + .60 * saturate(.42 - d.x / l * .95)), bank * .88);
+    float thin = fbm(float3(a * 2.2 + Eye.w * .003, h * 11, 9), 3) * .6 + .4 * fbm(float3(a * 8, h * 46, 2), 2); return c * (1 + .42 * smoothstep(.50, .68, thin) * smoothstep(.06, .2, h)) * lerp(1, .80, smoothstep(.50, .34, thin) * smoothstep(.06, .2, h));
+}
 float4 place(float3 p) { precise float4 q = mul(VP, float4(p, 1)); return q; }                     // exactly the same sum in every pass, or the passes would not line up
 struct VO { float4 p : SV_Position; float3 w : W; nointerpolation float4 n : N; nointerpolation float4 st : S; };
 VO vsWorld(float3 p : POSITION, float4 n : NORMAL, float4 st : COLOR) { VO o; o.w = p; o.p = gone(n) ? float4(0, 0, -9, 1) : place(p); o.n = n; o.st = st; return o; }
@@ -178,6 +221,7 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return go
 [earlydepthstencil] float4 psWorld(VO i) : SV_Target
 {
     int kind = what(i.n); if (kind == 4 && i.st.z > .2 && i.st.z < .4) { float2 g = floor(float2(i.w.x, i.w.z + i.w.y) * 2) * .5; return float4(lerp(float3(.055, .115, .29), float3(.085, .095, .115), max(GLOOM, MURK)) * (.75 + .55 * perlin(float3(g * .21, 5)) + 1.3 * i.st.x) * lerp(1, .22, EVE) + lerp(float3(.34, .30, .16), float3(.115, .12, .10), MURK) * SUNNY, 1); } if (kind == 4 && !OUT && !HOME && !(i.st.z > .998 && abs(i.st.y - .051) < .004)) return float4(float3(1, .36, .075) * 7, 1);      // in a cave only what glow() marked is an open fire
+    if (kind == 4 && FORGE && i.st.y > .9) return float4(i.st.z > .5 ? float3(2.3, .07, .03) * (.30 + .70 * smoothstep(-.2, .5, sin(Eye.w * 2.1 + i.st.x * 9))) : float3(3.4, 1.9, 1.05) * (.4 + i.st.x), 1);      // warning lamps that swell and fade, and round lamps of milky glass
     if (kind == 4 && i.st.z > .5 && i.st.y < .1) return float4(embers(i.w, i.st.xyz) * (HOME ? .8 : 1), 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1), 1); } float3 n = normalize(i.n.xyz); float turn = hash(float3(i.p.xy, 3)) * 6.283;
     float foot = 1; [loop] for (int k = 0; k < (int)Count.y; k++) { float2 d = i.w.xy - Who[k].xy; if (abs(i.w.z - Who[k].z) < 5.4 && Look[k].w > 0) foot *= 1 - (FIGHT ? .80 : .62) * exp(-dot(d, d) / (Who[k].w * Who[k].w * .55)); }      // people press a soft shadow into the floor
     [branch] if (OUT && !FIGHT && Pane[1].x > 0 && kind == 5 && n.z > .4)                                                                    // footprints: small hollows in the snow, see snow.h
@@ -191,7 +235,7 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return go
         }
     }
     if (HOME && i.st.w < .002) return float4(.003, .004, .008, 1);                                                                       // between the rooms: the same dark as around the house
-    bool gem = FIGHT && kind == 16; float3 c = skin(i.w, i.st, kind), l0 = light(i.w, n, gem ? .25 : FIGHT && kind > 18 ? .45 : 0, -1, turn);
+    bool gem = FIGHT && kind == 16; float shine = 0; float3 c; [branch] if (FORGE) { float4 m = iron(i.w, n, i.st, kind); c = m.rgb; shine = m.w; } else c = skin(i.w, i.st, kind); float3 l0 = light(i.w, n, gem ? .25 : FIGHT && kind > 18 ? .45 : 0, -1, turn);
     if (gem)                                                                                                                              // crystals throw back whatever shines on them and glow a little from inside
     {
         float3 v = normalize(Eye.xyz - i.w), h1 = normalize(v + normalize(float3(-.45, -.35, .8))); float rim = 1 - saturate(dot(n, v)), k1 = saturate(dot(n, h1)); rim *= rim; k1 *= k1; k1 *= k1; k1 *= k1; k1 *= k1;
@@ -202,6 +246,11 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return go
     {
         float3 q = floor(i.w * 2) * .5 + .25; float up = smoothstep(.25, .95, n.z), m = smoothstep(.50, .74, fbm(q * .055 + 12, 1) * .62 + fbm(q * .42 + 5, 2) * .44 + .13 * i.st.y) * up * Live[1].w, high = i.st.w > .998 ? 0 : i.st.w * 255 - 120;
         c = lerp(c, float3(.42, .50, .62) * (.80 + .40 * hash(q)) * lerp(1, .05, saturate((i.w.z - high - 24) / 42)), m * (kind == 1 ? .72 : .85)); if (m > .35 && i.w.z - high < 30 && high - i.w.z < 20 && hash(q * 1.7 + 3) > .9985) c = 1.4;
+    }
+    [branch] if (FORGE)                                                                                                                    // bare metal shows the sky, most of all where one looks along it, and the sun runs along its edges
+    {
+        float3 v = normalize(Eye.xyz - i.w), r = reflect(-v, n), h = normalize(v + Moon.xyz); float flat = pow(1 - saturate(dot(n, v)), 4), open = saturate(dot(l0, .8)), sunny = saturate((l0.r - 1.9 * l0.b) * 1.6), rough = .75 + .5 * fbm(floor(i.w * 2) * .19, 1);
+        return float4((c * l0 + shine * rough * (dusk(r) * (.07 + .62 * flat) * open + float3(1, .50, .20) * sunny * (.10 + .8 * i.st.y) * pow(saturate(dot(n, h)), 14))) * foot, 1);
     }
     return float4(c * l0 * foot + mist(i.w, i.st.w, kind), 1);
 }
@@ -250,9 +299,9 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         float3 q = me < 0 ? p : Eye.xyz + dir * best; if (me >= 0) { t = best; float3 f = q - Who[me].xyz; f = floor(f) + .5; f.y = f.z * Look[me].y; q = Who[me].xyz + f; }      // one shade for each pixel of the drawing
         float3 face = lin(s.rgb / max(a, .02)); float3 fall = .50 * light(q + float3(0, -3, 0), normalize(float3(0, -.75, .65)), .55, me, 1); float top = max(fall.r, 1e-4), knee = .42; if (top > knee) { float t2 = knee + .38 * (1 - exp((knee - top) / .38)); fall = lerp(fall, float3(top, top, top) * float3(1, .62, .38), .45 * saturate((top - knee) / 1.2)) * t2 / top; }
         bool sign = me >= 0 && Look[me].w < 0 && Look[me].w > -.9; if (sign) t = Count.z;      // the game's "!" is always sharp and never dark
-        float3 lit = me >= 0 && Look[me].w < -2.5 ? face * (.95 + 1.65 * Who[me].w) : me >= 0 && Look[me].w < -1.5 ? face * alive() : me >= 0 && Look[me].w < 0 ? face * lerp(2.4, 1.1, EVE) * -Look[me].w : face * (fall + .028); [branch] if (me >= 0 && Look[me].w >= 0 && low() > 0)                                     // seen from low down people stand out against the snow or the sky, so the moon has to reach them: on the whole drawing a little, and brightly along the edges that look towards it
+        float3 lit = me >= 0 && Look[me].w < -2.5 ? face * (.95 + 1.65 * Who[me].w) : me >= 0 && Look[me].w < -1.5 ? face * alive() : me >= 0 && Look[me].w < 0 ? face * lerp(2.4, 1.1, EVE) * -Look[me].w : face * (fall + .028); [branch] if (me >= 0 && Look[me].w >= 0 && (low() > 0 || FORGE))                                     // seen from low down people stand out against the snow or the sky, so the moon has to reach them: on the whole drawing a little, and brightly along the edges that look towards it
         {
-            float2 m = normalize(float2(Moon.x, max(Moon.z, .3))) * 1.3; float edge = saturate(1 - Sprites.SampleLevel(Pt, onPicture(q + float3(m.x, 0, m.y)), 0).a * 1.2), high = saturate((q.z - Who[me].z) / max(Look[me].x, 1)); lit += (face * (.27 + .11 * high) + .012 * edge) * (1 + 2. * edge) * float3(.80, .92, 1.28) * (WIDE > 0 ? 1 : .55) * low();
+            float2 m = normalize(float2(Moon.x, max(Moon.z, .3))) * 1.3; float edge = saturate(1 - Sprites.SampleLevel(Pt, onPicture(q + float3(m.x, 0, m.y)), 0).a * 1.2), high = saturate((q.z - Who[me].z) / max(Look[me].x, 1)); lit += (face * (.27 + .11 * high) + .012 * edge) * (1 + 2. * edge) * (FORGE ? float3(1.35, .62, .30) * .62 : float3(.80, .92, 1.28) * (WIDE > 0 ? 1 : .55) * low());
         }
         c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
     }
@@ -264,6 +313,22 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         return float4(c + sun(float3(.46, .70, .96)) * glow * t * .70 / 18 * .00020, t);
     }
     [branch] if (GLOOM > 0) return float4(fog(c, dir, t, sp.xy), t);
+    [branch] if (FORGE)
+    {
+        float3 sky_ = blaze(dir), low_ = dusk(normalize(float3(dir.xy, max(dir.z, .012)))); [branch] if (d > 0)                               // smog lies in the streets: thick at the bottom, and it drifts
+        {
+            float a1 = (Eye.z + 420) / 92, b1 = (p.z + 420) / 92, thick = (abs(a1 - b1) < .02 ? exp(-a1) : (exp(-b1) - exp(-a1)) / (a1 - b1)) * t * .0046; thick *= .45 + 1.1 * smoothstep(.34, .70, fbm(float3(p.xy * float2(.0042, .0060) + Eye.w * float2(-.022, .006), p.z * .010 + Eye.w * .012), 3));
+            float far = exp(-max(t - Count.z - 260, 0) / 1750); c = lerp(low_ * .62, c, far); c = lerp(lerp(float3(.026, .010, .017), low_ * .42, saturate((t - 700) / 1900)), c, exp(-thick));
+        }
+        else c = sky_;
+        [loop] for (int m = 0; m < 14; m++)                                                                                                   // the chimneys smoke: every column stands upright in the picture and leans with the wind
+        {
+            float4 o = Dust[m]; if (o.w <= 0) break; float k = (o.y - Eye.y) / dir.y; if (k <= 0 || (d > 0 && k > t)) continue; float3 q = Eye.xyz + dir * k; float up = q.z - o.z; if (up < 0 || up > 900) continue;
+            float w = o.w * (1 + up * .0075), u = (q.x - o.x - up * (.24 + up * .00055) - 9 * sin(up * .013 - Eye.w * .35 + m)) / w; if (abs(u) > 1.7) continue; float3 g = float3(q.x - up * .3, m * 91, q.z - Eye.w * 17) / o.w; float n = fbm(g * .62, 3), n2 = fbm(g * .62 + float3(-.24, 0, .24), 3);
+            float full = smoothstep(1.05, .35, abs(u) + (.5 - n) * 1.9) * smoothstep(0, 16, up) * exp(-up / 330) * .90; float3 lit = lerp(float3(.070, .020, .017), float3(.60, .225, .095), saturate(.36 - u * .42 + (n - n2) * 3.2)) + float3(1.6, .40, .06) * exp(-up / 13) * .5; lit = lerp(low_ * .74, lit, exp(-max(k - Count.z - 90, 0) / 1450)); c = lerp(c, lit, full);
+        }
+        return float4(c, d > 0 ? t : 9000);
+    }
     [branch] if (OUT && low() > 0)
     {
         float k = low(), far = d > 0 ? exp(-max(t - Count.z - lerp(20, 230, k), 0) / lerp(330, WIDE > 0 ? WIDE : 1500, k)) : 0; float3 air = lerp(float3(.020, .030, .058), d > 0 ? sky(float3(dir.xy, max(dir.z, 0))) * .62 : sky(dir), k);
@@ -354,7 +419,7 @@ float4 psBlurY(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { retu
 
 // the place in the picture, counted from the top as people see it. Unity keeps its pictures upside down in memory, the test program can do both.
 float2 seen(float2 uv) { return float2(uv.x, mul(VP, float4(0, 0, 1, 0)).y > 0 ? uv.y : 1 - uv.y); }
-float coc(float t) { if (FIGHT) return saturate((abs(t - Count.z) - Lens.x) / Lens.y) * (t > Count.z ? 1 : .8); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW)) / lerp(130, 1500, LOW)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62) / lerp(95, 260, LOW)); }
+float coc(float t) { if (FORGE) return t > Count.z ? min(saturate((t - Count.z - 560) / 1500), .26) : saturate((Count.z - t - 90) / 300); if (FIGHT) return saturate((abs(t - Count.z) - Lens.x) / Lens.y) * (t > Count.z ? 1 : .8); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW)) / lerp(130, 1500, LOW)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62) / lerp(95, 260, LOW)); }
 float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
     LOW = low(); float4 m = Scene.SampleLevel(Pt, uv, 0); float big = 15 * Size.w / 1080, k = coc(m.a) * big; float3 c = m.rgb; float w = 1;
@@ -367,8 +432,9 @@ float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     c /= w; c += GlowA.SampleLevel(Lin, uv, 0).rgb * .62 + GlowB.SampleLevel(Lin, uv, 0).rgb * .85;
     if (OUT) [loop] for (int f = 0; f < 6; f++)                                                                                          // falling snow in six sheets, the near ones bigger, faster and softer
     {
-        float near = .55 + f * .27, big2 = Size.w / 1080; float2 cell = float2(105, 105) * near, at = seen(uv) * Size.zw / big2 + float2(Eye.x, -Eye.y * .67 * lerp(1, .15, LOW)) * 4.5 * near; at += float2((WIDE > 0 ? -118 : 26) * near * Eye.w + 14 * sin(Eye.w * .5 + f * 2 + at.y * .004), -62 * near * Eye.w); at.x += f * 517;
+        float near = .55 + f * .27, big2 = Size.w / 1080; float2 cell = float2(105, 105) * near, at = seen(uv) * Size.zw / big2 + float2(Eye.x, -Eye.y * .67 * lerp(1, .15, LOW)) * 4.5 * near; at += FORGE ? float2(-34 * near * Eye.w + 26 * sin(Eye.w * .7 + f * 2 + at.y * .008), 40 * near * Eye.w) : float2((WIDE > 0 ? -118 : 26) * near * Eye.w + 14 * sin(Eye.w * .5 + f * 2 + at.y * .004), -62 * near * Eye.w); at.x += f * 517;
         float2 id = floor(at / cell), in_ = at - id * cell; float3 h = float3(hash(float3(id, f)), hash(float3(id, f + 20)), hash(float3(id, f + 40))); float r = (.8 + 1.1 * h.z) * near * (f == 5 ? 2.6 : 1); float2 e = in_ - cell * (.2 + .6 * h.xy); float g = dot(e, e) / (r * r);
+        [branch] if (FORGE) { if (g < 5 && h.z > .93) c += exp(-g * 1.4) * float3(1.7, .56, .12) * (f == 5 ? .16 : .75) * saturate(.25 + .9 * sin(Eye.w * (2 + 4 * h.x) + h.y * 40)); continue; }
         [branch] if (g < 5 && h.z > .25) c += exp(-g) * (f == 5 ? .035 : .16) * (float3(.62, .74, .95) * .55 + GlowB.SampleLevel(Lin, uv, 0).rgb * 5);
     }
     else [loop] for (int j = 0; j < 46; j++)                                                                                                  // dust drifting between the lens and the cave

@@ -1,0 +1,6 @@
+# builds the heights of Vector (map 178): vector_build.sh [tower|city|none]     Without a word both halves are built, at the same time; with one only that half, and with "none" the halves that are there are only joined again.
+# FF6_MAPS = folder written by tools/extract_maps.py, FF6_PYTHON and FF6_BLENDER = the programs. They can also stand in local/env.sh.
+cd "$(dirname "$0")"; [ -f ../local/env.sh ] && . ../local/env.sh; export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1; PY=${FF6_PYTHON:-python}; B=${FF6_BLENDER:-blender}; O=${FF6_MAPS:?set FF6_MAPS first}/vector; T=$SECONDS; mkdir -p "$O"; W=${*:-tower city}
+"$PY" -c "import sys, numpy as np; o = sys.argv[1]; np.savez(o+'/masks.npz', pad=0, mid=(512, 512), ground=np.zeros((1, 1), np.float32)); np.savez(o+'/fields.npz', none=np.zeros((2, 2)))" "$O"
+for p in $W; do [ "$p" = none ] && continue; rm -f "$O/part_$p.npz"; ("$B" -b --factory-startup --python vector_scene.py -- "$O" "$p" < /dev/null 2>&1 | grep -vE '^(Blender|Read|$)' | tail -12 | cut -c1-900) & done; wait
+for p in tower city; do [ -f "$O/part_$p.npz" ] || { echo "the $p is missing"; exit 1; }; done; "$PY" vector_write.py "$O" ../worlds Map_20260 || exit 1; echo "took $((SECONDS-T))s"

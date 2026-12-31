@@ -404,7 +404,7 @@ namespace FF6TwoDHD
                 if (away != null) { away.Look(OnMap(cam.transform.position + fieldMain.transform.position).y / Tile - 0.5f); world.Pitch = away.Pitch; world.Tall = away.Tall; }
                 float fov = own ? world.Fov : Mathf.Clamp(Plugin.Fov.Value, 5f, 90f);
                 float half = own ? world.Tall * 0.5f : cam.orthographicSize / Mathf.Max(0.2f, land ? Plugin.LandZoom.Value : Plugin.Zoom.Value);
-                float dist = half / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+                float dist = half / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad), far = dist * (away != null ? away.Far : 4f);
                 var c = cam.transform.position; bool falling = own && calm && fieldMain != null && Time.unscaledTime - fellTime < 1.2f;
                 if (falling) { var o = fieldMain.transform.position; c = new Vector3(calmAt.x - o.x, calmAt.y - o.y, c.z); }      // somebody falls into a hole: the camera stays at its edge
                 else if (own) { Climb(c); calm = fieldMain != null; if (calm) { var o = fieldMain.transform.position; calmAt = new Vector2(c.x + o.x, c.y + o.y); } }
@@ -415,7 +415,7 @@ namespace FF6TwoDHD
                 var view = Matrix4x4.Scale(new Vector3(1, 1, -1)) * Matrix4x4.TRS(pivot - fwd * dist, rot, Vector3.one).inverse;
                 if (!land) view = view * (Matrix4x4.Translate(new Vector3(0, 0, GroundZ)) * Matrix4x4.Scale(new Vector3(1, 1, Flatten)) * Matrix4x4.Translate(new Vector3(0, 0, -GroundZ)));
                 cam.worldToCameraMatrix = view;
-                cam.projectionMatrix = Matrix4x4.Perspective(fov, cam.aspect, dist * 0.2f, dist * 4f);
+                cam.projectionMatrix = Matrix4x4.Perspective(fov, cam.aspect, dist * 0.2f, far);
                 cam.transparencySortMode = TransparencySortMode.CustomAxis;
                 cam.transparencySortAxis = land ? fwd : new Vector3(0, 0, 1);
                 if (land)
@@ -423,7 +423,7 @@ namespace FF6TwoDHD
                     cam.cullingMask &= ~((1 << GameMapLayer) | (1 << UpperMapLayer) | (1 << CeilingLayer));     // all flat layers, or see-through ones would float in the air
                     if (cam.name == "CameraTileMap")
                     {
-                        fxNear = dist * 0.2f; fxFar = dist * 4f; fxFocus = dist;
+                        fxNear = dist * 0.2f; fxFar = far; fxFocus = dist;
                         if (falling) fxFocus = calmFocus; else if (away != null) { }
                         else if (leadRoot != null || leadHeld) { var s = own ? LeadHeight() : default; fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y + s.north, GroundZ - s.up) - pivot, fwd); }
                         calmFocus = fxFocus; ShowLand(true); StandUp(fwd, pivot - fwd * dist); cam.cullingMask &= ~(1 << SheetLayer); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);

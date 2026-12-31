@@ -14,6 +14,8 @@ namespace FF6TwoDHD
             set = (DataStorage.Category)(k - 1); var all = DataStorage.Instance; return all != null && all.Get(set, number) != 0;
         }
 
+        public static bool Has(string mark) => Mark(mark, out _, out _);
+
         /// <summary>What light a map has now: 0 = as it was built, 1 = day, 2 = a dull and foggy day. In maps.txt a line may end with rules such as "| day 1:14 | gloom 2:41". A rule holds once all its marks are set, and as long as none with a ! in front is; the last rule that holds counts.</summary>
         public static int Light(string folder, int mapId)
         {
