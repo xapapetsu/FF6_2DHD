@@ -16,6 +16,13 @@ namespace FF6TwoDHD
 
         public static bool Has(string mark) => Mark(mark, out _, out _);
 
+        /// <summary>Is this the part of the story a 3D place was built for? "| only !1:13" in maps.txt: as long as mark 1:13 is not set. Without such a rule it always is.</summary>
+        public static bool Now(string[] line)
+        {
+            for (int r = 1; r < line.Length; r++) { var words = line[r].Split((char[])null, StringSplitOptions.RemoveEmptyEntries); if (words.Length == 0 || words[0] != "only") continue; for (int i = 1; i < words.Length; i++) { bool not = words[i][0] == '!'; if (Has(not ? words[i].Substring(1) : words[i]) == not) return false; } }
+            return true;
+        }
+
         /// <summary>What light a map has now: 0 = as it was built, 1 = day, 2 = a dull and foggy day. In maps.txt a line may end with rules such as "| day 1:14 | gloom 2:41". A rule holds once all its marks are set, and as long as none with a ! in front is; the last rule that holds counts.</summary>
         public static int Light(string folder, int mapId)
         {

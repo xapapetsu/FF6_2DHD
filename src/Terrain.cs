@@ -15,7 +15,7 @@ namespace FF6TwoDHD
         readonly Mesh mesh; readonly Texture2D tex; readonly Material mat;
         readonly byte[] snow; readonly int pad, step, snowW, snowH;
 
-        /// <summary>What maps.txt says about a map id, cut at every |. It holds lines like 19=Map_20030. What follows after the first | is about the light, see Story, or about the camera, see View, for a painted scene see Stage, and for the march at the beginning see March.</summary>
+        /// <summary>What maps.txt says about a map id, cut at every |. It holds lines like 19=Map_20030. What follows after the first | is about the light, see Story, or about the camera, see View, for a painted scene see Stage, for the march at the beginning see March, and "| only !1:13" keeps the 3D place for one part of the story: at any other time the map stays as the game draws it.</summary>
         public static string[] LineFor(string folder, int mapId)
         {
             var list = Path.Combine(folder, "maps.txt"); if (!File.Exists(list)) return null;
@@ -26,7 +26,7 @@ namespace FF6TwoDHD
         /// <summary>Find the landscape for a map id.</summary>
         public static string FileFor(string folder, int mapId)
         {
-            var parts = LineFor(folder, mapId); if (parts == null) return null; var name = parts[0].Substring(parts[0].IndexOf('=') + 1).Trim();
+            var parts = LineFor(folder, mapId); if (parts == null || !Story.Now(parts)) return null; var name = parts[0].Substring(parts[0].IndexOf('=') + 1).Trim();
             foreach (var end in new[] { ".world", ".terrain" }) { var f = Path.Combine(folder, name + end); if (File.Exists(f)) return f; }
             return null;
         }
