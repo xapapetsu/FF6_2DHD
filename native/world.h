@@ -14,6 +14,9 @@
 #include "w_psLast.h"
 #include "w_psHalf.h"
 #include "w_vsDepth.h"
+#include "w_vsRing.h"
+#include "w_psRing.h"
+#include "w_psRingDepth.h"
 #include "w_vsIce.h"
 #include "w_psIceSkin.h"
 #include "w_psIceDeep.h"
@@ -23,15 +26,15 @@
 #include <math.h>
 #include <stddef.h>
 struct V3 { float x, y, z; };
-struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4], pane[2][4], paneH[4], more[4], lens[4], haze[4], mov[12][4], mood[8], puff[16][4]; };
+struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4], pane[2][4], paneH[4], more[4], lens[4], haze[4], mov[12][4], mood[8], save[2][4], puff[16][4]; };
 struct Cell { int from, count; float lo[3], hi[3]; };                  // a piece of the map, so that pieces outside the picture can be left out
 struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}; bool home = false; float fight[12] = {}; int cold = 0; float clear = 0, bare = 0, smoke[14][4] = {}; };      // fight: see F6W4 below, the first number is 0 for a map; bare: 1 = there are crystals, but no rime on the stones
-static WorldFile* wNext[2]; static bool wDrop[2]; static WorldCb wIn[8]; static int wW[8], wH[8], wHide[2] = { 0x5554, 0 }; static float wMove[12][4], wMood[8], wPuff[16][4];                                      // written by the game's main thread, under gLock
+static WorldFile* wNext[2]; static bool wDrop[2]; static WorldCb wIn[8]; static int wW[8], wH[8], wHide[2] = { 0x5554, 0 }; static float wMove[12][4], wMood[8], wSave[2][4], wPuff[16][4];                                      // written by the game's main thread, under gLock
 // Two places can be loaded at the same time: the map (0) and the battlefield (1). The map waits while a fight goes on.
 struct Place { std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0, hidden = -1; unsigned stale = ~0u; bool moving = false; float mov[12][4] = {}; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}, fight[12] = {}; int cold = 0; float clear = 0, bare = 0, smoke[14][4] = {}; bool home = false, shade = false; ID3D11Texture2D *moonT = nullptr, *skyT = nullptr, *cube = nullptr; ID3D11ShaderResourceView *moonS = nullptr, *skyS = nullptr, *cubeS = nullptr; ID3D11Buffer* vb = nullptr; float moonVp[16] = {}, skyVp[12][16] = {}, sky[12][4] = {}; };
 static Place wPlace[2], *at = wPlace; static WorldCb wc; static bool wReady, wDrawn;   // drawing thread only
-static ID3D11Buffer *wCb, *wCb2; static ID3D11InputLayout* wIl; static ID3D11VertexShader *wvW, *wvS, *wvF, *wvD, *wvI; static ID3D11PixelShader *wpI, *wpT, *wpZ, *wpW, *wpN, *wpJ, *wpH, *wpD, *wpX, *wpY, *wpL, *wpM;
-static ID3D11SamplerState* wCmp; static ID3D11RasterizerState *wRs, *wRsShade; static ID3D11DepthStencilState *wFar, *wNear, *wSame, *wFree; static ID3D11BlendState *wBs, *wBsSum;
+static ID3D11Buffer *wCb, *wCb2; static ID3D11InputLayout* wIl; static ID3D11VertexShader *wvW, *wvS, *wvF, *wvD, *wvI, *wvR; static ID3D11PixelShader *wpI, *wpT, *wpZ, *wpW, *wpN, *wpJ, *wpH, *wpD, *wpX, *wpY, *wpL, *wpM, *wpR, *wpRd;
+static ID3D11SamplerState* wCmp; static ID3D11RasterizerState *wRs, *wRsShade; static ID3D11DepthStencilState *wFar, *wNear, *wSame, *wFree; static ID3D11BlendState *wBs, *wBsSum, *wBsOver;
 struct Pic { ID3D11Texture2D* t = nullptr; ID3D11ShaderResourceView* s = nullptr; ID3D11RenderTargetView* r = nullptr; int w = 0, h = 0; void Free() { Drop(t); Drop(s); Drop(r); } };
 static Pic pMs, pHdr, pJoin, pA, pA2, pB, pB2, pSpr, pDep, pHalf, pIceM[2], pIce[3], pThick; static ID3D11Texture2D* wMsD; static ID3D11DepthStencilView* wMsDv; static int wSw, wSh; static DXGI_FORMAT wCf, wDf;
 
@@ -60,20 +63,20 @@ static HRESULT Make(Pic& p, int w, int h, DXGI_FORMAT f, DXGI_FORMAT view, bool 
 }
 static void WorldSmall() { for (Pic* p : { &pMs, &pHdr, &pJoin, &pA, &pA2, &pB, &pB2, &pSpr, &pDep, &pHalf, &pIceM[0], &pIceM[1], &pIce[0], &pIce[1], &pIce[2], &pThick }) p->Free(); Drop(wMsD); Drop(wMsDv); wSw = wSh = 0; }
 static void Empty(Place& p) { p.stale = ~0u; p.moving = false; memset(p.mov, 0, sizeof p.mov); Drop(p.vb); Drop(p.moonT); Drop(p.moonS); Drop(p.skyT); Drop(p.skyS); Drop(p.cube); Drop(p.cubeS); p.count = 0; p.shade = false; }
-static void SnowGone(); static void WorldGone() { SnowGone(); WorldSmall(); for (auto& p : wPlace) Empty(p); Drop(wCb); Drop(wCb2); Drop(wIl); Drop(wvW); Drop(wvS); Drop(wvF); Drop(wvD); Drop(wvI); for (auto p : { &wpI, &wpT, &wpZ, &wpW, &wpN, &wpJ, &wpH, &wpD, &wpX, &wpY, &wpL, &wpM }) Drop(*p); Drop(wCmp); Drop(wRs); Drop(wRsShade); Drop(wFar); Drop(wNear); Drop(wSame); Drop(wFree); Drop(wBs); Drop(wBsSum); wReady = wDrawn = false; }
+static void SnowGone(); static void WorldGone() { SnowGone(); WorldSmall(); for (auto& p : wPlace) Empty(p); Drop(wCb); Drop(wCb2); Drop(wIl); Drop(wvW); Drop(wvS); Drop(wvF); Drop(wvD); Drop(wvI); Drop(wvR); for (auto p : { &wpR, &wpRd, &wpI, &wpT, &wpZ, &wpW, &wpN, &wpJ, &wpH, &wpD, &wpX, &wpY, &wpL, &wpM }) Drop(*p); Drop(wCmp); Drop(wRs); Drop(wRsShade); Drop(wFar); Drop(wNear); Drop(wSame); Drop(wFree); Drop(wBs); Drop(wBsSum); Drop(wBsOver); wReady = wDrawn = false; }
 
 static bool WorldFixed()
 {
     if (wReady) return true; HRESULT h = 0;
-    h |= dev->CreateVertexShader(w_vsWorld, sizeof w_vsWorld, 0, &wvW); h |= dev->CreateVertexShader(w_vsShadow, sizeof w_vsShadow, 0, &wvS); h |= dev->CreateVertexShader(w_vsFull, sizeof w_vsFull, 0, &wvF); h |= dev->CreateVertexShader(w_vsDepth, sizeof w_vsDepth, 0, &wvD); h |= dev->CreateVertexShader(w_vsIce, sizeof w_vsIce, 0, &wvI);
+    h |= dev->CreateVertexShader(w_vsWorld, sizeof w_vsWorld, 0, &wvW); h |= dev->CreateVertexShader(w_vsShadow, sizeof w_vsShadow, 0, &wvS); h |= dev->CreateVertexShader(w_vsFull, sizeof w_vsFull, 0, &wvF); h |= dev->CreateVertexShader(w_vsDepth, sizeof w_vsDepth, 0, &wvD); h |= dev->CreateVertexShader(w_vsIce, sizeof w_vsIce, 0, &wvI); h |= dev->CreateVertexShader(w_vsRing, sizeof w_vsRing, 0, &wvR);
 #define PS(n, to) h |= dev->CreatePixelShader(n, sizeof n, 0, &to)
-    PS(w_psWorld, wpW); PS(w_psNothing, wpN); PS(w_psJoin, wpJ); PS(w_psHot, wpH); PS(w_psDown, wpD); PS(w_psBlurX, wpX); PS(w_psBlurY, wpY); PS(w_psLast, wpL); PS(w_psHalf, wpM); PS(w_psIceSkin, wpI); PS(w_psIceDeep, wpT); PS(w_psFrozen, wpZ);
+    PS(w_psWorld, wpW); PS(w_psNothing, wpN); PS(w_psJoin, wpJ); PS(w_psHot, wpH); PS(w_psDown, wpD); PS(w_psBlurX, wpX); PS(w_psBlurY, wpY); PS(w_psLast, wpL); PS(w_psHalf, wpM); PS(w_psIceSkin, wpI); PS(w_psIceDeep, wpT); PS(w_psFrozen, wpZ); PS(w_psRing, wpR); PS(w_psRingDepth, wpRd);
     D3D11_INPUT_ELEMENT_DESC e[3] = { { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0 }, { "NORMAL", 0, DXGI_FORMAT_R8G8B8A8_SNORM, 0, 12 }, { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 16 } }; h |= dev->CreateInputLayout(e, 3, w_vsWorld, sizeof w_vsWorld, &wIl);
     D3D11_BUFFER_DESC b = { sizeof(WorldCb), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0 }; h |= dev->CreateBuffer(&b, 0, &wCb); b.ByteWidth = 64; h |= dev->CreateBuffer(&b, 0, &wCb2);
     D3D11_SAMPLER_DESC s = {}; s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; s.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT; s.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL; s.MaxLOD = D3D11_FLOAT32_MAX; h |= dev->CreateSamplerState(&s, &wCmp);
     D3D11_RASTERIZER_DESC r = {}; r.FillMode = D3D11_FILL_SOLID; r.CullMode = D3D11_CULL_NONE; r.DepthClipEnable = TRUE; r.MultisampleEnable = TRUE; h |= dev->CreateRasterizerState(&r, &wRs); r.DepthBias = 8; r.SlopeScaledDepthBias = 1.5f; h |= dev->CreateRasterizerState(&r, &wRsShade);
     D3D11_DEPTH_STENCIL_DESC d = {}; d.DepthEnable = TRUE; d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; d.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL; h |= dev->CreateDepthStencilState(&d, &wFar); d.DepthFunc = D3D11_COMPARISON_LESS_EQUAL; h |= dev->CreateDepthStencilState(&d, &wNear); d.DepthFunc = D3D11_COMPARISON_EQUAL; d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO; h |= dev->CreateDepthStencilState(&d, &wSame); d.DepthEnable = FALSE; h |= dev->CreateDepthStencilState(&d, &wFree);
-    D3D11_BLEND_DESC bl = {}; bl.RenderTarget[0].RenderTargetWriteMask = 15; bl.RenderTarget[0].SrcBlend = bl.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE; bl.RenderTarget[0].DestBlend = bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO; bl.RenderTarget[0].BlendOp = bl.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD; h |= dev->CreateBlendState(&bl, &wBs); bl.RenderTarget[0].BlendEnable = TRUE; bl.RenderTarget[0].DestBlend = bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE; h |= dev->CreateBlendState(&bl, &wBsSum);
+    D3D11_BLEND_DESC bl = {}; bl.RenderTarget[0].RenderTargetWriteMask = 15; bl.RenderTarget[0].SrcBlend = bl.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE; bl.RenderTarget[0].DestBlend = bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO; bl.RenderTarget[0].BlendOp = bl.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD; h |= dev->CreateBlendState(&bl, &wBs); bl.RenderTarget[0].BlendEnable = TRUE; bl.RenderTarget[0].DestBlend = bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE; h |= dev->CreateBlendState(&bl, &wBsSum); bl.RenderTarget[0].DestBlend = bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA; h |= dev->CreateBlendState(&bl, &wBsOver);
     if (FAILED(h)) { Say("world: could not create shaders 0x%08X", (unsigned)h); WorldGone(); return false; } return wReady = true;
 }
 static bool WorldSized(const D3D11_TEXTURE2D_DESC& c, const D3D11_TEXTURE2D_DESC& z)
@@ -178,7 +181,7 @@ static bool wTimed; static void WorldTimeStart(ID3D11DeviceContext* x)
 static void WorldEvent(int code)                                       // code = event + 256 * slot: the drawing thread runs behind, so each frame has its own slot
 {
     int id = code & 255, slot = (code >> 8) & 7, place = id > 3; if (place) id -= 2;
-    AcquireSRWLockExclusive(&gLock); WorldFile* fresh = wNext[place]; wNext[place] = nullptr; bool drop = wDrop[place]; wDrop[place] = false; WorldCb in = wIn[slot]; int w = wW[slot], h = wH[slot], hide = wHide[place]; float moves[12][4] = {}; if (!place) { memcpy(moves, wMove, sizeof moves); memcpy(in.mood, wMood, sizeof in.mood); memcpy(in.puff, wPuff, sizeof in.puff); } void* expect = gExpect; ReleaseSRWLockExclusive(&gLock);
+    AcquireSRWLockExclusive(&gLock); WorldFile* fresh = wNext[place]; wNext[place] = nullptr; bool drop = wDrop[place]; wDrop[place] = false; WorldCb in = wIn[slot]; int w = wW[slot], h = wH[slot], hide = wHide[place]; float moves[12][4] = {}; if (!place) { memcpy(moves, wMove, sizeof moves); memcpy(in.mood, wMood, sizeof in.mood); memcpy(in.puff, wPuff, sizeof in.puff); memcpy(in.save, wSave, sizeof in.save); } void* expect = gExpect; ReleaseSRWLockExclusive(&gLock);
     if (!dev) { if (!expect) { gSkips++; Say("world: no picture handed over"); delete fresh; return; } ID3D11Device* d = nullptr; ((ID3D11Resource*)expect)->GetDevice(&d); bool ok = d && Fixed(d); if (d) d->Release(); if (!ok) { gSkips++; delete fresh; return; } }
     at = &wPlace[place]; if (drop || fresh) { Empty(*at); wDrawn = false; if (!place) SnowForget(); }
     if (fresh)
@@ -214,7 +217,8 @@ static void WorldEvent(int code)                                       // code =
                     memcpy(wc.moonVp, at->moonVp, 64); memcpy(wc.skyVp, at->skyVp, sizeof wc.skyVp); memcpy(wc.sky, at->sky, sizeof wc.sky);
                     x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0); x->RSSetState(wRs); x->RSSetViewports(1, &full); x->OMSetDepthStencilState(wFar, 0); x->OMSetRenderTargets(1, &pMs.r, wMsDv); x->ClearRenderTargetView(pMs.r, zero); x->ClearDepthStencilView(wMsDv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD, nullptr); Pieces(x, wc.vp, nullptr, 0);      // first only the distances, so that hidden stones are never coloured
                     x->OMSetDepthStencilState(wSame, 0); { ID3D11ShaderResourceView* s[3] = { at->cubeS, at->moonS, at->skyS }; x->PSSetShaderResources(6, 3, s); if (wc.pane[1][0] > 0 && wSnowS) x->PSSetShaderResources(5, 1, &wSnowS); } Mesh(x, wvW, wpW); Pieces(x, wc.vp, nullptr, 0); x->OMSetDepthStencilState(wFar, 0);
-                    x->PSSetShaderResources(0, 9, none); x->OMSetRenderTargets(1, k.rt, k.dv); x->ResolveSubresource(pHdr.t, 0, pMs.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT); x->ClearRenderTargetView(k.rt[0], zero); x->ClearDepthStencilView(k.dv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD, wpN); Pieces(x, wc.vp, nullptr, 0); wDrawn = true;
+                    auto rings = [&](ID3D11PixelShader* p, ID3D11BlendState* b) { int n = wc.save[0][3] > 0 ? wc.save[1][3] > 0 ? 2 : 1 : 0; if (!n || at->fight[0] > 0) return; x->IASetInputLayout(0); x->VSSetShader(wvR, 0, 0); x->PSSetShader(p, 0, 0); x->OMSetBlendState(b, zero, ~0u); x->DrawInstanced(224 * 22 * 6, n, 0, 0); x->OMSetBlendState(wBs, zero, ~0u); }; rings(wpR, wBsOver);      // the edge of a save point: water that lifts up
+                    x->PSSetShaderResources(0, 9, none); x->OMSetRenderTargets(1, k.rt, k.dv); x->ResolveSubresource(pHdr.t, 0, pMs.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT); x->ClearRenderTargetView(k.rt[0], zero); x->ClearDepthStencilView(k.dv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD, wpN); Pieces(x, wc.vp, nullptr, 0); rings(wpRd, wBs); wDrawn = true;
                 }
             }
             else if (!wDrawn) { gSkips++; Say("world: finish came without a start"); }
@@ -270,7 +274,7 @@ API int WorldLoadAt(int place, const wchar_t* path, float* head)
         for (int k = 0; k < 3; k++) { const float* p = (const float*)(t0[i].b + k * 20); for (int j = 0; j < 3; j++) { c.lo[j] = std::min(c.lo[j], p[j]); c.hi[j] = std::max(c.hi[j], p[j]); } }
     }
     w->verts.swap(sorted); head[0] = (float)n[2]; head[1] = (float)n[3]; head[2] = g[0]; head[3] = g[1]; head[4] = g[2]; head[5] = g[3]; head[6] = g[4]; int t = n[0] / 3;
-    AcquireSRWLockExclusive(&gLock); place &= 1; delete wNext[place]; wNext[place] = w; wDrop[place] = false; wHide[place] = place ? 0 : 0x5554; if (!place) { memset(wMove, 0, sizeof wMove); memset(wMood, 0, sizeof wMood); memset(wPuff, 0, sizeof wPuff); } ReleaseSRWLockExclusive(&gLock); return t;
+    AcquireSRWLockExclusive(&gLock); place &= 1; delete wNext[place]; wNext[place] = w; wDrop[place] = false; wHide[place] = place ? 0 : 0x5554; if (!place) { memset(wMove, 0, sizeof wMove); memset(wMood, 0, sizeof wMood); memset(wPuff, 0, sizeof wPuff); memset(wSave, 0, sizeof wSave); } ReleaseSRWLockExclusive(&gLock); return t;
 }
 /// Movable parts, for example the lids of chests: bit k set = part k is not there. A map starts with the even parts (the open lids) hidden.
 API int WorldLoad(const wchar_t* path, float* head) { return WorldLoadAt(0, path, head); }
@@ -278,6 +282,7 @@ API void WorldParts(int hide) { AcquireSRWLockExclusive(&gLock); wHide[0] = hide
 /// Something on the map moves, for example a lever. i: 0 to 3, one for each thing. v: a point on the axis (as in the map file) and the number of the part, the axis (length 1) and the angle, how far it slides and an unused number. Part 0: nothing.
 API void WorldMove(int i, const float* v) { if (i < 0 || i > 3) return; AcquireSRWLockExclusive(&gLock); float (*m)[4] = wMove + i * 3; memcpy(m, v, 48); m[1][3] = cosf(v[7]); m[2][3] = sinf(v[7]); ReleaseSRWLockExclusive(&gLock); }
 /// Where the game's smoke leaves the chimneys: four numbers for each, the place and how far it reaches.
+API void WorldSave(const float* v, int n) { AcquireSRWLockExclusive(&gLock); memset(wSave, 0, sizeof wSave); if (n > 0) memcpy(wSave, v, (n < 2 ? n : 2) * 16); ReleaseSRWLockExclusive(&gLock); }      // save points: x, y, z and the radius of the circle
 API void WorldSmoke(const float* v, int n) { AcquireSRWLockExclusive(&gLock); memset(wPuff, 0, sizeof wPuff); if (n > 0) memcpy(wPuff, v, (n < 16 ? n : 16) * 16); ReleaseSRWLockExclusive(&gLock); }
 /// The look of a memory over the finished map, see Mood in world.hlsl. The last of the eight numbers is its strength, 0 = none.
 API void WorldMood(const float* v) { AcquireSRWLockExclusive(&gLock); memcpy(wMood, v, sizeof wMood); ReleaseSRWLockExclusive(&gLock); }

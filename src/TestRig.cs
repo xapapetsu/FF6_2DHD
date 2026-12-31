@@ -344,6 +344,35 @@ namespace FF6TwoDHD
         }
 
         /// <summary>A drawing that belongs to nobody and lies on the layer of the smoke: the spark of a save point. It stands above the floor and shines by itself.</summary>
+        // Save points: in 3D a small circle of light with a rim of moving water lies on the floor where the game draws its sparkle. The game still does the saving.
+        readonly HashSet<int> lying = new HashSet<int>();
+        // The flat game leaves a sleeper's eyes open. Nearly every hero has a picture with closed eyes, though. It is shown only while the 3D picture is drawn; the game never notices.
+        readonly List<(SpriteRenderer r, Sprite own)> eyes = new List<(SpriteRenderer, Sprite)>(); readonly Dictionary<int, Sprite> asleep = new Dictionary<int, Sprite>(); readonly HashSet<int> sleepless = new HashSet<int>(); bool noSleep;
+        void CloseEyes(SpriteRenderer r)
+        {
+            var own = r.sprite; if (own == null || own.texture == null) return; int id = own.texture.GetInstanceID(); if (sleepless.Contains(id)) return;
+            if (!asleep.TryGetValue(id, out var shut) || shut == null)
+            {
+                shut = null; string sheet = own.texture.name;
+                foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<UnityEngine.U2D.SpriteAtlas>()))
+                {
+                    var atlas = o.TryCast<UnityEngine.U2D.SpriteAtlas>(); if (atlas == null || atlas.name.Length == 0 || !sheet.Contains(atlas.name, StringComparison.OrdinalIgnoreCase)) continue;
+                    var s = atlas.GetSprite("CloseEyes_00"); if (s != null && s.texture != null && s.texture.GetInstanceID() == id) { shut = s; break; }
+                }
+                if (shut == null) { sleepless.Add(id); Plugin.L.LogInfo("no closed eyes in " + sheet); return; }
+                asleep[id] = shut;
+            }
+            eyes.Add((r, own)); r.sprite = shut;
+        }
+        const float SaveCircle = 11f; readonly HashSet<int> saveKnown = new HashSet<int>(); readonly List<(Vector3 at, bool upper)> savePoints = new List<(Vector3, bool)>(); readonly float[] circles = new float[8];
+        bool IsSave(SpriteRenderer r) => Sparkles(r) && (saveKnown.Contains(r.GetInstanceID()) || (r.sprite != null && (r.sprite.name.Contains("b062", StringComparison.OrdinalIgnoreCase) || (r.sprite.texture != null && r.sprite.texture.name.Contains("b062", StringComparison.OrdinalIgnoreCase))) && saveKnown.Add(r.GetInstanceID())));
+        void SendCircles()
+        {
+            int n = 0; var o = fieldMain.transform.position;
+            foreach (var (at, upper) in savePoints) if (n < 2) { var m = OnMap(at + o); var g = GroundAt(at.x + o.x, at.y + o.y, upper); int i = n++ * 4; circles[i] = m.x - world.Ox; circles[i + 1] = world.Oy - m.y + g.north; circles[i + 2] = g.up; circles[i + 3] = SaveCircle; }
+            fx.Save(circles, n);
+        }
+
         static bool Sparkles(SpriteRenderer r) => r != null && r.gameObject.layer == EffectLayer;
 
         /// <summary>How many objects the people's family trees hold. It changes in the very frame in which the game brings on somebody new.</summary>
@@ -359,10 +388,11 @@ namespace FF6TwoDHD
         {
             if (lookFrame == Time.frameCount) return; lookFrame = Time.frameCount;
             if (!Plugin.SlowPeople.Value && Crowd() != crowd) FindSprites();
-            faces.Clear(); gone.Clear(); shining.Clear(); stars.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(), lights = world != null && world.Ready && world.Parts != null && world.Parts.HasLights; var o = gates ? fieldMain.transform.position : Vector3.zero;
+            faces.Clear(); gone.Clear(); shining.Clear(); stars.Clear(); savePoints.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(), lights = world != null && world.Ready && world.Parts != null && world.Parts.HasLights; var o = gates ? fieldMain.transform.position : Vector3.zero;
             foreach (var (t, shadow, root, r) in sprites)
             {
-                if (shadow || !Seen(r)) continue; if (world != null && world.Ready && world.View != null && world.View.Waits(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
+                if (shadow) continue; if (world != null && world.Ready && IsSave(r)) { gone.Add(r.GetInstanceID()); if (r.enabled && r.gameObject.activeInHierarchy) savePoints.Add((t.position, t.position.z < UpperZ)); continue; }
+                if (!Seen(r)) continue; if (world != null && world.Ready && world.View != null && world.View.Waits(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
@@ -504,6 +534,7 @@ namespace FF6TwoDHD
             float lean = Mathf.Clamp(Plugin.LeanBack.Value, 0f, 60f);
             float stretch = 1f / Mathf.Max(0.2f, Mathf.Cos((90f - lean - (world != null && world.Ready ? 90f - world.Pitch : Plugin.LandTilt.Value)) * Mathf.Deg2Rad)), feet = Plugin.FeetBelow.Value;
             var south = Quaternion.Euler(lean - 90f, 0f, 0f);
+            lying.Clear(); bool beds = world != null && world.Ready && world.Parts != null && world.Parts.HasBeds && fieldMain != null;
             foreach (var (t, drawn, shadow, root, r) in placing)
             {
                 var p = drawn; float seated = 0f, before = 0f; if (seats.TryGetValue(r.GetInstanceID(), out var s)) { seated = s.up; before = s.front ? 0.6f : -0.6f; p.y -= seated; }
@@ -517,6 +548,12 @@ namespace FF6TwoDHD
                 float foot = feet; if (Sparkles(r)) { foot += r.sprite.pivot.y / r.sprite.pixelsPerUnit + 2f; t.gameObject.layer = 0; raised.Add(t.gameObject); }      // the layer of the smoke is not drawn: see RaiseSmoke
                 float slid = Falling(t, p); var at = slid > 0f ? GroundAt(p.x + fieldMain.transform.position.x, p.y + fieldMain.transform.position.y + slid, p.z < UpperZ) : HeightOf(root, p); if (slid > 0f) at.up -= Parts.Drop(slid);
                 t.position = new Vector3(p.x, p.y + slid + at.north - Plugin.FeetSouth.Value, GroundZ - at.up - foot * stretch) - fwd * (order + before + Plugin.SpriteLift.Value) + south * Vector3.up * (seated * stretch);
+                if (beds && root != null)                                      // whoever rests on a bed lies down in it
+                {
+                    var m = OnMap(p + fieldMain.transform.position); float lie = world.Parts.Lying(root.GetInstanceID(), m, out var bed, out float back); if (lie <= 0f) continue; lying.Add(r.GetInstanceID()); if (lie >= 1f && !noSleep) try { CloseEyes(r); } catch (Exception e) { noSleep = true; Plugin.L.LogError("closed eyes: " + e.Message); }
+                    float tall = Mathf.Lerp(stretch, 1f, lie); var k = t.localScale; t.localScale = new Vector3(k.x, k.y / stretch * tall, k.z); t.rotation = Quaternion.Euler(Mathf.Lerp(lean - 90f, -back, lie), 0f, 0f);
+                    t.position = Vector3.Lerp(t.position, new Vector3(p.x + bed.x - m.x, p.y + m.y - bed.y, GroundZ - bed.z) + t.rotation * Vector3.up * (foot * tall), lie);
+                }
             }
         }
 
@@ -605,7 +642,8 @@ namespace FF6TwoDHD
             cam.transparencySortMode = s.sort; cam.transparencySortAxis = s.axis; cam.cullingMask = s.mask;
             if (cam.name != "CameraTileMap") return; if (!s.terrain) { Veil(cam); return; }
             if (world != null && world.Ready) { try { fx?.EndWorld(); } catch (Exception e) { WorldFailed(e); } } else DrawFx(cam);
-            foreach (var p in posed) if (p.t != null) { p.t.localPosition = p.pos; p.t.localRotation = p.rot; p.t.localScale = p.scale; }
+            foreach (var (r, own) in eyes) if (r != null) r.sprite = own;
+            eyes.Clear(); foreach (var p in posed) if (p.t != null) { p.t.localPosition = p.pos; p.t.localRotation = p.rot; p.t.localScale = p.scale; }
             foreach (var g in raised) if (g != null) g.layer = EffectLayer; raised.Clear();
             posed.Clear();
             try { DrawSheet(cam); } catch (Exception e) { Plugin.L.LogError("flash: " + e.Message); sheetBroken = true; }
@@ -646,8 +684,9 @@ namespace FF6TwoDHD
                 {
                     var r = nearby[i].r; var b = r.sprite.bounds; var c = b.center; var e = b.extents; var t = r.transform;
                     Vector3 lo = Back(t.TransformPoint(new Vector3(c.x, c.y - e.y, 0f))), hi = Back(t.TransformPoint(new Vector3(c.x, c.y + e.y, 0f))); float tall = hi.z - lo.z, wide = e.x * Mathf.Abs(t.lossyScale.x); int k = i * 8;
-                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : e.y > 18.5f ? 24.5f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
+                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = lying.Contains(r.GetInstanceID()) ? 0.3f : Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : e.y > 18.5f ? 24.5f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
                 }
+                SendCircles();
                 if (world.Parts != null) { int hide = world.Parts.Look(OnMap); if (hide >= 0) fx.SetParts(hide); if (world.Parts.HasMovers) { fx.Move(world.Parts.Moves(OnMap, q => new Vector2(q.x - world.Ox, world.Oy - q.y))); } }
                 var toPicture = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true) * view * place;
                 fx.BeginWorld(cam, toPicture, Back(eye), fxFocus, people, n);
@@ -863,6 +902,7 @@ namespace FF6TwoDHD
             });
             Part("lit drawings", () =>
             {
+                b.AppendLine($"save points: {savePoints.Count} {string.Join(" ", savePoints.ConvertAll(q => OnMap(q.at + (fieldMain == null ? Vector3.zero : fieldMain.transform.position)).ToString()))} circle {circles[0]:F0},{circles[1]:F0},{circles[2]:F0}");
                 b.AppendLine($"lit drawings: {nearby.Count}"); foreach (var (far, r) in nearby) if (r != null && r.sprite != null) { var m = OnMap(r.transform.position + (fieldMain == null ? Vector3.zero : fieldMain.transform.position)); b.AppendLine($"  lit '{r.gameObject.name}' picture '{r.sprite.name}' at {m.x:F0},{m.y:F0} sign {signs.Contains(r.GetInstanceID())} spark {Sparkles(r)} star {stars.ContainsKey(r.GetInstanceID())} shining {shining.Contains(r.GetInstanceID())} clear {r.color.a:F2} scale {r.transform.lossyScale.x:F2} shader '{(r.sharedMaterial == null || r.sharedMaterial.shader == null ? "none" : r.sharedMaterial.shader.name)}'"); }
                 foreach (var (t, shadow, root, r) in sprites) if (r != null && signs.Contains(r.GetInstanceID())) { var m = OnMap(t.position + (fieldMain == null ? Vector3.zero : fieldMain.transform.position)); b.AppendLine($"  sign '{r.gameObject.name}' picture '{(r.sprite == null ? "none" : r.sprite.name)}' at {m.x:F0},{m.y:F0} seen {Seen(r)} clear {r.color.a:F2} scale {r.transform.lossyScale.x:F2}"); }
             });

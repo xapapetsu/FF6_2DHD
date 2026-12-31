@@ -5,6 +5,7 @@ MAP, COLS, ROWS = 'Map_20011_14', 26, 26
 Z_BED = 24.; STAIR = (288, 304, 208., 236.)                                 # the steps behind the door: x0, x1, upper end, lower end
 BED = (207., 139.8, 225.4, 175.6)                                           # x0, y0, x1, y1
 LIES = {(13, 9), (13, 10)}                                                  # tiles that are on the bed
+ASLEEP = ('bed', 13, 10, 5, 6, 164.8, Z_BED+6.6, 18.)                          # whoever rests here lies down under the blanket: tile, part of the empty bed, part of the bed with somebody in it, where the feet lie (y, height), how steeply the back leans
 DOORS = [('door', 18, 14, 1, 2), ('door', 19, 7, 3, 4)]                     # what, tile of the game's moving door, part that is shown while it is shut, part once it is open
 SMOKE = [((232, 274), None, "the game's own fire: ours burns inside the fireplace")]      # the game's drawings of fire and smoke: place on the original map, place here or None
 # every tile the game lets somebody stand on, row by row

@@ -25,6 +25,8 @@ namespace FF6TwoDHD
         readonly List<Part> parts = new List<Part>(); float next; int sent = -1; bool gates; readonly List<(float X, float Y, string Size)> glows = new List<(float, float, string)>(); readonly List<(string Name, int Colour)> lights = new List<(string, int)>();
 
         sealed class Mover { public int Part; public bool Pull, Met, On; public Vector2 At; public Vector3 Pivot, Axis, Shift; public float Angle, Seconds, T; public string Pose; public Moving Moving; public Person Who; }
+        sealed class Bed { public Vector2 At; public Vector3 Feet; public float Back, T, Since; public int Empty, Full, Who, Frame; public Vector2 Last; }
+        readonly List<Bed> beds = new List<Bed>(); readonly Dictionary<int, (int frame, Vector2 at)> beside = new Dictionary<int, (int, Vector2)>(); public bool HasBeds => beds.Count > 0;
         readonly List<Mover> movers = new List<Mover>(); readonly float[] moves = new float[48]; float nextMover, born = -1f; public bool HasMovers => movers.Count > 0;
 
         /// <summary>Null when nothing on the map can change.</summary>
@@ -35,6 +37,7 @@ namespace FF6TwoDHD
             foreach (var line in File.ReadAllLines(file))
             {
                 var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue; if (a[0] == "glow" && a.Length == 4) { s.glows.Add((float.Parse(a[1], c), float.Parse(a[2], c), a[3])); continue; } if (a[0] == "light" && a.Length == 3) { s.lights.Add((a[1], int.Parse(a[2], c))); continue; }
+                if (a[0] == "bed" && a.Length == 8) { s.beds.Add(new Bed { At = new Vector2(float.Parse(a[1], c), float.Parse(a[2], c)), Empty = int.Parse(a[3], c), Full = int.Parse(a[4], c), Feet = new Vector3(float.Parse(a[1], c), float.Parse(a[5], c), float.Parse(a[6], c)), Back = float.Parse(a[7], c) }); continue; }
                 if (a[0] == "slide" && a.Length == 8) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), 0f), Shift = new Vector3(float.Parse(a[4], c), -float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.right, Seconds = Mathf.Max(0.05f, float.Parse(a[7], c)) }); continue; }
                 if (a[0] == "pull" && a.Length == 15) { var f = new float[13]; for (int i = 1; i < 14; i++) f[i - 1] = float.Parse(a[i], c); s.movers.Add(new Mover { Part = (int)f[0], Pull = true, Pivot = new Vector3(f[1], f[2], f[3]), Axis = new Vector3(f[4], f[5], f[6]).normalized, Angle = f[7] * Mathf.Deg2Rad, Shift = new Vector3(f[8], -f[9], f[10]), At = new Vector2(f[11], f[12]), Pose = a[14], Seconds = 0.52f }); continue; }
                 if (a.Length != (a[0] == "gate" ? 6 : 5) || (a[0] != "chest" && a[0] != "floor" && a[0] != "door" && a[0] != "gate")) throw new InvalidDataException(file + ": " + line);
@@ -98,7 +101,28 @@ namespace FF6TwoDHD
                 else if (!p.Gate && p.Moving != null) p.Done = p.Moving.IsPlaying || p.Moving.GetElapsedFrame() > 0;
                 hide |= 1 << (p.Done ? p.Before : p.After);
             }
+            foreach (var b in beds) { if (Time.frameCount - b.Frame > 5) { b.T = 0f; b.Who = 0; } hide |= 1 << (b.T > 0.45f ? b.Empty : b.Full); }
             if (hide == sent) return -1; sent = hide; return hide;
+        }
+
+        /// <summary>
+        /// The flat game puts a sleeper on the bed like anybody else and hides the body behind the blanket. Here whoever rests on a bed lies down in it, and gets up to walk away. 0: stands, 1: lies.
+        /// Somebody who is already there when the picture appears lies at once. Call it once a picture for every person. feet: where the feet are then (original map, height), back: how steeply the back leans.
+        /// </summary>
+        public float Lying(int who, Vector2 at, out Vector3 feet, out float back)
+        {
+            feet = default; back = 0f; float now = Time.unscaledTime; int frame = Time.frameCount;
+            foreach (var b in beds)
+            {
+                bool on = Mathf.Abs(at.x - b.At.x) < 6f && Mathf.Abs(at.y - b.At.y) < 9f;
+                if (on && b.Who == 0) { bool came = beside.TryGetValue(who, out var was) && frame - was.frame < 10 && (at - was.at).magnitude < 12f; b.Who = who; b.Last = at; b.Since = came ? now : now - 9f; b.T = came ? 0f : 1f; }
+                if (!on) beside[who] = (frame, at); if (b.Who != who) continue;
+                if ((at - b.Last).sqrMagnitude > 0.0025f) { b.Last = at; b.Since = now; }
+                if (b.Frame != frame) { b.Frame = frame; b.T = Mathf.MoveTowards(b.T, on && now - b.Since > 0.6f ? 1f : 0f, Mathf.Min(Time.unscaledDeltaTime, 0.05f) / 0.4f); }
+                if (b.T <= 0f) { if (!on) b.Who = 0; continue; }
+                feet = b.Feet; back = b.Back; return b.T * b.T * (3f - 2f * b.T);
+            }
+            return 0f;
         }
 
         /// <summary>Call once a picture, before asking about its drawings. False: this map has no gates.</summary>
@@ -144,6 +168,7 @@ namespace FF6TwoDHD
         {
             var t = "hidden now " + Convert.ToString(Math.Max(sent, 0), 2);
             foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : p.Door ? "door" : p.Gate ? "gate" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Gate ? !p.Done : p.Moving != null)} changed {p.Done}";
+            foreach (var b in beds) t += $"\n  bed at {b.At} person {b.Who:X} lies {b.T:F2}";
             foreach (var m in movers) t += $"\n  {(m.Pull ? "pull" : "slide")} part {m.Part} at {m.At} found {(m.Pull ? m.Who != null : m.Moving != null)} on {m.On} moved {m.T:F2}";
             if (movers.Count > 0) foreach (var p in UObject.FindObjectsOfType<Person>()) t += $"\n  game person at {place(p.transform.position)} '{p.GetCurrentAnimKey()}'";
             foreach (var b in UObject.FindObjectsOfType<Box>()) t += $"\n  game chest at {place(b.transform.position)} object {(b.Property == null ? -1 : b.Property.ObjectId)} open {b.isOpen}";

@@ -69,7 +69,7 @@ def small(u, v, W, H):                                                          
 rug(193, 275.6, 271, 321, 0, big, .75, 2.2); rug(289.5, 146, 335.5, 188.5, ZB, small, .75); rug(114, 258.4, 126, 268.4, 0, lambda u, v, W, H: (np.where((np.abs(v) % 3) < 1.4, WOOD, PLASTER), np.where(np.minimum(W/2-np.abs(u), H/2-np.abs(v)) < 1, .1, .45)), .7)
 
 # ---- bedroom
-G.name('bed'); bed(*plan.BED, ZB); G.name('drawers'); f = north(257.6, 269.8, 139.7, ZB); drawers(f, .8, 11.6); books(f, 7.6, 11.2, 14.2, 2, 6.4, (3.4, 4.8))
+G.name('bed'); bed(*plan.BED, ZB, plan.ASLEEP[3]); G.name('drawers'); f = north(257.6, 269.8, 139.7, ZB); drawers(f, .8, 11.6); books(f, 7.6, 11.2, 14.2, 2, 6.4, (3.4, 4.8))
 G.name('lights'); oil_lamp(f.p(3.8, 14.4, 5.4), 2.5e4)
 G.name('shelf'); f = north(187, 271, 138.4, ZB); f.box(4.5, 15.5, 31, 32.1, .4, 4.6, WOOD, .25, .8); [f.bar((u, 27.8), (u, 31), 1., .6, 3.4, WOOD) for u in (6, 14)]; books(f, 5.4, 11.4, 32.1, 1.2, 4.2, (4, 5.6)); jar(f.p(13.6, 32.1, 2.6), 1.3, 4.2, BRICK, .8)
 
@@ -80,4 +80,5 @@ G.name('wood'); woodpile(255.6, 269.4, 263.6, 0, 12); G.name('tools'); q = P(207
 G.name('bookcase'); bookcase(north(308.8, 321.4, 255.6), 0, 12.6, 36, 7.4, 5); G.name('jar'); jar(P(184, 261, 0), 3.7, 11, BRICK, .55)
 for k in range(7): t = R.uniform(0, 6.3); a = P(184, 261, 9); b = a+(math.cos(t)*2.6, math.sin(t)*1.2, 11+R.uniform(-2, 3)); beam(a, b, .35, .35, WOOD, tone=.4); [beam(a+(b-a)*q, a+(b-a)*q+(R.uniform(-1.6, 1.6), R.uniform(-.8, .8), 2.4), .25, .25, WOOD, tone=.5) for q in (.55, .75, .9)]
 G.name('lights'); sconce(north(273.4, 284, 262.5), 5.3, 35, 3.0e4); sconce(north(92.5, 104, 186), 5.75, 35, 3.4e4)
+G.name('bed'); tucked(*plan.BED, ZB, plan.ASLEEP[4])
 finish(plan, ((.20, .58, .76), 1.2), [(137, 165.8, 36, 5.9, 9.9), (241, 133.3, ZB+34, 7.9, 9.9)], [('terra_front', 12, 18, 0), ('locke_front', 16, 19, 0), ('terra_up', 14, 21, 0), ('locke_up', 18, 17, 0), ('terra_front', 8, 13, 0), ('locke_front', 10, 15, 0), ('terra_front', 15, 11, 0), ('locke_front', 18, 11, 0)])

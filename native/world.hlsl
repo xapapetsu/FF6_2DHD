@@ -23,6 +23,7 @@ cbuffer W : register(b0)
     float4 Lens, Haze;                                  // battlefield: how far from the sharp part the blur begins, how far it takes to grow, where the haze begins, how deep it is; colour of the haze, height at which the rock fades into the dark.  In a cave Lens.x = how many of the people are wandering lights
     float4 Mov[12];                                     // up to four movable parts that turn or slide, three rows each: a point on the axis + number of the part, the axis + cosine, how far it slides + sine
     float4 Mood[2];                                     // a memory begins: how far the picture sways to the side, how many waves there are from top to bottom, where they are right now, how much brown there is; how much colour is left, how blurred it is, how dark it is towards the edges, how strong all of this is
+    float4 Save[2];                                     // save points: the middle of the circle on the floor, and its radius (0 = none)
     float4 Puff[16];                                    // smoke that the game draws: where it leaves the chimney, how far it reaches (0 = no more of them)
 };
 cbuffer S : register(b1) { float4x4 LightVP; };
@@ -172,6 +173,27 @@ float panes(float3 p)
 }
 // what falls in from above is cold, but where the light all around has a colour of its own (a cave where things grow) it is daylight
 float3 sun(float3 c) { return FIGHT && !OUT && Moon.w > 0 ? float3(.80, .92, .66) : c; }
+#define PALE float3(.40, .70, 1)
+/// A save point throws a faint light on whatever stands around it.
+float3 circle(float3 p, float3 n)
+{
+    float3 sum = 0; [unroll] for (int i = 0; i < 2; i++) { float R = Save[i].w; float3 d = p - Save[i].xyz; float r = length(d.xy); if (R > 0 && r < R * 4 && abs(d.z) < 60) sum += PALE * (.10 * R * R / (R * R + 1.6 * r * r + 3 * d.z * d.z) * saturate(.30 - .70 * dot(n, normalize(d + float3(0, 0, 2)))) * smoothstep(R * 4, R * 1.5, r)); }
+    return sum;
+}
+/// The circle itself: a calm disc on the floor that glows a little from inside.  Only its edge moves, see swell().
+float disc(float3 p)
+{
+    float sum = 0; [unroll] for (int i = 0; i < 2; i++) { float R = Save[i].w, r = length(p.xy - Save[i].xy), u = r - R; if (R > 0 && u < 14) sum += (smoothstep(1.5, -2.5, u) * (.45 + .55 * r * r / (R * R)) + .45 * exp(-max(u, 0) * .32) * smoothstep(-2.5, 1.5, u)) * (.92 + .08 * sin(Eye.w * .9 + i)) * smoothstep(7, 3, abs(p.z - Save[i].z)); }
+    return sum;
+}
+/// How high the water stands at the edge of the circle, u: how far outside the edge, a: the direction.  Small waves lift up out of the floor, run outwards and sink again, and each of them rises and falls along the way round.
+#define SWELL 4.4
+float swell(float u, float a)
+{
+    float t = Eye.w, back = .5 + .5 * cos(u * 2.1 - t * 1.9 + .35 * sin(3 * a - .7 * t) + .22 * sin(9 * a + 1.2 * t)), tall = .60 + .21 * sin(4 * a + 1.4 * t) + .16 * sin(7 * a - 1.9 * t + 1) + .06 * sin(12 * a + 2.7 * t + 3);
+    return exp(-u * u / 6.) * pow(back, 1.6) * max(tall, .06) * SWELL;
+}
+
 float3 light(float3 p, float3 n, float wrap, int me, float turn)
 {
     float3 sum = 0;
@@ -198,6 +220,7 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
         float3 d = Lamp[i].xyz - p; float r2 = dot(d, d), far = FIGHT ? 315 : 190; if (r2 > far * far) continue; float3 l = d / sqrt(r2); float c = saturate((dot(n, l) + wrap) / (1 + wrap)); if (c <= 0) continue;
         float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; if (OUT && !FIGHT && !FORGE) e /= 1 + e * .85; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? FORGE ? float3(1, .06, .025) : float3(.34, .66, 1) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
     }
+    [branch] if (!FIGHT && Save[0].w > 0) sum += circle(p, n);
     [branch] if (!FIGHT && Lens.x > .5) { [loop] for (int g = 0; g < (int)Count.y; g++) if (Look[g].w < -2.5) { float3 to, e = star(g, p, to); float c = saturate((dot(n, to) + wrap) / (1 + wrap)); if (c * e.b > .002) sum += e * c * body(p, p + to * 40, me); } }
     [branch] if (FIGHT) { [loop] for (int m = 0; m < (int)Count.y; m++) if (Look[m].w < -8)                                                  // whoever flares up in a story scene lights the place: Look holds the colour, Who.w the strength
     {
@@ -241,6 +264,7 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return go
             n = normalize(n + float3(slope * 2.2, 0)); foot *= 1 - .22 * here - .38 * saturate(here - wall);
         }
     }
+    float pool = 0; [branch] if (!FIGHT && Save[0].w > 0 && n.z > .35) pool = disc(i.w) * smoothstep(.35, .75, n.z);      // a save point
     if (HOME && i.st.w < .002) return float4(.003, .004, .008, 1);                                                                       // between the rooms: the same dark as around the house
     bool gem = FIGHT && kind == 16; float shine = 0; float3 c; [branch] if (FORGE) { float4 m = iron(i.at, n, i.st, kind); c = m.rgb; shine = m.w; } else c = skin(i.at, i.st, kind); float3 l0 = light(i.w, n, gem ? .25 : FIGHT && kind > 18 ? .45 : 0, -1, turn);
     if (gem)                                                                                                                              // crystals throw back whatever shines on them and glow a little from inside
@@ -259,9 +283,25 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL) : SV_Position { return go
         float3 v = normalize(Eye.xyz - i.w), r = reflect(-v, n), h = normalize(v + Moon.xyz); float flat = pow(1 - saturate(dot(n, v)), 4), open = saturate(dot(l0, .8)), sunny = saturate((l0.r - 1.9 * l0.b) * 1.6), rough = .75 + .5 * fbm(floor(i.w * 2) * .19, 1);
         return float4((c * l0 + shine * rough * (dusk(r) * (.07 + .62 * flat) * open + float3(1, .50, .20) * sunny * (.10 + .8 * i.st.y) * pow(saturate(dot(n, h)), 14))) * foot, 1);
     }
-    return float4(c * l0 * foot + mist(i.w, i.st.w, kind), 1);
+    return float4((c * (l0 + PALE * pool * .32) + PALE * pool * .006) * foot + mist(i.w, i.st.w, kind), 1);
 }
 float4 psNothing(float4 p : SV_Position) : SV_Target { return 0; }
+
+// The edge of a save point: a band of water around the circle, drawn without a file, 224 pieces around and 22 across.
+struct RO { float4 p : SV_Position; float3 w : W; float2 e : E; nointerpolation uint i : I; };
+RO vsRing(uint id : SV_VertexID, uint which : SV_InstanceID)
+{
+    uint k = id % 6, q = id / 6; float2 g = float2(q % 224 + (k == 1 || k == 2 || k == 4), q / 224 + (k == 2 || k == 4 || k == 5)); float a = g.x * 2 * PI / 224, u = g.y * .5 - 5.5; float4 c = Save[which];
+    RO o; o.e = float2(u, a); o.i = which; o.w = c.xyz + float3(float2(cos(a), sin(a)) * (c.w + u), swell(u, a) + .12); o.p = place(o.w); return o;
+}
+float4 psRing(RO i) : SV_Target
+{
+    const float e = .15; float u = i.e.x, a = i.e.y, r = Save[i.i].w + u, h = swell(u, a), hu = (swell(u + e, a) - swell(u - e, a)) / (2 * e), ha = (swell(u, a + .02) - swell(u, a - .02)) / (.04 * r); float2 out_ = float2(cos(a), sin(a));
+    float3 n = normalize(float3(-out_ * hu - float2(-out_.y, out_.x) * ha, 1)), v = normalize(Eye.xyz - i.w); float tall = saturate(h / SWELL), rim = 1 - saturate(dot(n, v)), thick = smoothstep(.05, 2.4, h) * (.30 + .34 * rim);      // thin at its foot, where the floor shines through
+    float3 c = PALE * (.05 + .46 * tall * tall + .34 * rim * rim * tall) + light(i.w + float3(0, 0, 1), n, .4, -1, hash(float3(i.p.xy, 3)) * 6.283) * float3(.16, .22, .28); float shine = saturate(dot(n, normalize(v + normalize(float3(-.4, .5, .75))))); shine *= shine; shine *= shine; shine *= shine; shine *= shine; shine *= shine;
+    c += float3(.70, .88, 1) * shine * .55 * smoothstep(.3, 1.5, h); return float4(c * thick, thick);
+}
+float4 psRingDepth(RO i) : SV_Target { clip(swell(i.e.x, i.e.y) - .9); return 0; }      // it hides the feet of whoever stands behind it, but only where it is high
 
 void vsFull(uint id : SV_VertexID, out float4 p : SV_Position, out float2 uv : TEXCOORD0) { uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }
 float3 there(float2 uv, float d) { float4 q = mul(Inv, float4(uv * float2(2, -2) + float2(-1, 1), d, 1)); return q.xyz / q.w; }
@@ -306,6 +346,19 @@ float4 smoke(float3 dir, out float3 mid, out float most)
     return most > 0 ? sum / most : 0;
 }
 
+float coc(float t) { if (FORGE) return t > Count.z ? min(saturate((t - Count.z - 560) / 1500), .26) : saturate((Count.z - t - 90) / 300); if (FIGHT) return saturate((abs(t - Count.z) - Lens.x) / Lens.y) * (t > Count.z ? 1 : .8); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW)) / lerp(130, 1500, LOW)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62) / lerp(95, 260, LOW)); }
+/// What one sees through the smoke, blurred as much as it would be without the smoke in front of it. The smoke itself stays sharper, so the last pass cannot do this: it knows only one distance for each pixel, and the wall behind the smoke would stand out like a cut-out piece.
+float3 behind(float2 uv, float3 c, float t, float t2)
+{
+    float big = 15 * Size.w / 1080, k = coc(t) * big, k2 = coc(t2) * big, R = sqrt(max(k * k - k2 * k2, 0)), w = 1; [branch] if (R < .5) return c;
+    [loop] for (int i = 0; i < 28; i++)
+    {
+        float r = sqrt((i + .5) / 28) * R, a = i * 2.39996; float2 q = uv + float2(cos(a), sin(a)) * r * Size.xy; float d = Depth.SampleLevel(Pt, q, 0), tq = length(there(q, d) - Eye.xyz), g = saturate((tq < t - 4 ? min(coc(tq) * big, R) : R) - r + 1);
+        c += min(Scene.SampleLevel(Lin, q, 0).rgb, 8) * g; w += g;
+    }
+    return c / w;
+}
+
 float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
     float d = Depth.SampleLevel(Pt, uv, 0); float3 p = there(uv, d), dir = normalize(p - Eye.xyz); float t = length(p - Eye.xyz); float3 c = Scene.SampleLevel(Pt, uv, 0).rgb; float4 s = Sprites.SampleLevel(Pt, uv, 0); float a = sqrt(saturate(s.a));
@@ -325,9 +378,10 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
             float2 m = normalize(float2(Moon.x, max(Moon.z, .3))) * 1.3; float edge = saturate(1 - Sprites.SampleLevel(Pt, onPicture(q + float3(m.x, 0, m.y)), 0).a * 1.2), high = saturate((q.z - Who[me].z) / max(Look[me].x, 1)); lit += (face * (.27 + .11 * high) + .012 * edge) * (1 + 2. * edge) * (FORGE ? float3(1.35, .62, .30) * .62 : float3(.80, .92, 1.28) * (WIDE > 0 ? 1 : .55) * low());
         }
         float4 air = 0; float3 mid = 0; float most = 0; [branch] if (Puff[0].w > 0 && a > .02 && (me < 0 || (a < .97 && Look[me].w >= 0))) air = smoke(dir, mid, most);
-        [branch] if (most > 0)                                              // smoke hangs in the air in front of the houses. It takes the light of its own place, never that of the wall far behind it, and where the game's picture gets dark it gets thin
+        [branch] if (most > 0)                                              // smoke hangs in the air in front of the houses. It takes the light of its own place, never that of the wall far behind it, and where the game's picture gets dark it gets thin.  The game paints it teal; here coal is burning, so it is grey and white
         {
-            float full = max(s.r, max(s.g, s.b)), thick = 1 - pow(1 - saturate(full * 1.25), 1.3); lit = lin(saturate(s.rgb / max(full, .01) * .80)) * lerp(.46, 1.22, saturate(full * full * 2.1)) * (air.rgb + .028); c = lerp(c, lit, thick * .84); t = lerp(t, min(air.w, Count.z) * .3 + max(air.w, Count.z * .999) * .7, saturate(thick * 3));      // close to the camera it is blurred only a little, or its billows would be lost
+            float full = max(s.r, max(s.g, s.b)), thick = 1 - pow(1 - saturate(full * 1.25), 1.3); lit = float3(.50, .50, .515) * lerp(.46, 1.22, saturate(full * full * 2.1)) * (air.rgb + .028); [branch] if (a > .95 && abs(t - air.w) < 30) [loop] for (int n = 0; n < 8; n++) { float2 q2 = uv + float2(cos(n * .7854), sin(n * .7854)) * (n & 1 ? 12 : 26) * Size.w / 1080 * Size.xy; t = max(t, length(there(q2, Depth.SampleLevel(Pt, q2, 0)) - Eye.xyz)); }      // its densest spots stand in the depth picture themselves: there the wall behind it is as far away as right beside them
+            float t2 = lerp(t, min(air.w, Count.z) * .3 + max(air.w, Count.z * .999) * .7, saturate(thick * 3)); LOW = low(); c = lerp(behind(uv, c, t, t2), lit, thick * .84); t = t2;      // close to the camera it is blurred only a little, or its billows would be lost
         }
         else c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
     }
@@ -445,7 +499,6 @@ float4 psBlurY(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { retu
 
 // the place in the picture, counted from the top as people see it. Unity keeps its pictures upside down in memory, the test program can do both.
 float2 seen(float2 uv) { return float2(uv.x, mul(VP, float4(0, 0, 1, 0)).y > 0 ? uv.y : 1 - uv.y); }
-float coc(float t) { if (FORGE) return t > Count.z ? min(saturate((t - Count.z - 560) / 1500), .26) : saturate((Count.z - t - 90) / 300); if (FIGHT) return saturate((abs(t - Count.z) - Lens.x) / Lens.y) * (t > Count.z ? 1 : .8); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW)) / lerp(130, 1500, LOW)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62) / lerp(95, 260, LOW)); }
 float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
     LOW = low(); [branch] if (Mood[1].w > 0) uv.x += Mood[0].x * sin(seen(uv).y * Mood[0].y * 6.2832 + Mood[0].z); float4 m = Scene.SampleLevel(Pt, uv, 0); float big = 15 * Size.w / 1080, k = coc(m.a) * big; float3 c = m.rgb; float w = 1;

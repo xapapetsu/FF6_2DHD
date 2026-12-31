@@ -11,7 +11,7 @@ namespace FF6TwoDHD
     unsafe class Fx
     {
         readonly delegate* unmanaged<void*> getEvent; readonly delegate* unmanaged<void*, int, int, float*, void> set; readonly delegate* unmanaged<byte*, int, int*, int*, float*, void> status;
-        readonly delegate* unmanaged<int, char*, float*, int> worldLoad; readonly delegate* unmanaged<int, void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts; readonly delegate* unmanaged<float, void> worldPrints; readonly delegate* unmanaged<int, float*, void> worldMove; readonly delegate* unmanaged<float*, void> worldMood; readonly delegate* unmanaged<float*, int, void> worldSmoke;
+        readonly delegate* unmanaged<int, char*, float*, int> worldLoad; readonly delegate* unmanaged<int, void> worldUnload; readonly delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void> worldSet; readonly delegate* unmanaged<int, void> worldParts; readonly delegate* unmanaged<float, void> worldPrints; readonly delegate* unmanaged<int, float*, void> worldMove; readonly delegate* unmanaged<float*, void> worldMood; readonly delegate* unmanaged<float*, int, void> worldSmoke, worldSave;
         readonly CommandBuffer[] before = { new CommandBuffer { name = "FF6TwoDHD world" }, new CommandBuffer { name = "FF6TwoDHD fight" } }; readonly UnityEngine.Camera[] hooked = new UnityEngine.Camera[2]; readonly int[] slots = new int[2]; readonly bool[] begun = new bool[2]; int slot;      // place 0 is the map, place 1 the fight
         readonly IntPtr callback; CommandBuffer buffer; bool useBuffer, broken; IntPtr picture; int pictureId, pictureW;
         public bool On = true; public int Asked;
@@ -23,7 +23,7 @@ namespace FF6TwoDHD
             getEvent = (delegate* unmanaged<void*>)NativeLibrary.GetExport(lib, "FxEvent"); set = (delegate* unmanaged<void*, int, int, float*, void>)NativeLibrary.GetExport(lib, "FxSet");
             status = (delegate* unmanaged<byte*, int, int*, int*, float*, void>)NativeLibrary.GetExport(lib, "FxStatus"); callback = (IntPtr)getEvent();
             worldLoad = (delegate* unmanaged<int, char*, float*, int>)NativeLibrary.GetExport(lib, "WorldLoadAt"); worldUnload = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldUnloadAt");
-            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet"); worldParts = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldParts"); worldPrints = (delegate* unmanaged<float, void>)NativeLibrary.GetExport(lib, "WorldPrints"); worldMove = (delegate* unmanaged<int, float*, void>)NativeLibrary.GetExport(lib, "WorldMove"); worldMood = (delegate* unmanaged<float*, void>)NativeLibrary.GetExport(lib, "WorldMood"); worldSmoke = (delegate* unmanaged<float*, int, void>)NativeLibrary.GetExport(lib, "WorldSmoke");
+            worldSet = (delegate* unmanaged<int, void*, int, int, float*, float*, float*, float, float, int, float*, void>)NativeLibrary.GetExport(lib, "WorldSet"); worldParts = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(lib, "WorldParts"); worldPrints = (delegate* unmanaged<float, void>)NativeLibrary.GetExport(lib, "WorldPrints"); worldMove = (delegate* unmanaged<int, float*, void>)NativeLibrary.GetExport(lib, "WorldMove"); worldMood = (delegate* unmanaged<float*, void>)NativeLibrary.GetExport(lib, "WorldMood"); worldSmoke = (delegate* unmanaged<float*, int, void>)NativeLibrary.GetExport(lib, "WorldSmoke"); worldSave = (delegate* unmanaged<float*, int, void>)NativeLibrary.GetExport(lib, "WorldSave");
         }
 
         /// <summary>Call while the map camera's picture is still the one being drawn to.</summary>
@@ -55,6 +55,8 @@ namespace FF6TwoDHD
         /// <summary>Turns and slides up to four parts. Twelve numbers for each: a point on the axis and the number of the part, the axis and the angle in radians, how far it slides and one that is not used.</summary>
         public void Move(float[] v) { fixed (float* p = v) for (int i = 0; i < 4 && i * 12 + 12 <= v.Length; i++) worldMove(i, p + i * 12); }
         /// <summary>Where the game's smoke leaves the chimneys, up to sixteen of them. Four numbers for each: the place and how far it reaches.</summary>
+        /// <summary>Save points: x, y, z and the radius of the circle of light on the floor, two at most.</summary>
+        public void Save(float[] v, int n) { fixed (float* p = v) worldSave(p, n); }
         public void Smoke(float[] v, int n) { fixed (float* p = v) worldSmoke(p, n); }
         /// <summary>The look of a memory: how far the picture sways, how many waves, where they are, how brown; how much colour stays, how blurred, how dark towards the edges, how strong all of it is (0 = off).</summary>
         public void Mood(float[] v) { if (v.Length < 8) return; fixed (float* p = v) worldMood(p); }
