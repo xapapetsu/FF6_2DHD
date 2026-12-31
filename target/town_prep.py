@@ -18,7 +18,7 @@ def tidy(q, least):
     return q
 snow, crag = tidy(snow, 260), tidy(crag, 500); street = cv2.morphologyEx(((snow == 0) & (crag == 0)).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (27, 27)))      # thin strips are only the edge between rock and snow
 if not L.PAVED: street[:] = 0
-col = np.array(m.col['GroundCollision']).reshape(H, W); walk = sorted((x, y) for y in range(H) for x in range(W) if col[y, x] != 1); filled = lambda n: n in m.layers and np.array([[bool(g_) and (not L.COVERS or np.mean([v for q in m.tile_rows(g_) for v in q[3::4]])/255 > L.COVERS) for g_ in q] for q in np.array(m.layers[n]).reshape(H, W).tolist()]); over = filled('UpperLayer') | np.array(filled('CeilLayer')) | np.zeros((H, W), bool)
+col = np.array(L.collision(m) if hasattr(L, 'collision') else m.col['GroundCollision']).reshape(H, W); walk = sorted((x, y) for y in range(H) for x in range(W) if col[y, x] != 1); filled = lambda n: n in m.layers and np.array([[bool(g_) and (not L.COVERS or np.mean([v for q in m.tile_rows(g_) for v in q[3::4]])/255 > L.COVERS) for g_ in q] for q in np.array(m.layers[n]).reshape(H, W).tolist()]); over = filled('UpperLayer') | np.array(filled('CeilLayer')) | np.zeros((H, W), bool)
 if hasattr(L, 'prepare'): L.prepare(walk)                                                                                                  # these heights are worked out from the ways
 hidden = [(x, y) for x, y in walk if over[y, x] or over[max(y-1, 0), x]]                                                                   # the original draws a roof over these, so nobody expects to see a person there
 W_ = set(walk); tiles = np.zeros((H*16, W*16), np.uint8); path = np.ones_like(tiles)

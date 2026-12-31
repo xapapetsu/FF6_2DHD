@@ -52,12 +52,12 @@ def narshe():                                                                 # 
         reseed(900+i); w = x1-x0; n = max(2, int(w/26)); at_ = [(j+.5)*w/n for j in range(n)]; kind = 'gable' if R.random() < .45 else 'eaves'; walls = (R.uniform(31, 36), R.uniform(60, 70)); S.cottage(x0-OX, x1-OX, OY-y1, y1-y0, z, walls, kind, [(u, 9, R.random() < .30) for u in at_]+[(u, walls[0]+8, R.random() < .24) for u in at_], R.uniform(40, 46))
         if R.random() < .6: chimney(R.uniform(x0+16, x1-16), (y0+y1)/2-6, z+walls[1]+6, z+walls[1]+w*.42)
     for x, y in lamps_: z = surf_(x, y); beam(P(x, y, z-3), P(x, y, z+38), 2.6, 2.6, tone=.5); lantern(P(x, y+3, z+34), 5.2e4, 2.)
-HOUSES_ = L_town(); lamps_ = [(248, -36), (430, -20), (590, -112), (352, -196), (736, -20), (120, -128)]
+HOUSES_ = [] if os.environ.get('PLACE') == 'opening' else L_town(); lamps_ = [(248, -36), (430, -20), (590, -112), (352, -196), (736, -20), (120, -128)]
 def forest(seed=9):                                                           # far below, half lost in the haze, and a few on the shoulders
     reseed(seed); W = np.array([(x*16+8, y*16+8, TOP if on_bridge(x, y) else snow_ways.height(q, y, y*16+8)) for (x, y), q in snow_ways.load(FILE).items()], float); X0, Y0, X1, Y1 = AREA; put = []
     for _ in range(9000):
         x, y = R.uniform(X0+20, X1-20), R.uniform(Y0+40, Y1-20); far = float(at('offall', x, y)); z = surf_(x, y)
-        if far < 24 or far > 420 or at('rock', x, y) or any(a-22 < x < c+22 and b-14 < y < e+34 for a, b, c, e, _ in HOUSES_) or any(math.hypot(x-a, y-b) < 36 for a, b in lamps_): continue
+        if far < 24 or far > 420 or at('rock', x, y) or any(a-22 < x < c+22 and b-14 < y < e+34 for a, b, c, e, _ in HOUSES_) or any(math.hypot(x-a, y-b) < 36 for a, b in lamps_) or any(a < x < c and b < y < e for a, b, c, e in globals().get('TREELESS', ())): continue
         thick = float(fbm(np.array(x*.0095), np.array(y*.011), 210))
         if R.random() > (thick-.36)*(2.2 if z > -90 else 1.2): continue
         h = (40+58*R.random()**1.2)*(1 if z < -60 else .62); r = h*.2

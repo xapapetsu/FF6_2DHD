@@ -1,11 +1,11 @@
 // Footprints in the snow. Everyone who walks leaves them; they are pressed into a picture of the ground seen from above, which the shader reads as small hollows.
 // Each point of that picture: how deep the snow is trodden down, and how high the walker stood (a bridge must not leave its prints on the ground below it).
-struct Foot { float x, y, z, walked, seen; bool left; };
-struct Dent { float x, y, z, dx, dy, born, deep; };
+struct Foot { float x, y, z, walked, seen; bool left; float went; };      // went: when it last moved
+struct Dent { float x, y, z, dx, dy, born, deep, big; };                // big: 1 = a boot, HEAVY = the foot of a walking machine
 static std::vector<Foot> wFeet; static std::vector<Dent> wDents; static size_t wTurn; static bool wBlank; static float wStay = 90;      // wStay: seconds until the wind begins to fill them in. Drawing thread only, apart from this number
 static ID3D11Texture2D* wSnowT; static ID3D11ShaderResourceView* wSnowS; static ID3D11RenderTargetView* wSnowR;
 const int TROD = 4096, FINE = 4;                                       // the picture repeats every 1024 units, more than can be seen at once; 4 points to a unit
-const float STRIDE = 7.6f, STANCE = 2.1f, FILL = 20.f; const size_t MOST = 1600;
+const float STRIDE = 7.6f, STANCE = 2.1f, FILL = 20.f, HEAVY = 1.9f; const size_t MOST = 1600;
 static void SnowForget() { wFeet.clear(); wDents.clear(); wTurn = 0; wBlank = true; }
 static void SnowGone() { Drop(wSnowT); Drop(wSnowS); Drop(wSnowR); SnowForget(); }
 
@@ -15,11 +15,11 @@ static float Sole(float u, float v)                                    // a boot
 }
 static void SnowPress(ID3D11DeviceContext* x, float px, float py)      // works out the small piece around one print again, from all the prints that reach into it
 {
-    const int R = 17, S = 2 * R; static unsigned char out[S * S * 2]; int X = (int)floorf(px * FINE) - R, Y = (int)floorf(py * FINE) - R; std::vector<const Dent*> near_; for (auto& d : wDents) if (fabsf(d.x - px) < 8.5f && fabsf(d.y - py) < 8.5f) near_.push_back(&d);
+    const int R = 29, S = 2 * R; static unsigned char out[S * S * 2]; int X = (int)floorf(px * FINE) - R, Y = (int)floorf(py * FINE) - R; std::vector<const Dent*> near_; for (auto& d : wDents) if (fabsf(d.x - px) < 14.5f && fabsf(d.y - py) < 14.5f) near_.push_back(&d);
     for (int j = 0; j < S; j++) for (int i = 0; i < S; i++)
     {
         float wx = (X + i + .5f) / FINE, wy = (Y + j + .5f) / FINE, most = 0, best = 1e9f, z = -256;
-        for (auto d : near_) { float a = wx - d->x, b = wy - d->y, r = a * a + b * b; if (r > 17) continue; most = std::max(most, Sole(a * d->dy - b * d->dx, a * d->dx + b * d->dy) * d->deep); if (r < best) { best = r; z = d->z; } }
+        for (auto d : near_) { float a = wx - d->x, b = wy - d->y, r = a * a + b * b; if (r > 17 * d->big * d->big) continue; most = std::max(most, Sole((a * d->dy - b * d->dx) / d->big, (a * d->dx + b * d->dy) / d->big) * d->deep); if (r < best) { best = r; z = d->z; } }
         out[(j * S + i) * 2] = (unsigned char)(most * 255); out[(j * S + i) * 2 + 1] = (unsigned char)std::min(255.f, std::max(0.f, (z + 256) / 2));
     }
     int u = ((X % TROD) + TROD) % TROD, v = ((Y % TROD) + TROD) % TROD;
@@ -43,14 +43,16 @@ static bool Snow(ID3D11DeviceContext* x, const WorldCb& w)             // once p
     {
         if (w.look[i][3] <= 0) continue; const float* p = w.who[i]; int k = -1; float best = 24 * 24;      // whoever was nearest to this place a moment ago; further away than that they were moved by the story and did not walk
         for (size_t f = 0; f < known; f++) if (!used[f]) { float a = p[0] - wFeet[f].x, b = p[1] - wFeet[f].y, r = a * a + b * b; if (r < best) { best = r; k = (int)f; } }
-        if (k < 0) { wFeet.push_back({ p[0], p[1], p[2], STRIDE / 2, t, false }); continue; }
-        used[k] = 1; Foot& f = wFeet[k]; float a = p[0] - f.x, b = p[1] - f.y, len = sqrtf(a * a + b * b); f.seen = t; if (len < .01f) continue; a /= len; b /= len; f.x = p[0]; f.y = p[1]; f.z = p[2]; f.walked += len;
-        while (f.walked >= STRIDE) { f.walked -= STRIDE; f.left = !f.left; float s = f.left ? STANCE : -STANCE; wDents.push_back({ p[0] - a * f.walked - b * s, p[1] - b * f.walked + a * s - .5f, p[2], a, b, t, 1 }); SnowPress(x, wDents.back().x, wDents.back().y); }
+        if (k < 0) { wFeet.push_back({ p[0], p[1], p[2], STRIDE / 2, t, false, -9 }); continue; }
+        used[k] = 1; Foot& f = wFeet[k]; float a = p[0] - f.x, b = p[1] - f.y, len = sqrtf(a * a + b * b); f.seen = t; if (len < .01f) continue; f.went = t; a /= len; b /= len; f.x = p[0]; f.y = p[1]; f.z = p[2]; f.walked += len;
+        const float big = w.look[i][3] > 24.2f ? HEAVY : 1, stride = big > 1 ? 10.4f : STRIDE;      // March.cs and TestRig.cs mark the machines that way
+        while (f.walked >= stride) { f.walked -= stride; f.left = !f.left; float s = (f.left ? STANCE : -STANCE) * (big > 1 ? 2.2f : 1); wDents.push_back({ p[0] - a * f.walked - b * s, p[1] - b * f.walked + a * s - .5f, p[2], a, b, t, 1, big }); SnowPress(x, wDents.back().x, wDents.back().y); }
     }
     for (size_t f = 0; f < wFeet.size();) if (t - wFeet[f].seen > 1 || wFeet[f].seen > t) wFeet.erase(wFeet.begin() + f); else f++;
     for (int n = 0; n < 40 && !wDents.empty(); n++)                    // the wind fills them in, a few looked at in every picture
     {
         if (wTurn >= wDents.size()) wTurn = 0; Dent& d = wDents[wTurn]; if (d.born > t) d.born = t; if (wDents.size() > MOST && wTurn < wDents.size() - MOST && t - d.born < wStay) d.born = t - wStay; float left = 1 - (t - d.born - wStay) / FILL;
+        for (auto& f : wFeet) if (t - f.went < .5f) { float a = d.x - f.x, b = d.y - f.y, ka = roundf(a / 1024), kb = roundf(b / 1024); if ((ka || kb) && fabsf(a - ka * 1024) < 120 && fabsf(b - kb * 1024) < 120) left = 0; }      // on a long march the picture begins to repeat: an old print is gone before somebody steps on its place again
         if (left <= 0) { float px = d.x, py = d.y; wDents.erase(wDents.begin() + wTurn); SnowPress(x, px, py); continue; } if (left < d.deep - .05f) { d.deep = left; SnowPress(x, d.x, d.y); } wTurn++;
     }
     return !wDents.empty();

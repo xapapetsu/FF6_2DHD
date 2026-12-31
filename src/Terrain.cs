@@ -15,7 +15,7 @@ namespace FF6TwoDHD
         readonly Mesh mesh; readonly Texture2D tex; readonly Material mat;
         readonly byte[] snow; readonly int pad, step, snowW, snowH;
 
-        /// <summary>What maps.txt says about a map id, cut at every |. It holds lines like 19=Map_20030. What follows after the first | is about the light, see Story, or for a painted scene about the camera, see Stage.</summary>
+        /// <summary>What maps.txt says about a map id, cut at every |. It holds lines like 19=Map_20030. What follows after the first | is about the light, see Story, or about the camera, see View, for a painted scene see Stage, and for the march at the beginning see March.</summary>
         public static string[] LineFor(string folder, int mapId)
         {
             var list = Path.Combine(folder, "maps.txt"); if (!File.Exists(list)) return null;

@@ -20,7 +20,7 @@ namespace FF6TwoDHD
             var wish = Plugin.TimeOfDay.Value.Trim().ToLowerInvariant(); var parts = wish == "night" ? null : Terrain.LineFor(folder, mapId); int light = 0; if (parts == null) return 0;
             for (int r = 1; r < parts.Length; r++)
             {
-                var words = parts[r].Split((char[])null, StringSplitOptions.RemoveEmptyEntries); if (words.Length == 0) continue;
+                var words = parts[r].Split((char[])null, StringSplitOptions.RemoveEmptyEntries); if (words.Length == 0 || View.Knows(words[0])) continue;
                 int kind = words[0] == "day" ? 1 : words[0] == "gloom" ? 2 : throw new FormatException($"'{words[0]}' is not a kind of light"); bool holds = wish == words[0];
                 if (wish != "day" && wish != "gloom") { holds = true; for (int i = 1; i < words.Length; i++) { bool not = words[i][0] == '!'; if (Mark(not ? words[i].Substring(1) : words[i], out _, out _) == not) holds = false; } }
                 if (holds) light = kind;

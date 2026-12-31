@@ -144,6 +144,7 @@ def framed(f, v0, v1, holes=(), step=11, rail=True, first=2.6):                 
 def gable(f, v0, rise):                                                                                                                            # the triangle under a roof
     L = f.len; m = L/2; tri = np.array([f.p(0, v0, -.15), f.p(L, v0, -.15), f.p(m, v0+rise, -.15)]); G.add(tri[None], PLASTER, (.45, 0, .5)); G.add(np.array([f.p(0, v0, -3), f.p(L, v0, -3), f.p(m, v0+rise, -3)])[None], PLASTER, (.3, 0, .5))
     f.bar((0, v0+.6), (m, v0+rise-.4), 2.4, -.4, 1.2); f.bar((L, v0+.6), (m, v0+rise-.4), 2.4, -.4, 1.2); f.box(m-1.1, m+1.1, v0+.5, v0+rise-2, -.4, 1., WOOD, tone=.3); k = .42; f.box(L*k/2+1, L-L*k/2-1, v0+rise*k-1, v0+rise*k+1, -.4, 1.05, WOOD, tone=.35); f.bar((m*.52, v0+.8), (m-.8, v0+rise*k-1), 1.6, -.4, .8); f.bar((L-m*.52, v0+.8), (m+.8, v0+rise*k-1), 1.6, -.4, .8)
+ROOF = 1.15                                                                                                                                       # how finely the snow on a roof is made
 def slope(e0, e1, r0, r1, eave=3.2, verge=2.4, snow=.62, seed=0, icicles=True, left=True, right=True):                                             # one side of a roof: overlapping slates, then snow that has partly slid off
     e0, e1, r0, r1 = [np.asarray(q, float) for q in (e0, e1, r0, r1)]; U = unit(e1-e0); up = r0-e0; up = up-U*(up@U); S = unit(up); N = np.cross(U, S); o = e0-S*eave-(U*verge if left else 0); L = np.linalg.norm(e1-e0)+verge*(left+right); D = np.linalg.norm(up)+eave; T = lambda u, v, n=0.: o+np.multiply.outer(u, U)+np.multiply.outer(v, S)+np.multiply.outer(n, N); ax = np.stack([U, S, N])
     boxes(T(L/2, D/2, -.8), ax, (L/2-.3, D/2, .55), WOOD, .1, .2); E = 4.1; a = math.atan(.62/E); tilt = np.stack([U, S*math.cos(a)-N*math.sin(a), N*math.cos(a)+S*math.sin(a)]); C, H = [], []
@@ -157,7 +158,7 @@ def slope(e0, e1, r0, r1, eave=3.2, verge=2.4, snow=.62, seed=0, icicles=True, l
     for u, on in ((.35, left), (L-.35, right)):
         if on: beam(T(u, -.4, -1.3), T(u, D+.3, -1.3), .9, 3., WOOD, N, .3)
     for u in np.arange(3, L-2, 7.6): beam(T(u, -.3, -1.9), T(u, eave+2, -1.9), 1.3, 1.5, WOOD, N, .25)
-    g = 1.15; u, v = np.meshgrid(np.linspace(-.7, L+.7, int(L/g)+2), np.linspace(-1.1, D, int(D/g)+2)); c = fbm(u*.045+seed, v*.075, seed, 3)+.16*(v/D-.45)+(snow-.5)*.62; edge = np.minimum(v+1.1, np.where(u < L/2, u+.7 if left else 9, L+.7-u if right else 9)); h = np.clip((c-.47)*15, -1.6, 1)*(1.9+.8*fbm(u*.12, v*.12, seed+5)); h = np.where(h > 0, h*np.sqrt(np.clip(edge/1.8, 0, 1)), h)+.55-1.1*(edge < .05)
+    g = ROOF; u, v = np.meshgrid(np.linspace(-.7, L+.7, int(L/g)+2), np.linspace(-1.1, D, int(D/g)+2)); c = fbm(u*.045+seed, v*.075, seed, 3)+.16*(v/D-.45)+(snow-.5)*.62; edge = np.minimum(v+1.1, np.where(u < L/2, u+.7 if left else 9, L+.7-u if right else 9)); h = np.clip((c-.47)*15, -1.6, 1)*(1.9+.8*fbm(u*.12, v*.12, seed+5)); h = np.where(h > 0, h*np.sqrt(np.clip(edge/1.8, 0, 1)), h)+.55-1.1*(edge < .05)
     q = T(u, v, h); low = np.maximum.reduce([h[:-1, :-1], h[1:, :-1], h[:-1, 1:], h[1:, 1:]]) > .3; sheet(q, SNOW, low, .55)
     if icicles:
         x = 1.

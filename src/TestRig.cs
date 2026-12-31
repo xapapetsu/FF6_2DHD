@@ -33,10 +33,10 @@ namespace FF6TwoDHD
         Terrain terrain;
         Footprints prints;
         /// <summary>A map drawn by our own renderer, with real lamps.</summary>
-        class World { public float W, H, Ox, Oy, Pitch, Fov, Tall; public System.Threading.Tasks.Task<int> Loading; public float[] Head = new float[7]; public bool Ready, Moved, TryUpper; public float Sx, Sy, GameW, GameH; public Heights Land; public Smoke Smoke; public Parts Parts; }
+        class World { public float W, H, Ox, Oy, Pitch, Fov, Tall; public System.Threading.Tasks.Task<int> Loading; public float[] Head = new float[7]; public bool Ready, Moved, TryUpper; public float Sx, Sy, GameW, GameH; public Heights Land; public Smoke Smoke; public Parts Parts; public View View; }
         World world; readonly float[] people = new float[32 * 8]; readonly List<(float far, SpriteRenderer r)> nearby = new List<(float, SpriteRenderer)>(); readonly List<SpriteRenderer> faces = new List<SpriteRenderer>();
         bool Rebuilt => terrain != null || (world != null && world.Ready);
-        readonly Battle battle = new Battle(); Stage stage; readonly List<MeshRenderer> paintings = new List<MeshRenderer>();       // stage: the 3D place behind a painted story scene
+        readonly Battle battle = new Battle(); March march; bool marched; Stage stage; readonly List<MeshRenderer> paintings = new List<MeshRenderer>();       // stage: the 3D place behind a painted story scene
         Fx fx; bool fxTried; float fxNear, fxFar, fxFocus, fxLog, frames, framesFrom;
         float lift, liftNorth, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
         int mapId = -1; bool painted, sheetBroken; Transform sheet; UnityEngine.Rendering.CommandBuffer sheetDraw; const int SheetLayer = 23;       // painted: a story scene with one painted picture instead of a map; sheet: what the game colours the whole picture with
@@ -122,6 +122,7 @@ namespace FF6TwoDHD
                 if (n == 0) { Plugin.L.LogError("the 3D map file could not be read"); world = null; }
                 else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; if (world.GameW > 0f && world.GameH > 0f) { world.Sx = (world.W - world.GameW) * 0.5f; world.Sy = (world.GameH - world.H) * 0.5f; } world.Ready = true; Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}, moved by {world.Sx:F0},{world.Sy:F0}."); }
             }
+            if (march != null) { if (march.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; } march.Sharpen(tilt ? Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12) : 0); }
             if (stage != null && stage.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; }
             LookAhead();
             if (player != null && Time.unscaledTime >= nextSprites) { nextSprites = Time.unscaledTime + 0.25f; FindSprites(); FollowMap(); }
@@ -203,14 +204,15 @@ namespace FF6TwoDHD
             var fm = fieldMap = UObject.FindObjectOfType<FieldMap>();
             var model = fm != null && fm.mapManager != null ? fm.mapManager.CurrentMapModel : null;
             if (sheet == null || !sheet.gameObject.activeInHierarchy) { var g = GameObject.Find("FilterTexture"); sheet = g == null ? null : g.transform; }
-            if (model == null) return; if (model.mapId == mapId) { if (terrain == null && world == null && stage == null) painted = Painted(GameTiles()); return; }
+            if (model == null) return; if (model.mapId == mapId) { if (terrain == null && world == null && stage == null && march == null) painted = Painted(GameTiles()); return; }
             var gameMat = GameTiles(); var file = Terrain.FileFor(Plugin.TerrainDir.Value, model.mapId); var attempt = Plugin.TryMap.Value.Trim(); if (attempt != "") file = Path.Combine(Plugin.TerrainDir.Value, attempt + ".world"); if (attempt != "" && !File.Exists(file)) file = null;
-            bool scene = Stage.Is(file); if (gameMat == null && file != null && !scene) return;       // the map is still loading: try again shortly
+            bool walk = file != null && March.Is(Terrain.LineFor(Plugin.TerrainDir.Value, model.mapId)), scene = walk || Stage.Is(file); if (gameMat == null && file != null && !scene) return;       // the map is still loading: try again shortly
             mapId = model.mapId; painted = scene || file == null && Painted(gameMat); DropLand(); int light = 0; if (file != null && !scene) try { light = Story.Light(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("time of day: " + e.Message); }
             Plugin.L.LogInfo($"Map {mapId}: " + (file == null ? "no 3D landscape yet." : "loading " + Path.GetFileName(file) + (light == 1 ? ", by day." : light == 2 ? ", on a dull day." : "")));
             if (file == null) return;
+            if (walk) { if (GetFx() != null) { march = new March(fx, file, Terrain.LineFor(Plugin.TerrainDir.Value, mapId)); askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
             if (scene) { if (GetFx() != null) { stage = new Stage(fx, file, Terrain.LineFor(Plugin.TerrainDir.Value, mapId)); askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
-            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head, 0, light)); world = w; askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
+            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.View = View.For(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("view: " + e.Message); } try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head, 0, light)); world = w; askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
             try
             {
                 terrain = new Terrain(file, gameMat, 0);
@@ -239,6 +241,7 @@ namespace FF6TwoDHD
             if (terrain != null) { terrain.Dispose(); terrain = null; }
             if (world != null) { try { world.Loading.Wait(); } catch { } fx?.DropWorld(); world = null; }
             if (stage != null) { stage.Drop(fx); stage = null; }
+            if (march != null) { march.Drop(fx); march = null; marched = false; }
             fallers.Clear(); fellTime = -9f; calm = false;
         }
 
@@ -348,7 +351,7 @@ namespace FF6TwoDHD
             faces.Clear(); gone.Clear(); shining.Clear(); stars.Clear(); leadRoot = null; float best = 90f; bool mine = false, gates = world != null && world.Ready && world.Parts != null && fieldMain != null && world.Parts.AskGates(), lights = world != null && world.Ready && world.Parts != null && world.Parts.HasLights; var o = gates ? fieldMain.transform.position : Vector3.zero;
             foreach (var (t, shadow, root, r) in sprites)
             {
-                if (shadow || !Seen(r)) continue; if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
+                if (shadow || !Seen(r)) continue; if (world != null && world.Ready && world.View != null && world.View.Waits(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || signs.Contains(r.GetInstanceID()) || riders.ContainsKey(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
@@ -379,6 +382,7 @@ namespace FF6TwoDHD
             if (player == null) return;
             try
             {
+                if (march != null && tilt && cam.name == March.Eye) { if (fieldMain == null) FindFieldMain(); if (fieldMain != null) try { marched = true; march.Before(cam, fx, fieldMain.transform.position.y); } catch (Exception e) { Plugin.L.LogError("march: " + e); try { march.After(cam, fx); march.Drop(fx); } catch { } march = null; marched = false; } return; }
                 if (!Wanted(cam)) return;
                 if (cam.name == "CameraTileMap" && setups < 40)
                 {
@@ -396,6 +400,8 @@ namespace FF6TwoDHD
                 if (saved.ContainsKey(id)) return;
                 saved[id] = new Saved { sort = cam.transparencySortMode, axis = cam.transparencySortAxis, mask = cam.cullingMask, terrain = land };
 
+                View away = own && world.View != null && world.View.Moves ? world.View : null; if (away != null && fieldMain == null) FindFieldMain(); if (fieldMain == null) away = null;
+                if (away != null) { away.Look(OnMap(cam.transform.position + fieldMain.transform.position).y / Tile - 0.5f); world.Pitch = away.Pitch; world.Tall = away.Tall; }
                 float fov = own ? world.Fov : Mathf.Clamp(Plugin.Fov.Value, 5f, 90f);
                 float half = own ? world.Tall * 0.5f : cam.orthographicSize / Mathf.Max(0.2f, land ? Plugin.LandZoom.Value : Plugin.Zoom.Value);
                 float dist = half / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
@@ -403,7 +409,7 @@ namespace FF6TwoDHD
                 if (falling) { var o = fieldMain.transform.position; c = new Vector3(calmAt.x - o.x, calmAt.y - o.y, c.z); }      // somebody falls into a hole: the camera stays at its edge
                 else if (own) { Climb(c); calm = fieldMain != null; if (calm) { var o = fieldMain.transform.position; calmAt = new Vector2(c.x + o.x, c.y + o.y); } }
                 else calm = false;
-                var pivot = new Vector3(c.x, c.y + (own ? liftNorth : 0f), GroundZ - (own ? lift : 0f));
+                var pivot = away != null ? new Vector3(c.x, c.y + away.North, GroundZ - away.Height) : new Vector3(c.x, c.y + (own ? liftNorth : 0f), GroundZ - (own ? lift : 0f));
                 var rot = Quaternion.Euler(own ? world.Pitch - 90f : land ? -Plugin.LandTilt.Value : -Plugin.Tilt.Value, 0f, 0f);
                 var fwd = rot * Vector3.forward;
                 var view = Matrix4x4.Scale(new Vector3(1, 1, -1)) * Matrix4x4.TRS(pivot - fwd * dist, rot, Vector3.one).inverse;
@@ -418,7 +424,7 @@ namespace FF6TwoDHD
                     if (cam.name == "CameraTileMap")
                     {
                         fxNear = dist * 0.2f; fxFar = dist * 4f; fxFocus = dist;
-                        if (falling) fxFocus = calmFocus;
+                        if (falling) fxFocus = calmFocus; else if (away != null) { }
                         else if (leadRoot != null || leadHeld) { var s = own ? LeadHeight() : default; fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y + s.north, GroundZ - s.up) - pivot, fwd); }
                         calmFocus = fxFocus; ShowLand(true); StandUp(fwd, pivot - fwd * dist); cam.cullingMask &= ~(1 << SheetLayer); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); } if (own) StartWorld(cam, view, pivot - fwd * dist);
                     }
@@ -439,7 +445,7 @@ namespace FF6TwoDHD
         /// <summary>A change of map is noticed at once, not only with the next look at the people, so that reading the 3D map starts while the picture is still black.</summary>
         void LookAhead()
         {
-            if (tilt && (world != null && !world.Ready || stage != null && stage.Loading) && Time.unscaledTime - askedAt < 6f) veil = 1f; else if (veil > 0f) veil = Mathf.Max(0f, veil - Mathf.Min(Time.unscaledDeltaTime, 0.04f) / 0.35f);
+            if (tilt && (world != null && !world.Ready || stage != null && stage.Loading || march != null && march.Loading) && Time.unscaledTime - askedAt < 6f) veil = 1f; else if (veil > 0f) veil = Mathf.Max(0f, veil - Mathf.Min(Time.unscaledDeltaTime, 0.04f) / 0.35f);
             if (player == null || fieldMap == null || Time.unscaledTime < nextLook) return; nextLook = Time.unscaledTime + 0.03f;
             var model = fieldMap.mapManager != null ? fieldMap.mapManager.CurrentMapModel : null; if (model != null && model.mapId != mapId) FollowMap();
         }
@@ -578,6 +584,7 @@ namespace FF6TwoDHD
             if (cam == null) return;
             if (film != null && cam.targetTexture == null && cam.name == "CameraFrontFilter") FilmFrame();
             try { battle.After(cam, fx); } catch (Exception e) { battle.Failed(e, fx); }
+            if (marched && cam.name == March.Eye) { marched = false; march?.After(cam, fx); Veil(cam); return; }
             if (staged && cam.name == "CameraTileMap") { staged = false; stage?.After(cam); Veil(cam); }
             int id = cam.GetInstanceID();
             if (!saved.TryGetValue(id, out var s)) return;
@@ -627,7 +634,7 @@ namespace FF6TwoDHD
                 {
                     var r = nearby[i].r; var b = r.sprite.bounds; var c = b.center; var e = b.extents; var t = r.transform;
                     Vector3 lo = Back(t.TransformPoint(new Vector3(c.x, c.y - e.y, 0f))), hi = Back(t.TransformPoint(new Vector3(c.x, c.y + e.y, 0f))); float tall = hi.z - lo.z, wide = e.x * Mathf.Abs(t.lossyScale.x); int k = i * 8;
-                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
+                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : signs.Contains(r.GetInstanceID()) ? -.25f : e.y > 18.5f ? 24.5f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
                 }
                 if (world.Parts != null) { int hide = world.Parts.Look(OnMap); if (hide >= 0) fx.SetParts(hide); }
                 var toPicture = GL.GetGPUProjectionMatrix(cam.projectionMatrix, true) * view * place;
@@ -798,6 +805,7 @@ namespace FF6TwoDHD
             Part("player", () => { if (player != null) b.AppendLine($"player pos {player.transform.position}"); });
             Part("height", () => { if (player == null || world == null || !world.Ready) return; var q = player.transform.position; float x = q.x - world.Sx + world.W * 0.5f, y = world.H * 0.5f - q.y + world.Sy; b.AppendLine($"on the 3D map at {x:F1},{y:F1}, tile {(int)MathF.Floor(x / 16f)},{(int)MathF.Floor(y / 16f)}, {(q.z < UpperZ || world.TryUpper ? "upper" : "ground")} level, height and north {HeightOf(player.transform, playerSprite != null ? playerSprite.transform.position : q)}, camera {lift:F1} {liftNorth:F1}, camera follows {(leadRoot == null ? "nobody" : leadMine ? "the player" : leadRoot.name)}, table {(world.Land != null)}"); });
             Part("parts", () => { if (world != null && world.Ready && world.Parts != null) b.AppendLine("parts: " + world.Parts.Report(OnMap)); });
+            Part("march", () => march?.Report(b));
             Part("scene", () => { if (stage != null) stage.Report(b, Vector3.zero); });
             Part("sprite", () => { if (playerSprite != null) b.AppendLine($"player sprite size {playerSprite.bounds.size} layer {playerSprite.gameObject.layer} sorting '{playerSprite.sortingLayerName}' {playerSprite.sortingOrder} shader '{playerSprite.sharedMaterial.shader.name}'"); });
             Part("standing", () =>

@@ -26,6 +26,7 @@ cbuffer S : register(b1) { float4x4 LightVP; };
 TextureCubeArray<float> Shade : register(t6); Texture2D Scene : register(t1); Texture2D<float> Depth : register(t0); Texture2D Sprites : register(t3); Texture2D GlowA : register(t4); Texture2D GlowB : register(t5); Texture2D Depth4 : register(t2); Texture2D<float> MoonS : register(t7); Texture2DArray<float> SkyS : register(t8);
 SamplerComparisonState Cmp : register(s0); SamplerState Lin : register(s1); SamplerState Pt : register(s2);
 static const float FAR = 320;
+#define WIDE (OUT && !FIGHT ? Pane[1].z : 0)                     // above 0: a wide plain in a snowstorm, and how deep the air is there
 #define NEAR (OUT ? 4.6 : 1.6)
 #define SUNNY (HOME ? saturate(PaneH.z) : 0)                   // in a house: 1 = it is day outside
 #define MURK (HOME ? saturate(PaneH.z - 1) : 0)                // and 1 = that day is dull and foggy
@@ -225,6 +226,16 @@ float3 fog(float3 c, float3 dir, float t, float2 px)
     float3 q2 = Eye.xyz + dir * min(t, Count.z + 520); float3 air = float3(.098, .096, .104) * (.50 + 1.0 * fbm(float3(q2.xy * float2(.0042, .0070) + Eye.w * float2(-.022, .004), Eye.w * .012), 2));      // seen from above it is a slow sea of clouds, and what lies below can still be guessed
     return lerp(air, c, exp(-min(thick, 2.3))) + fire * 1e-6;
 }
+// A camera that looks across the land instead of down on it (see "view" in worlds/maps.txt) sees the sky: violet over the horizon, deep blue above, thin clouds and a few stars.  The air is clear then, so that one can look far.
+static float LOW = 0; float low() { return OUT && !FIGHT ? saturate((.58 + mul(VP, float4(0, 0, 1, 0)).w) / .30) : 0; }
+float3 sky(float3 d)
+{
+    float h = d.z / max(length(d.xy), .01); float3 c = lerp(float3(.040, .026, .070), float3(.0155, .0160, .058), smoothstep(-.02, .13, h)); c = lerp(c, float3(.0040, .0080, .034), smoothstep(.08, .36, h));
+    float2 q = d.xy / max(d.y, .1) / max(h + .22, .1); float veil = fbm(float3(q.x * 1.1 + Eye.w * .006, q.y * 2.6, 3), 3) * .65 + .35 * fbm(float3(q.x * 4 + Eye.w * .010, q.y * 9, 8), 2); veil = smoothstep(.46, .78, veil) * smoothstep(-.02, .06, h);
+    float2 g = float2(atan2(d.x, d.y), h) * 150, id = floor(g); float3 r = float3(hash(float3(id, 1)), hash(float3(id, 2)), hash(float3(id, 3))); float2 e = g - id - .2 - .6 * r.xy; float star = r.z > .955 ? exp(-dot(e, e) * 90) * (.25 + 3 * (r.z - .955) / .045) * (.8 + .2 * sin(Eye.w * (1 + 3 * r.x) + r.y * 40)) : 0;
+    return c * (1 + .9 * veil) + float3(.012, .009, .019) * veil + float3(.62, .70, 1) * star * smoothstep(.05, .22, h) * (1 - veil) * .55;
+}
+float2 onPicture(float3 p) { float4 q = mul(VP, float4(p, 1)); return q.xy / q.w * float2(.5, -.5) + .5; }
 // people, haze and the cold beam on top of the lit cave. Alpha keeps the distance for the lens blur.
 float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
@@ -239,7 +250,11 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         float3 q = me < 0 ? p : Eye.xyz + dir * best; if (me >= 0) { t = best; float3 f = q - Who[me].xyz; f = floor(f) + .5; f.y = f.z * Look[me].y; q = Who[me].xyz + f; }      // one shade for each pixel of the drawing
         float3 face = lin(s.rgb / max(a, .02)); float3 fall = .50 * light(q + float3(0, -3, 0), normalize(float3(0, -.75, .65)), .55, me, 1); float top = max(fall.r, 1e-4), knee = .42; if (top > knee) { float t2 = knee + .38 * (1 - exp((knee - top) / .38)); fall = lerp(fall, float3(top, top, top) * float3(1, .62, .38), .45 * saturate((top - knee) / 1.2)) * t2 / top; }
         bool sign = me >= 0 && Look[me].w < 0 && Look[me].w > -.9; if (sign) t = Count.z;      // the game's "!" is always sharp and never dark
-        float3 lit = me >= 0 && Look[me].w < -2.5 ? face * (.95 + 1.65 * Who[me].w) : me >= 0 && Look[me].w < -1.5 ? face * alive() : me >= 0 && Look[me].w < 0 ? face * lerp(2.4, 1.1, EVE) * -Look[me].w : face * (fall + .028); c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
+        float3 lit = me >= 0 && Look[me].w < -2.5 ? face * (.95 + 1.65 * Who[me].w) : me >= 0 && Look[me].w < -1.5 ? face * alive() : me >= 0 && Look[me].w < 0 ? face * lerp(2.4, 1.1, EVE) * -Look[me].w : face * (fall + .028); [branch] if (me >= 0 && Look[me].w >= 0 && low() > 0)                                     // seen from low down people stand out against the snow or the sky, so the moon has to reach them: on the whole drawing a little, and brightly along the edges that look towards it
+        {
+            float2 m = normalize(float2(Moon.x, max(Moon.z, .3))) * 1.3; float edge = saturate(1 - Sprites.SampleLevel(Pt, onPicture(q + float3(m.x, 0, m.y)), 0).a * 1.2), high = saturate((q.z - Who[me].z) / max(Look[me].x, 1)); lit += (face * (.27 + .11 * high) + .012 * edge) * (1 + 2. * edge) * float3(.80, .92, 1.28) * (WIDE > 0 ? 1 : .55) * low();
+        }
+        c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
     }
     if (FIGHT)
     {
@@ -249,6 +264,17 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         return float4(c + sun(float3(.46, .70, .96)) * glow * t * .70 / 18 * .00020, t);
     }
     [branch] if (GLOOM > 0) return float4(fog(c, dir, t, sp.xy), t);
+    [branch] if (OUT && low() > 0)
+    {
+        float k = low(), far = d > 0 ? exp(-max(t - Count.z - lerp(20, 230, k), 0) / lerp(330, WIDE > 0 ? WIDE : 1500, k)) : 0; float3 air = lerp(float3(.020, .030, .058), d > 0 ? sky(float3(dir.xy, max(dir.z, 0))) * .62 : sky(dir), k);
+        c = lerp(air, c, far); [branch] if (WIDE > 0)                                                                                        // the storm drives loose snow over the plain, in long veils near the ground.  The plain climbs .02 to a unit (march_scene.py)
+        {
+            float s = .02 * dir.y - dir.z, over = Eye.z - .02 * Eye.y, t0 = max((over - 26) / max(s, 1e-4), 0), t1 = min(over / max(s, 1e-4), min(d > 0 ? t : 1e5, 2400)), veil = 0;
+            [branch] if (s > 1e-4 && t1 > t0) { float turn = hash(float3(sp.xy, 9)); [unroll] for (int m = 0; m < 8; m++) { float at = lerp(t0, t1, (m + turn) / 8); float3 q = Eye.xyz + dir * at; float up = over - s * at; veil += exp(-up / 7) * smoothstep(.44, .80, fbm(float3(q.x * .011 - Eye.w * .95, q.y * .024 + Eye.w * .10, Eye.w * .22), 3)); }
+                c = lerp(c, float3(.050, .062, .108), .85 * (1 - exp(-veil / 8 * min(t1 - t0, 900) * .0105))); }
+        }
+        return float4(c, d > 0 ? t : 9000);
+    }
     if (OUT) return float4(lerp(lerp(float3(.020, .030, .058), lerp(float3(.150, .195, .300), float3(.34, .27, .29), saturate(.36 - dir.x * 1.5)), EVE), c, exp(-max(t - Count.z - 20, 0) / lerp(330, 420, EVE))), t);      // the haze in the valleys; towards the evening sun it is golden
     c = lerp(float3(.003, .004, .008), c, exp(-max(t - Count.z - (HOME ? 60 : 10), 0) / 210));
     float beam = 0; if (HOME) { [unroll] for (int m = 0; m < 16; m++) { float3 q = Eye.xyz + dir * (t * .80 + t * .20 * (m + hash(float3(sp.xy, m))) / 16); beam += panes(q) * (.65 + .6 * fbm(q * .06 + float3(0, 0, -Eye.w * .10), 1)); } return float4(c + lerp(lerp(float3(.42, .64, 1), float3(1.1, .86, .60), SUNNY), float3(.40, .41, .42), MURK) * beam * t * .20 / 16 * Moon.w * .00115, t); }
@@ -260,7 +286,6 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 struct IO { float4 p : SV_Position; float3 w : W; float3 n : N; nointerpolation float4 st : S; };
 IO vsIce(float3 p : POSITION, float4 n : NORMAL, float4 st : COLOR) { IO o; o.w = p; o.p = gone(n) ? float4(0, 0, -9, 1) : place(p); o.n = n.xyz; o.st = st; return o; }      // st: how milky it is, worn edge, a number of its own, height of the floor nearby
 bool upright() { return mul(VP, float4(0, 0, 1, 0)).y > 0; }
-float2 onPicture(float3 p) { float4 q = mul(VP, float4(p, 1)); return q.xy / q.w * float2(.5, -.5) + .5; }
 float psIceDeep(IO i, bool front : SV_IsFrontFace) : SV_Target                                                                               // the far side minus the near side, as far as no rock is in between
 {
     float2 uv = i.p.xy * Size.xy; float z = Depth.SampleLevel(Pt, uv, 0), t = length(i.w - Eye.xyz); if (z > 0) t = min(t, length(there(uv, z) - Eye.xyz)); t -= Count.z; return front == upright() ? t : -t;
@@ -329,19 +354,20 @@ float4 psBlurY(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { retu
 
 // the place in the picture, counted from the top as people see it. Unity keeps its pictures upside down in memory, the test program can do both.
 float2 seen(float2 uv) { return float2(uv.x, mul(VP, float4(0, 0, 1, 0)).y > 0 ? uv.y : 1 - uv.y); }
-float coc(float t) { if (FIGHT) return saturate((abs(t - Count.z) - Lens.x) / Lens.y) * (t > Count.z ? 1 : .8); return t > Count.z ? saturate((t - Count.z - 34) / 130) : saturate((Count.z - t - 62) / 95); }
+float coc(float t) { if (FIGHT) return saturate((abs(t - Count.z) - Lens.x) / Lens.y) * (t > Count.z ? 1 : .8); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW)) / lerp(130, 1500, LOW)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62) / lerp(95, 260, LOW)); }
 float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
-    float4 m = Scene.SampleLevel(Pt, uv, 0); float big = 15 * Size.w / 1080, k = coc(m.a) * big; float3 c = m.rgb; float w = 1;
+    LOW = low(); float4 m = Scene.SampleLevel(Pt, uv, 0); float big = 15 * Size.w / 1080, k = coc(m.a) * big; float3 c = m.rgb; float w = 1;
     float most = k; [unroll] for (int e = 0; e < 8; e++) { float2 o = float2(cos(e * .7854), sin(e * .7854)) * big * (e & 1 ? .5 : 1); most = max(most, coc(Depth4.SampleLevel(Lin, uv + o * Size.xy, 0).a) * big); }      // anything blurred here or next to here?
+    float reach = LOW > 0 ? min(big, most + 1) : big;                                                                                        // from a low camera what is far away blurs only a little: all samples go where they count, or a lit window becomes a star instead of a dot
     [branch] if (most > .5) [loop] for (int i = 0; i < 40; i++)
     {
-        float r = sqrt((i + .5) / 40) * big, a = i * 2.39996; float4 q = Depth4.SampleLevel(Lin, uv + float2(cos(a), sin(a)) * r * Size.xy, 0); float kq = coc(q.a) * big, g = saturate((q.a < m.a - 4 ? kq : min(kq, k)) - r + 1); c += min(q.rgb, 8) * g; w += g;
+        float r = sqrt((i + .5) / 40) * reach, a = i * 2.39996; float4 q = Depth4.SampleLevel(Lin, uv + float2(cos(a), sin(a)) * r * Size.xy, 0); float kq = coc(q.a) * big, g = saturate((q.a < m.a - 4 ? kq : min(kq, k)) - r + 1); c += min(q.rgb, 8) * g; w += g;
     }
     c /= w; c += GlowA.SampleLevel(Lin, uv, 0).rgb * .62 + GlowB.SampleLevel(Lin, uv, 0).rgb * .85;
     if (OUT) [loop] for (int f = 0; f < 6; f++)                                                                                          // falling snow in six sheets, the near ones bigger, faster and softer
     {
-        float near = .55 + f * .27, big2 = Size.w / 1080; float2 cell = float2(105, 105) * near, at = seen(uv) * Size.zw / big2 + float2(Eye.x, -Eye.y * .67) * 4.5 * near; at += float2(26 * near * Eye.w + 14 * sin(Eye.w * .5 + f * 2 + at.y * .004), -62 * near * Eye.w); at.x += f * 517;
+        float near = .55 + f * .27, big2 = Size.w / 1080; float2 cell = float2(105, 105) * near, at = seen(uv) * Size.zw / big2 + float2(Eye.x, -Eye.y * .67 * lerp(1, .15, LOW)) * 4.5 * near; at += float2((WIDE > 0 ? -118 : 26) * near * Eye.w + 14 * sin(Eye.w * .5 + f * 2 + at.y * .004), -62 * near * Eye.w); at.x += f * 517;
         float2 id = floor(at / cell), in_ = at - id * cell; float3 h = float3(hash(float3(id, f)), hash(float3(id, f + 20)), hash(float3(id, f + 40))); float r = (.8 + 1.1 * h.z) * near * (f == 5 ? 2.6 : 1); float2 e = in_ - cell * (.2 + .6 * h.xy); float g = dot(e, e) / (r * r);
         [branch] if (g < 5 && h.z > .25) c += exp(-g) * (f == 5 ? .035 : .16) * (float3(.62, .74, .95) * .55 + GlowB.SampleLevel(Lin, uv, 0).rgb * 5);
     }

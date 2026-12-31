@@ -8,9 +8,13 @@
 
 An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster**. It replaces the flat maps with real 3D scenery, lamps, shadows, fog and lens blur, and keeps the original pixel characters.
 
-**This is an early work in progress. There is no ready-made download yet.** So far it covers the town of Narshe, its houses, its mine and the cliffs above it. Almost everywhere else you still see the original flat map, only tilted. The table below says exactly what is done and what was tried.
+**This is an early work in progress. There is no ready-made download yet.** So far it covers two scenes of the opening, the town of Narshe, its houses, its mine and the cliffs above it. Almost everywhere else you still see the original flat map, only tilted. The table below says exactly what is done and what was tried.
 
 ![The south gate of Narshe](docs/narshe_south_gate.jpg)
+| The opening: the ridge above the town | The opening: the march through the snow |
+|---|---|
+| ![A snowy ridge with a rope bridge, and Narshe with its lights in the valley behind it](docs/narshe_opening_ridge.jpg) | ![A wide plain in the snow, with the lights of Narshe ahead](docs/narshe_opening_march.jpg) |
+
 | The crossing | The west side | The high bridge | A way into the mine |
 |---|---|---|---|
 | ![The crossing](docs/narshe_crossing.jpg) | ![The west side](docs/narshe_west_side.jpg) | ![The high bridge](docs/narshe_high_bridge.jpg) | ![A way into the mine](docs/narshe_mine_door.jpg) |
@@ -96,6 +100,8 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 ## What works
 | Place | State |
 |---|---|
+| The opening: the ridge above the town (map 609) | Fully built in 3D: the snowy ridge, the rope bridge to the next crag, and Narshe with its lights in the valley below. The camera looks low across the valley, so mountains and sky are in view, and glides down to the three armours. They leave deep tracks and walk out behind the crest. Tried in the game: the whole opening from New Game on, with nothing skipped. One short scene in between, in Vector (map 178), is still flat |
+| The opening: the march through the snow (map 572) | Fully built in 3D: a wide plain with firs, rocks and marker poles in blowing snow. Narshe is a cluster of lights at first and grows until the armours are almost there. The armours and the names on the screen stay the game's own. Tried in the game from start to end, also switching the 3D view off and on during the march |
 | Narshe, the town | Fully built in 3D, with real heights. Tried in the game: opening scene, south gate, main street, north end, the stairs, the high bridge and all three ways into the mine. |
 | Narshe mine, the first part (map 317) | Fully built in 3D: stairs, bridges, chests that open, the floor that breaks under Terra. Tried in the game: both chests, random battles, saving, the story scene, and the exits to the town and to the next part of the mine, the hall of lights (map 320) |
 | Arvis's house (map 17) | Fully built in 3D: hall, fireplace room and bedroom, with moonlight through the windows and doors that open. Tried in the game: walking through all rooms, both doors, the scene with the guards at the front door, the way out of the back door into the town, and the scene in which Locke hears about Terra |
@@ -118,7 +124,7 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 | Changing places | Reading a 3D place takes a moment, for the town usually about half a second. The picture stays black until it is ready and then opens up, so the flat original no longer shows for a moment. Tried in the game: town, inn, mine, world map, a painted story picture, a fight, and loading saves |
 | Footprints | Whoever walks through snow outdoors leaves prints. The snow fills them in again after a minute and a half. Tried in the game on the cliffs and on the summit |
 | The two meetings with the frozen esper (maps 580 and 581) | The original shows a single painted picture behind the people. Here a 3D place stands behind them: the rail tunnel for the meeting in the mine, the snow field under the mountains for the one on the summit. People, flames and texts stay the game's own, but they throw shadows, and whoever flares up lights the ground around them. Both scenes were played in the game from beginning to end |
-| Other story scenes with one painted picture, such as the opening above the town (map 609) | Shown as the original draws them, not tilted |
+| Other story scenes with one painted picture | Shown as the original draws them, not tilted |
 | Everywhere else | The original flat map, tilted |
 | Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel, the mossy cave of the moogle battle, the snow field of the cliffs | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, back attacks, winning, losing, and switching the 3D view during a fight. The first boss fight with its three armours was only seen up to its first line of dialogue. The mossy cave also held through the whole moogle battle. In the crystal cave, random battles with three and four heroes were won too. On the snow field two fights were tried with Terra alone, but not to their end. Not tried: a boss fight to its end |
 | All other battle backgrounds | The original flat picture |
@@ -152,12 +158,14 @@ You need Windows, the game, and:
    export FF6_BLENDER="<path to blender.exe>"
    "$FF6_PYTHON" tools/extract_maps.py "$FF6_GAME/FINAL FANTASY VI_Data/StreamingAssets/aa" "$FF6_MAPS"
    ```
-3. Build the places, in the same window. The town, its upper end, the cliffs, the summit, the mine and the moogle cave take one to two minutes each, the rail mine, the esper's cave, the way out, the shaft, the hall of lights, the moogles' home, the loading place, the storeroom, the repair yard and the battlefields half a minute, a house a few seconds; together they write about 2.3 GB to `worlds/` and 4.5 GB of work files to `FF6_MAPS`:
+3. Build the places, in the same window. The town, its upper end, the cliffs, the summit, the ridge of the opening, the mine and the moogle cave take one to two minutes each, the rail mine, the esper's cave, the way out, the shaft, the hall of lights, the moogles' home, the loading place, the storeroom, the repair yard, the battlefields and the march half a minute, a house a few seconds; together they write about 2.7 GB to `worlds/` and 5.6 GB of work files to `FF6_MAPS`:
    ```bash
    bash target/town_build.sh
    PLACE=upper bash target/town_build.sh
    PLACE=cliffs bash target/town_build.sh
    PLACE=summit bash target/town_build.sh
+   PLACE=opening bash target/town_build.sh      # the ridge above the town
+   bash target/march_build.sh                   # the march through the snow
    bash target/mine_build.sh
    MINE=rail bash target/mine_build.sh
    MINE=esper bash target/mine_build.sh
@@ -174,7 +182,7 @@ You need Windows, the game, and:
    done
    bash target/battle_build.sh 09 10 11 18 19
    ```
-   Every line that starts with `CHECK` must say 0 or "none" after the colon. `CHECK walkway done` has no colon: it only counts what was looked at. The upper end of Narshe is the exception: it still lists the mine's rails, which lie on the ground, and 28 pairs of parts that touch, mostly supports and walls that stand in the rock or two parts of one building. For the cliffs and the summit the lists name what the ways are made of or what stands right beside them: steps, trodden snow, the bridge, the ice.
+   Every line that starts with `CHECK` must say 0 or "none" after the colon. `CHECK walkway done` has no colon: it only counts what was looked at. The upper end of Narshe is the exception: it still lists the mine's rails, which lie on the ground, and 28 pairs of parts that touch, mostly supports and walls that stand in the rock or two parts of one building. For the cliffs, the summit and the ridge the lists name what the ways are made of or what stands right beside them: steps, trodden snow, the bridge, the ice. Far below the ridge one fir touches a house and two more pairs of parts touch, too far away to be seen.
 4. Build the mod and copy it into the game, in PowerShell: `.\build.ps1 -GameDir "<your game folder>"`
 
 Back up your saves before you try a mod.
@@ -197,8 +205,8 @@ Settings are in `BepInEx\config\ff6.twodhd.test.cfg`. `TimeOfDay` there can keep
 ## How it works
 - The original game keeps running underneath: story, walking, battles and saving are its own. The mod only changes what is drawn.
 - `src/` is the mod. It tilts the camera, finds the player and the other people, and lifts them to the height of the 3D ground.
-- `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly. In a fight (`src/Battle.cs`) it draws the 3D place where the game would show its flat background picture. `src/Stage.cs` does the same for painted story scenes; `worlds/maps.txt` says which scene gets which battlefield.
-- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together; `upper_levels.py` and `upper_parts.py` hold what belongs to the upper end, and the pairs that begin with `cliffs_` and `summit_` what belongs to the cliffs and the summit. The `mine_` scripts do the same for the mine: `mine_levels.py` and `mine_parts.py` hold what belongs to its first part, `rail_levels.py` and `rail_parts.py` what belongs to the rail mine, and the pairs that begin with `esper_`, `wayout_`, `shaft_`, `trial_`, `den_`, `spur_`, `depot_` and `loop_` what belongs to the frozen esper's cave, the way out, the shaft, the hall of lights, the moogles' home, the loading place, the storeroom and the repair yard. `mine_kit.py`, `mine_ways.py`, `mine_yard.py` and `mine_ice.py` hold what several caves share: tools and lanterns, ways through the rock, the miners' yards, and crystals. `cave_scene.py` makes the moogle cave. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave, the rail tunnel and the mossy cave for fights, `plants.py` holds the moss, ferns and vines that grow there, and `battle_street.py` makes the street.
+- `native/` is a small Direct3D 11 renderer. It draws the 3D world just before the game draws its characters, so walls and bridges cover them correctly. In a fight (`src/Battle.cs`) it draws the 3D place where the game would show its flat background picture. `src/Stage.cs` does the same for painted story scenes; `worlds/maps.txt` says which scene gets which battlefield. `src/View.cs` gives a scene its own camera, and `src/March.cs` turns the flat picture of the opening's march into a walk across a real plain.
+- `target/` builds the maps in Blender. `town_levels.py` says what stands where, `town_kit.py` holds the building parts and `town_scene.py` puts them together; `upper_levels.py` and `upper_parts.py` hold what belongs to the upper end, and the pairs that begin with `cliffs_`, `summit_` and `opening_` what belongs to the cliffs, the summit and the ridge of the opening. `march_scene.py` builds the plain of the march. The `mine_` scripts do the same for the mine: `mine_levels.py` and `mine_parts.py` hold what belongs to its first part, `rail_levels.py` and `rail_parts.py` what belongs to the rail mine, and the pairs that begin with `esper_`, `wayout_`, `shaft_`, `trial_`, `den_`, `spur_`, `depot_` and `loop_` what belongs to the frozen esper's cave, the way out, the shaft, the hall of lights, the moogles' home, the loading place, the storeroom and the repair yard. `mine_kit.py`, `mine_ways.py`, `mine_yard.py` and `mine_ice.py` hold what several caves share: tools and lanterns, ways through the rock, the miners' yards, and crystals. `cave_scene.py` makes the moogle cave. `room_kit.py` holds the parts for rooms inside houses, and `arvis_plan.py` and `arvis_scene.py` make Arvis's house from them. `furniture.py` adds furniture, and `houses_plan.py` and `houses_scene.py` make the other 13 rooms. `battle_scene.py` makes the crystal cave, the rail tunnel and the mossy cave for fights, `plants.py` holds the moss, ferns and vines that grow there, and `battle_street.py` makes the street.
 - The build checks itself: nothing may stand where people walk, houses may not cut through each other, and it counts the tiles where scenery hides a person.
 - `tools/` reads map layouts from the installed game, holds the older way to build a map from its picture (`build_terrain.py`, no longer used), and helpers for testing.
 
