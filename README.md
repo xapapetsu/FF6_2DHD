@@ -27,7 +27,9 @@ An unofficial fan mod for the Steam version of **Final Fantasy VI Pixel Remaster
 |---|---|---|
 | ![A castle of dark stone with many round towers in a wide yellow desert](docs/figaro_castle.jpg) | ![The west wing with its bridge to the middle of the castle](docs/figaro_wing.jpg) | ![The castle half sunk, with fires on its walls and sand flowing in around it](docs/figaro_dive.jpg) |
 
-**Video:** [how the castle dives, planned with a rough model](docs/figaro_dive_plan.mp4). It shows how the castle is cut into sections: the wings drive in first, then everything sinks. The finished castle follows the same plan.
+**Video: how the castle dives, planned with a rough model.** It shows how the castle is cut into sections: the wings drive in first, then everything sinks. The finished castle follows the same plan.
+
+https://github.com/user-attachments/assets/cf893377-2ef4-4643-b115-829e8ac010fc
 
 | A door of the town, open, beside one of the winding machines |
 |---|
