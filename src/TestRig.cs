@@ -33,7 +33,7 @@ namespace FF6TwoDHD
         Terrain terrain;
         Footprints prints;
         /// <summary>A map drawn by our own renderer, with real lamps.</summary>
-        class World { public float W, H, Ox, Oy, Pitch, Fov, Tall; public System.Threading.Tasks.Task<int> Loading; public float[] Head = new float[7]; public bool Ready, Moved, TryUpper; public float Sx, Sy, GameW, GameH; public Heights Land; public Smoke Smoke; public Parts Parts; public View View; public Castle Castle; }
+        class World { public float W, H, Ox, Oy, Pitch, Fov, Tall; public System.Threading.Tasks.Task<int> Loading; public float[] Head = new float[7]; public bool Ready, Moved, TryUpper; public float Sx, Sy, GameW, GameH; public Heights Land; public Smoke Smoke; public Parts Parts; public View View; public Castle Castle; public Ride Ride; public float Base; }
         World world; readonly float[] people = new float[32 * 8]; readonly List<(float far, SpriteRenderer r)> nearby = new List<(float, SpriteRenderer)>(); readonly List<SpriteRenderer> faces = new List<SpriteRenderer>();
         bool Rebuilt => terrain != null || (world != null && world.Ready);
         readonly Battle battle = new Battle(); March march; bool marched; Stage stage; readonly List<MeshRenderer> paintings = new List<MeshRenderer>();       // stage: the 3D place behind a painted story scene
@@ -122,7 +122,7 @@ namespace FF6TwoDHD
             {
                 int n = world.Loading.IsFaulted ? 0 : world.Loading.Result; var h = world.Head;
                 if (n == 0) { Plugin.L.LogError("the 3D map file could not be read"); world = null; }
-                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; if (world.GameW > 0f && world.GameH > 0f) { world.Sx = (world.W - world.GameW) * 0.5f; world.Sy = (world.GameH - world.H) * 0.5f; } world.Ready = true; Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}, moved by {world.Sx:F0},{world.Sy:F0}."); }
+                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; if (world.GameW > 0f && world.GameH > 0f) { world.Sx = (world.W - world.GameW) * 0.5f; world.Sy = (world.GameH - world.H) * 0.5f; } world.Base = world.Sx; world.Ready = true; Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}, moved by {world.Sx:F0},{world.Sy:F0}."); }
             }
             if (march != null) { if (march.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; } march.Sharpen(tilt ? Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12) : 0); }
             if (stage != null && stage.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; }
@@ -223,7 +223,7 @@ namespace FF6TwoDHD
             if (file == null) return;
             if (walk) { if (GetFx() != null) { march = new March(fx, file, Terrain.LineFor(Plugin.TerrainDir.Value, mapId)); askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
             if (scene) { if (GetFx() != null) { stage = new Stage(fx, file, Terrain.LineFor(Plugin.TerrainDir.Value, mapId)); askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
-            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.View = View.For(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("view: " + e.Message); } try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } try { w.Castle = Castle.Load(Path.ChangeExtension(file, ".castle")); } catch (Exception e) { Plugin.L.LogError("castle: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head, 0, light)); world = w; askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
+            if (file.EndsWith(".world")) { if (GetFx() != null) { var w = new World(); try { w.View = View.For(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("view: " + e.Message); } try { w.Ride = Ride.For(Plugin.TerrainDir.Value, mapId); } catch (Exception e) { Plugin.L.LogError("ride: " + e.Message); } try { w.Land = Heights.Load(Path.ChangeExtension(file, ".heights")); } catch (Exception e) { Plugin.L.LogError("heights: " + e.Message); } try { w.Smoke = Smoke.Load(Path.ChangeExtension(file, ".smoke")); } catch (Exception e) { Plugin.L.LogError("smoke: " + e.Message); } try { w.Parts = Parts.Load(Path.ChangeExtension(file, ".parts")); } catch (Exception e) { Plugin.L.LogError("parts: " + e.Message); } try { w.Castle = Castle.Load(Path.ChangeExtension(file, ".castle")); } catch (Exception e) { Plugin.L.LogError("castle: " + e.Message); } if (attempt == "") GameSize(fm, w); w.Loading = System.Threading.Tasks.Task.Run(() => fx.LoadWorld(file, w.Head, 0, light)); world = w; askedAt = Time.unscaledTime; if (tilt) veil = 1f; } return; }
             try
             {
                 terrain = new Terrain(file, gameMat, 0);
@@ -303,19 +303,19 @@ namespace FF6TwoDHD
             if (world.Castle != null) n = world.Castle.Fires(smokes, q => new Vector2(q.x - world.Ox, world.Oy - q.y)); GetFx()?.Smoke(smokes, n);
         }
 
-        readonly Dictionary<int, (float up, bool front)> seats = new Dictionary<int, (float, bool)>();
+        readonly Dictionary<int, (float up, bool front)> seats = new Dictionary<int, (float, bool)>(); readonly HashSet<int> mounts = new HashSet<int>(); const float Tallest = 18.5f;      // the machines are taller than that, the birds are not
 
         /// <summary>
         /// The game draws a rider a little higher than the mount. That means "up in the saddle" and not "farther north", or the rider would stand behind the machine.
         /// </summary>
         void FindSeats()
         {
-            seats.Clear(); if (crowd.Riders.Count == 0) return;
+            seats.Clear(); mounts.Clear(); if (crowd.Riders.Count == 0) return;
             foreach (var (t, shadow, _, r) in crowd.There)
             {
                 if (shadow || !crowd.Riders.TryGetValue(r.GetInstanceID(), out var seat) || seat == null) continue;
                 foreach (var (m, dark, _, q) in crowd.There)
-                    if (!dark && m.parent == seat) { var a = t.position; var b = m.position; seats[r.GetInstanceID()] = (Mathf.Clamp(a.y - b.y, 0f, 40f), a.z <= b.z); break; }
+                    if (!dark && m.parent == seat) { var a = t.position; var b = m.position; seats[r.GetInstanceID()] = (Mathf.Clamp(a.y - b.y, 0f, 40f), a.z <= b.z); mounts.Add(q.GetInstanceID()); if (world != null && world.Ride != null && q.sprite != null && q.sprite.bounds.extents.y <= Tallest && !gone.Contains(q.GetInstanceID())) world.Ride.Bird(); break; }
             }
         }
 
@@ -364,7 +364,7 @@ namespace FF6TwoDHD
             foreach (var (t, shadow, root, r) in crowd.There)
             {
                 if (shadow) continue; if (world != null && world.Ready && IsSave(r)) { gone.Add(r.GetInstanceID()); savePoints.Add((t.position, t.position.z < UpperZ)); continue; }
-                if (world != null && world.Ready && world.View != null && world.View.Waits(root)) { gone.Add(r.GetInstanceID()); continue; } if (world != null && world.Ready && world.Castle != null && world.Castle.Is(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || crowd.Signs.Contains(r.GetInstanceID()) || crowd.Riders.ContainsKey(r.GetInstanceID())) continue;
+                if (world != null && world.Ready && (world.View != null && world.View.Waits(root) || world.Ride != null && world.Ride.Beyond((root == null ? t : root).position.y - c.y))) { gone.Add(r.GetInstanceID()); continue; }      /* asked for the feet, so that a bird and its rider always stay together */ if (world != null && world.Ready && world.Castle != null && world.Castle.Is(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || crowd.Signs.Contains(r.GetInstanceID()) || crowd.Riders.ContainsKey(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
@@ -417,6 +417,7 @@ namespace FF6TwoDHD
                 if (saved.ContainsKey(id)) return;
                 saved[id] = new Saved { sort = cam.transparencySortMode, axis = cam.transparencySortAxis, mask = cam.cullingMask, terrain = land };
 
+                if (own && world.Ride != null) { if (fieldMain == null) FindFieldMain(); if (fieldMain != null) { world.Ride.Go(fieldMap != null ? fieldMap.fieldController : null, cam.transform.position.x + fieldMain.transform.position.x - world.Base + world.W * 0.5f); world.Sx = world.Base - world.Ride.At; } }      // the land moves, and with it the place where everybody is on the map
                 View away = own && world.View != null && world.View.Moves ? world.View : null; if (away != null && fieldMain == null) FindFieldMain(); if (fieldMain == null) away = null;
                 if (away != null) { away.Look(OnMap(cam.transform.position + fieldMain.transform.position).y / Tile - 0.5f); world.Pitch = away.Pitch; world.Tall = away.Tall; }
                 float wide = 0f; Vector3 wideAt = default; if (own && world.Castle != null && away != null) { wide = world.Castle.Away(out wideAt, out float wp, out float wt); world.Pitch = Mathf.Lerp(world.Pitch, wp, wide); world.Tall = Mathf.Lerp(world.Tall, wt, wide); }
@@ -558,7 +559,7 @@ namespace FF6TwoDHD
             if (world == null || !world.Ready || fieldMain == null) return default; int id = root.GetInstanceID(); if (airs.TryGetValue(id, out var a)) return a;
             var q = root.position; float hop = Steps.Up(id); a = (0f, -hop, hop);
             if (world.Parts != null && world.Parts.HasFalls && world.Parts.Drops(OnMap(q), () => root.GetComponent<Last.Entity.Field.FieldEntity>()?.GetCurrentAnimKey(), out float south, out float up)) a = (0f, -south, up);
-            else if (root != player.transform) { var late = Steps.Behind(id, new Vector2(q.x, q.y - hop)); a.east = late.x; a.north += late.y; }
+            else if (root != player.transform) { var late = Steps.Behind(id, new Vector2(q.x, q.y - hop)); a.east = late.x; a.north += late.y; } if (world.Ride != null) { var apart = world.Ride.Spread(q.x + a.east - world.Base + world.W * 0.5f, world.H * 0.5f - q.y - a.north - hop + world.Sy); a.east += apart.x; a.north += apart.y; }
             airs[id] = a; return a;
         }
 
@@ -678,7 +679,7 @@ namespace FF6TwoDHD
                 {
                     var r = nearby[i].r; var b = r.sprite.bounds; var c = b.center; var e = b.extents; var t = r.transform;
                     Vector3 lo = Back(t.TransformPoint(new Vector3(c.x, c.y - e.y, 0f))), hi = Back(t.TransformPoint(new Vector3(c.x, c.y + e.y, 0f))); float tall = hi.z - lo.z, wide = e.x * Mathf.Abs(t.lossyScale.x); int k = i * 8;
-                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = lying.Contains(r.GetInstanceID()) ? 0.3f : Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : crowd.Signs.Contains(r.GetInstanceID()) ? -.25f : e.y > 18.5f ? 24.5f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
+                    people[k] = lo.x; people[k + 1] = lo.y; people[k + 2] = lo.z; people[k + 3] = lying.Contains(r.GetInstanceID()) ? 0.3f : Mathf.Min(wide, 9f); people[k + 4] = tall; people[k + 5] = tall > 0.1f ? (hi.y - lo.y) / tall : 0f; people[k + 6] = wide; /* the last number also tells the add-on who leaves which prints: riders none, machines deep ones, birds claws */ people[k + 7] = stars.TryGetValue(r.GetInstanceID(), out int star) ? -2f - star : shining.Contains(r.GetInstanceID()) ? -2f : raised.Contains(r.gameObject) ? -1f : crowd.Signs.Contains(r.GetInstanceID()) ? -.25f : seats.ContainsKey(r.GetInstanceID()) ? 24.7f : e.y > Tallest ? 24.5f : mounts.Contains(r.GetInstanceID()) ? 24.1f : Mathf.Min(tall, 24f); if (star > 0) people[k + 3] = raised.Contains(r.gameObject) ? 1f : .06f;      // one alone is strong, a whole ring of them is not, and in the ring the game draws each of them twice. The drawings have empty edges: 32 wide, the person about 18
                 }
                 Trace();
                 if (world.Parts != null) foreach (var (at, open) in world.Parts.Open) if (n < 32) { int k = n++ * 8; people[k] = at.x - world.Ox; people[k + 1] = world.Oy - at.y + 6f; people[k + 2] = at.z + 20f; people[k + 3] = open * 0.55f; people[k + 4] = people[k + 5] = 0f; people[k + 6] = -9f; people[k + 7] = -4f; }      // a warm light just inside an open door, which also falls on the snow in front of it
@@ -852,7 +853,7 @@ namespace FF6TwoDHD
             void Part(string name, Action a) { try { a(); } catch (Exception e) { b.AppendLine($"[{name} failed: {e.GetType().Name} {e.Message}]"); } }
 
             Part("screen", () => b.AppendLine($"screen {Screen.width}x{Screen.height}; colour space {QualitySettings.activeColorSpace}; camera hooks {hooked}, calls {preCalls}"));
-            Part("time", () => Cost.Report(b)); Part("people", () => b.AppendLine(crowd.Report() + $"\n  coloured sheets {sheets.Count}"));
+            Part("time", () => Cost.Report(b)); Part("footprints", () => b.AppendLine(fx.PrintTime())); Part("people", () => b.AppendLine(crowd.Report() + $"\n  coloured sheets {sheets.Count}"));
             Part("pipeline", () => { var rp = UnityEngine.Rendering.GraphicsSettings.renderPipelineAsset; b.AppendLine("pipeline: " + (rp == null ? "built-in" : rp.name)); });
             Part("cameras", () =>
             {

@@ -21,7 +21,7 @@ namespace FF6TwoDHD
         public float Pitch, Height, Tall, North, Far = 4f;
 
         /// <summary>Is this a word of maps.txt that this class understands? All others are about the light, see Story.</summary>
-        public static bool Knows(string word) => word == "view" || word == "shy" || word == "until" || word == "far" || word == "only";
+        public static bool Knows(string word) => word == "view" || word == "shy" || word == "until" || word == "far" || word == "only" || word == "ride";
 
         public static View For(string folder, int mapId)
         {

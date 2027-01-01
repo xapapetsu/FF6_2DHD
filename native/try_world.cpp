@@ -73,6 +73,20 @@ int main(int n, char** a)
         }
         fclose(f); printf("%d pictures, %.2f ms on the graphics card, slowest %.2f; %s\n", num, all / (num > 1 ? num - 1 : 1), most, msg); return 0;
     }
+    if (const char* ride = getenv("RIDE"))                                   // "pictures stepSeconds speed every": everybody rides east and the camera comes along; every n-th picture is kept, half as large, three bytes for each point
+    {
+        int num = 60, every = 1; float step = 1 / 30.f, speed = 110; sscanf(ride, "%d %f %f %d", &num, &step, &speed, &every); f = fopen(a[4], "wb"); std::vector<unsigned char> row(w / 2 * 3); double all = 0; float most = 0; std::vector<float> from; for (auto& q : cast) from.push_back(q.x);
+        for (size_t i = 0; i < cast.size(); i++) if (who[i * 8 + 7] > 20) who[i * 8 + 7] = 24.1f;
+        auto cost = (void (*)(float*))GetProcAddress(m, "WorldPrintTime"); float v[4]; D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 }; ID3D11Query* over; d->CreateQuery(&qd, &over); LARGE_INTEGER t0, t1, tf; QueryPerformanceFrequency(&tf); double whole = 0, longest = 0; int slow = 0;      // one picture after the other, as in the game
+        for (int k = 0; k < num; k++)
+        {
+            if (cost && k && k % 300 == 0) { cost(v); printf("prints after %.0f s: %.3f ms a picture, at most %.2f, %.0f of them; whole pictures %.2f ms, longest %.1f, over 16 ms: %d\n", k * step, v[1] / max(v[0], 1.f), v[2], v[3], whole / 300, longest, slow); whole = longest = slow = 0; } QueryPerformanceCounter(&t0);
+            const float go = k * step * speed; aim(fx + go, fy, fh); for (size_t i = 0; i < cast.size(); i++) { cast[i].x = from[i] + go; who[i * 8] = cast[i].x - hd[2]; } frame(4 + k * step); c->End(over); c->Flush(); while (c->GetData(over, 0, 0, 0) == S_FALSE) Sleep(0); QueryPerformanceCounter(&t1); { double l = (t1.QuadPart - t0.QuadPart) * 1000. / tf.QuadPart; whole += l; if (l > longest) longest = l; slow += l > 16; } st(msg, 512, &runs, &skips, &ms); if (k > 2) { all += ms; most = ms > most ? ms : most; } if (k % every) continue;
+            c->CopyResource(rb, col); if (FAILED(c->Map(rb, 0, D3D11_MAP_READ, 0, &mp))) return 1;
+            for (int y = 0; y < h / 2; y++) { int y0 = flip ? h - 1 - y * 2 : y * 2, y1 = flip ? y0 - 1 : y0 + 1; auto p0 = (unsigned char*)mp.pData + y0 * mp.RowPitch, p1 = (unsigned char*)mp.pData + y1 * mp.RowPitch; for (int x = 0; x < w / 2; x++) for (int j = 0; j < 3; j++) row[x * 3 + j] = (unsigned char)((p0[x * 8 + j] + p0[x * 8 + 4 + j] + p1[x * 8 + j] + p1[x * 8 + 4 + j] + 2) / 4); fwrite(row.data(), 1, row.size(), f); } c->Unmap(rb, 0);
+        }
+        fclose(f); printf("%d pictures, %.2f ms on the graphics card, slowest %.2f; %s\n", num, all / (num > 3 ? num - 3 : 1), most, msg); return 0;
+    }
     if (const char* film = getenv("TRY_FILM"))                               // "pictures stepSeconds left top width height": a short film of one part of the picture, without the other checks
     {
         int num = 1, L = 0, O = 0, W = w, H = h; float step = .1f; sscanf(film, "%d %f %d %d %d %d", &num, &step, &L, &O, &W, &H); f = fopen(a[4], "ab");
