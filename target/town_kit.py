@@ -242,7 +242,7 @@ def strongbox(x, y, z, shut, open_):                                            
             for i in range(3): h = .5+i*1.1; hw = D2*math.sqrt(max(1-((h-.1)/3.4)**2, 0))-.2; B((sd*(W2-.7), -(D2-.2), h+.25), (.4, hw, .55), WOOD, .5)
         for v in (-2*D2+.35, 0): B((0, v+(.1 if v else -.1), .35), (W2-.2, .5, .5), IRON, .9)
         B((0, -2*D2+.1, -.5), (1.35, .55, 1.5), BRASS, .7); B((0, -2*D2-.35, -.7), (.32, .3, .5), IRON, .1)
-    for p, turn in ((shut, 0.), (open_, -math.radians(102))): G.part = p; lid(turn); G.part = 0
+    for p, turn in ((shut, 0.), (open_, -math.radians(102)))[shut is None:]: G.part = p; lid(turn); G.part = 0                        # shut None: a box that always stands open
 def barrel(x, y, top=True):
     c = P(x, y, .2); H = 13.5; prof = lambda t: 4.3+1.*math.sin(math.pi*t); n = 14
     for j in range(n):                                                                                                                             # staves

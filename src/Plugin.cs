@@ -5,7 +5,7 @@ using BepInEx.Unity.IL2CPP;
 
 namespace FF6TwoDHD
 {
-    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.37.0")]
+    [BepInPlugin("ff6.twodhd.test", "FF6 2D-HD test", "0.38.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource L;

@@ -48,6 +48,13 @@
 259=Map_20051_12 | gloom
 260=Map_20051_13 | gloom | from 91 33
 261=Map_20051_14 | gloom
+435=Map_30621_1 | gloom | buried !2:80 | buried 2:169
+436=Map_30621_2 | gloom | buried !2:80 | buried 2:169
+437=Map_30621_3 | gloom | buried !2:80 | buried 2:169
+438=Map_30621_4 | gloom | buried !2:80 | buried 2:169
+439=Map_30621_5 | gloom | buried !2:80 | buried 2:169
+440=Map_30621_6 | gloom | buried !2:80 | buried 2:169
+441=Map_30621_7 | gloom | buried !2:80 | buried 2:169
 317=Map_30011_1
 318=Map_30011_2
 319=Map_30011_3

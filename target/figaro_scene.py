@@ -220,4 +220,4 @@ def landing():
         steps(a, b, 212, 252, 0, -30, 9); G.name('under'); e = 1936.6 if s > 0 else 2015.4; g = Face(P(e, 212, -30), P(e, 252, -30)) if s > 0 else Face(P(e, 252, -30), P(e, 212, -30)); blocks_(g, 0, 27, thick=3, span=lambda v: (0, 28) if s > 0 else (12, 40)); e = 1919 if s > 0 else 2033; g = Face(P(e, 252, -30), P(e, 212, -30)) if s > 0 else Face(P(e, 212, -30), P(e, 252, -30)); blocks_(g, 0, 27, thick=3); band(g, 27, 30, -4, 1, PALE, 10); wayout((a+b)/2, 252, -30, 7.6, 12)
     G.name('chest'); strongbox(1928, 184, 0, 1, 2); G.name('columns'); [drums(x, 182.6, 0, 66, 6.4) for x in (1945, 2007)]; lamps.extend([(P(1928, 262, 6), 1.2e4), (P(2024, 262, 6), 1.2e4)]); finish_(plan, [('terra_front', 123, 13, 0), ('locke_front', 121, 14, 0), ('locke_up', 123, 9, 0), ('terra_front', 126, 12, 0)], panes=[(1976, 170, 20, 7.4, 20)])
 
-globals()[plan.NAME]()
+if plan.NAME in globals(): globals()[plan.NAME]()                                                                          # the rooms of the cellar are in cellar_scene.py
