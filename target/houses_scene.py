@@ -70,7 +70,7 @@ def lesson():
 def inn():
     H = 62; up = [(75, 170), (108, 170), (111.5, 138), (159, 138), (162, 152), (174, 152), (177, 138), (224.5, 138), (228, 170), (293, 170)]; back(up, Z, H, 273, 257, plain=(1, 3, 5, 7), bare={2: [(13.5, 35.5)], 6: [(12.5, 33.5)], 8: [(12, 62)]}); floors([(77, 134, 226, 272), (226, 166, 290, 256)], Z, [(93, 115)], 2.4, 3.4)
     w = [north(a[0], b[0], a[1], Z) for a, b in zip(up, up[1:])]; G.name('timber'); corner_braces(w[2], H, 17, (1, 0)); corner_braces(w[6], H, 17, (0, 1)); corner_braces(w[0], H, 17, (1, 0)); corner_braces(w[8], H, 15, (0, 1))
-    for i, (x, y) in enumerate(((136, 139.8), (200, 139.8), (136, 206.8), (200, 206.8))): G.name('bed %d' % i); bed(x-9.2, y, x+9.2, y+35.8, Z)
+    for i, (x, y) in enumerate(((136, 139.8), (200, 139.8), (136, 206.8), (200, 206.8))): G.name('bed %d' % i); q = (x-9.2, y, x+9.2, y+35.8, Z); bed(*q, 3+2*i); tucked(*q, 4+2*i)      # empty, and with a guest in it
     fireplace(265, 188, Z, H, 18, 41, power=-4.8e4); G.name('mantel'); f = north(244.5, 285.5, 188, Z); [candle(f.p(u, 24, -3), h) for u, h in ((4, 5.), (38, 3.6))]; jar(f.p(9, 24, -3), 1.8, 5, PAVING, .9)
     G.name('table'); table(248, 207.5, Z, 5.6, laid=2); G.name('chair'); chair(248, 218.6, Z, math.pi, LINEN); G.name('stand'); f = north(161.6, 174.4, 241, Z); drawers(f, .4, 12.4, 12, 8.4); jar(f.p(4, 13.2, 4.5), 1.8, 5.4, LINEN, .9); candle(f.p(9.4, 13.2, 4.5), 3)
     G.name('lights'); sconce(w[0], 20, 36, 2.6e4); lamps_on(w[4], 6, 38, 4.0e4, True); sconce(w[8], 8.5, 38, 2.4e4)

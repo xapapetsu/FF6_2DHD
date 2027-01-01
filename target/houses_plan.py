@@ -7,7 +7,7 @@ def lesson(n): return dict(n=n, chests=[(6, 9)], blocked=[(13, 9)], seats={(12, 
 HOUSES = {
     'school':   dict(n=1, doors=[(22, 7), (13, 7), (7, 7)], narrow=tiles((22, 22, 7, 8), (13, 13, 7, 8), (7, 7, 7, 8))),
     'lesson1':  lesson(2), 'lesson2': lesson(3), 'lesson3': lesson(4),
-    'inn':      dict(n=5, doors=[(6, 18)], fires=[(16, 11)], up=tiles((5, 17, 9, 16)), stairs=[(96, 112, 272., 300.)], beds=tiles((8, 8, 10, 10), (12, 12, 10, 10), (8, 8, 13, 14), (12, 12, 13, 14)), narrow=tiles((6, 6, 17, 20), (7, 7, 9, 10), (9, 9, 9, 10), (11, 11, 9, 10), (13, 13, 9, 10), (7, 7, 13, 14), (9, 9, 13, 14), (11, 11, 13, 14), (13, 13, 13, 14))),
+    'inn':      dict(n=5, doors=[(6, 18)], fires=[(16, 11)], asleep=[(8, 10, 165), (12, 10, 165), (8, 14, 232), (12, 14, 232)], up=tiles((5, 17, 9, 16)), stairs=[(96, 112, 272., 300.)], beds=tiles((8, 8, 10, 10), (12, 12, 10, 10), (8, 8, 13, 14), (12, 12, 13, 14)), narrow=tiles((6, 6, 17, 20), (7, 7, 9, 10), (9, 9, 9, 10), (11, 11, 9, 10), (13, 13, 9, 10), (7, 7, 13, 14), (9, 9, 13, 14), (11, 11, 13, 14), (13, 13, 13, 14))),
     'weapons':  dict(n=6), 'relics': dict(n=8), 'items': dict(n=9), 'armour': dict(n=10, fires=[(11, 10)]),
     'smith':    dict(n=7, doors=[(8, 7)], beds={(7, 12), (7, 13)}, blocked=[(9, 11)], narrow=[(8, 7), (8, 8), (6, 12), (6, 13), (8, 12), (8, 13)]),
     'elder':    dict(n=11, doors=[(16, 14)], fires=[(11, 9)], up=tiles((15, 19, 10, 12)), stairs=[(256, 272, 208., 234.)], blocked=[(7, 10)], narrow=tiles((16, 16, 13, 16))),
@@ -26,6 +26,7 @@ LIES = (BEDS | HALF | (set(SEATS) & FREE))                                  # on
 SET = FREE-LIES-set(CHESTS)-set(LOCKED)-set(H.get('blocked', ())); NARROW = set(H.get('narrow', ())) | {(c+d, r) for c, r in CHESTS+LOCKED for d in (-1, 1)}
 _n = iter(range(1, 16, 2)); DOORS = [('door', c, r, k, k+1) for c, r in H.get('doors', []) for k in (next(_n),)]+[('chest', c, r, k, k+1) for c, r in CHESTS for k in (next(_n),)]+[('door', c, r-.5, k, k+1) for c, r in LOCKED for k in (next(_n),)]
 SMOKE = [((c*16+8, r*16+18), None, "the game's own fire: ours burns inside the fireplace") for c, r in H.get('fires', [])]
+ASLEEP = [('bed', c, r, 3+2*i, 4+2*i, y, UP+6.6, 18.) for i, (c, r, y) in enumerate(H.get('asleep', []))]      # guests who rest lie under the blanket: see arvis_plan.py
 _WALL = 'sills steps newels doors outside fireplace windows lights signs shelves boards timber stove cabinet arms'.split()+['stove 2']     # what hangs on a wall or is built into it
 TOGETHER = [{'walls', n} for n in _WALL]+[{'newels', 'steps'}, {'newels', 'sills'}, {'newels', 'landing'}, {'steps', 'landing'}, {'walls', 'landing'}, {'sills', 'landing'}, {'sills', 'steps'}, {'sills', 'doors'}, {'doors', 'outside'}, {'fireplace', 'fire'}, {'fireplace', 'mantel'}, {'fireplace', 'arms'}, {'fireplace', 'boards'}, {'desk', 'ontop'}, {'table 2', 'ontop'}, {'counter', 'wares'}, {'counter', 'roses'}, {'shelves', 'wares'}, {'timber', 'lights'}, {'timber', 'signs'}, {'timber', 'boards'}, {'timber', 'shelves'}, {'sills', 'mats'}, {'crates', 'lamp'}]
 def ramp(v, a, za, b, zb): t = min(max((v-a)/(b-a), 0), 1); return za+(zb-za)*t

@@ -122,7 +122,7 @@ namespace FF6TwoDHD
             {
                 int n = world.Loading.IsFaulted ? 0 : world.Loading.Result; var h = world.Head;
                 if (n == 0) { Plugin.L.LogError("the 3D map file could not be read"); world = null; }
-                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; if (world.GameW > 0f && world.GameH > 0f) { world.Sx = (world.W - world.GameW) * 0.5f; world.Sy = (world.GameH - world.H) * 0.5f; } world.Base = world.Sx; world.Ready = true; Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}, moved by {world.Sx:F0},{world.Sy:F0}."); }
+                else { world.W = h[0]; world.H = h[1]; world.Ox = h[2]; world.Oy = h[3]; world.Pitch = h[4]; world.Fov = h[5]; world.Tall = h[6]; if (world.GameW > 0f && world.GameH > 0f) { var from = world.Parts?.From ?? default; world.Sx = (world.W - world.GameW) * 0.5f - from.x; world.Sy = (world.GameH - world.H) * 0.5f + from.y; } world.Base = world.Sx; world.Ready = true; Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); liftSet = false; announced = false; fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; Plugin.L.LogInfo($"3D map ready: {n} triangles, {h[0]}x{h[1]}, {(world.Land == null ? "flat" : "with heights")}, moved by {world.Sx:F0},{world.Sy:F0}."); }
             }
             if (march != null) { if (march.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; } march.Sharpen(tilt ? Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12) : 0); }
             if (stage != null && stage.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; }
@@ -247,7 +247,7 @@ namespace FF6TwoDHD
             if (sheet != null && sheet.gameObject.activeInHierarchy) return; sheet = null; foreach (var q in sheets) if (q != null && q.gameObject.activeInHierarchy) { sheet = q; break; }
         }
 
-        /// <summary>The game leaves out empty tiles at the edge of a map and puts the middle of what is left at 0,0. The 3D map has all tiles, so it has to be moved by half the difference.</summary>
+        /// <summary>The game leaves out empty tiles at the edge of a map and puts the middle of what is left at 0,0. The 3D map has all tiles, so it has to be moved by half the difference, and further when the tiles that are left begin in the middle of the sheet (Parts.From).</summary>
         [HideFromIl2Cpp] void GameSize(FieldMap fm, World w)
         {
             try
@@ -529,11 +529,11 @@ namespace FF6TwoDHD
                 float foot = feet; if (Sparkles(r)) { foot += r.sprite.pivot.y / r.sprite.pixelsPerUnit + 2f; t.gameObject.layer = 0; raised.Add(t.gameObject); }      // the layer of the smoke is not drawn: see RaiseSmoke
                 float slid = Falling(t, p); var at = slid > 0f ? GroundAt(p.x + fieldMain.transform.position.x, p.y + fieldMain.transform.position.y + slid, p.z < UpperZ) : HeightOf(root, p); if (slid > 0f) at.up -= Parts.Drop(slid); if (air.up > 1f) { aloft.Add((new Vector3(p.x, p.y + at.north, at.up), r.sprite.bounds.extents.x)); at.up += air.up; }
                 t.position = new Vector3(p.x, p.y + slid + at.north - Plugin.FeetSouth.Value, GroundZ - at.up - foot * stretch) - fwd * (order + before + Plugin.SpriteLift.Value) + south * Vector3.up * (seated * stretch);
-                if (beds && root != null)                                      // whoever rests on a bed lies down in it
+                if (beds && root != null)                                      // whoever steps onto a bed lies down in it
                 {
                     var m = OnMap(p + fieldMain.transform.position); float lie = world.Parts.Lying(root.GetInstanceID(), m, out var bed, out float back); if (lie <= 0f) continue; lying.Add(r.GetInstanceID()); if (lie >= 1f && !noSleep) try { CloseEyes(r); } catch (Exception e) { noSleep = true; Plugin.L.LogError("closed eyes: " + e.Message); }
                     float tall = Mathf.Lerp(stretch, 1f, lie); var k = t.localScale; t.localScale = new Vector3(k.x, k.y / stretch * tall, k.z); t.rotation = Quaternion.Euler(Mathf.Lerp(lean - 90f, -back, lie), 0f, 0f);
-                    t.position = Vector3.Lerp(t.position, new Vector3(p.x + bed.x - m.x, p.y + m.y - bed.y, GroundZ - bed.z) + t.rotation * Vector3.up * (foot * tall), lie);
+                    t.position = Vector3.Lerp(t.position, new Vector3(p.x + bed.x - m.x, p.y + m.y - bed.y, GroundZ - bed.z) + t.rotation * Vector3.up * (foot * tall), lie) + new Vector3(0f, 0f, -5f * Mathf.Sin(lie * Mathf.PI));      // over the edge, not through it
                 }
             }
         }

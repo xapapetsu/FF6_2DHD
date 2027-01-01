@@ -20,7 +20,10 @@ namespace FF6TwoDHD
     /// "swing part x y, hinge x y z, degrees, seconds, reach" is a door outside that turns on its hinge while the game's own door at x y stands open, and closes behind whoever came out of the house. All doors
     /// of a town can be the same part: only what is not further from the hinge than its reach turns with it. "spin part x y z, axis x y z, degrees a second, reach" is a wheel that never stops, "chain part x y z, way x y z, units a second, reach"
     /// a chain that runs for ever: its links are as far apart as the way is long. The renderer moves sixteen things at a time, so a map can have more wheels than that: only those near the player turn.
+    /// "pump part x y z, east south up, seconds, phase (0 to 1), reach" goes back and forth that far, "sway part x y z, axis x y z, degrees, seconds, reach" is a needle that trembles to both sides. "rush x y, arrival x y, seconds": all machinery runs
+    /// faster while somebody stands at x y, and when the map begins with the player at the second place it is still fast and calms down in that time. The pose * in a pull line means: anybody but the player, whatever they do there.
     /// "fall x, from y, to y, height, speed (units a second), pose": the flat game shows a fall as a slide down the map from one y to the other; in 3D whoever does that in this pose drops from the height onto the second place.
+    /// "from column row": the game cuts this map out of a larger sheet and this is the first tile it uses, such as for the rooms of Figaro Castle.
     /// "glow x y size" names a drawing that glows from inside, such as the frozen esper. "light name colour" names drawings that wander about and shine on everything near them: colour 1 is pale, 2 is golden.
     /// </summary>
     public sealed class Parts
@@ -28,15 +31,17 @@ namespace FF6TwoDHD
         sealed class Part { public bool Chest, Door, Gate; public string Name; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
         readonly List<Part> parts = new List<Part>(); float next; int sent = -1, sorted = -1; bool gates; readonly List<(float X, float Y, string Size)> glows = new List<(float, float, string)>(); readonly List<(string Name, int Colour)> lights = new List<(string, int)>();
 
-        sealed class Mover { public int Part; public bool Pull, Swing, Spin, Chain, Met, On; public Vector2 At; public Vector3 Pivot, Axis, Shift; public float Angle, Seconds, T, Reach, Until, Far; public string Pose; public Moving Moving; public Person Who; }
+        sealed class Mover { public int Part; public bool Pull, Swing, Spin, Chain, Pump, Sway, Met, On; public Vector2 At; public Vector3 Pivot, Axis, Shift; public float Angle, Seconds, T, Reach, Until, Far, Phase; public string Pose; public Moving Moving; public Person Who; }
         sealed class Fall { public float X, From, To, Height, Speed, Y, T; public string Pose; public int Frame = -9; }
+        /// <summary>Where the part of the sheet begins that the game uses as this map, in its own pixels.</summary>
+        public Vector2 From;
         readonly List<Fall> falls = new List<Fall>(); public bool HasFalls => falls.Count > 0;
         readonly List<Moving> tiles = new List<Moving>(); readonly List<Box> boxes = new List<Box>(); readonly List<(Person p, Transform t)> persons = new List<(Person, Transform)>(); int met = -1; float nextMeet;
-        sealed class Bed { public Vector2 At; public Vector3 Feet; public float Back, T, Since; public int Empty, Full, Who, Frame; public Vector2 Last; }
+        sealed class Bed { public Vector2 At; public Vector3 Feet; public float Back, T; public int Empty, Full, Who, Frame; }
         readonly List<Bed> beds = new List<Bed>(); readonly Dictionary<int, (int frame, Vector2 at)> beside = new Dictionary<int, (int, Vector2)>(); public bool HasBeds => beds.Count > 0;
         public const int Most = 16; readonly List<Mover> movers = new List<Mover>(); int fixedOnes; List<Mover> near = new List<Mover>(); readonly List<Mover> shown = new List<Mover>();
         /// <summary>The doors that stand open right now: the middle of the threshold on the original map, its height, and how far they are open. Light falls out of them.</summary>
-        public readonly List<(Vector3 at, float open)> Open = new List<(Vector3, float)>(); readonly float[] moves = new float[Most * 12]; float born = -1f, lastY = -1e9f; public bool HasMovers => movers.Count > 0;
+        public readonly List<(Vector3 at, float open)> Open = new List<(Vector3, float)>(); readonly float[] moves = new float[Most * 12]; float born = -1f, lastY = -1e9f, clock, haste; (Vector2 at, Vector2 arrival, float seconds)? rush; public bool HasMovers => movers.Count > 0;
 
         /// <summary>Null when nothing on the map can change.</summary>
         public static Parts Load(string file)
@@ -46,12 +51,19 @@ namespace FF6TwoDHD
             foreach (var line in File.ReadAllLines(file))
             {
                 var a = line.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue; if (a[0] == "glow" && a.Length == 4) { s.glows.Add((float.Parse(a[1], c), float.Parse(a[2], c), a[3])); continue; } if (a[0] == "light" && a.Length == 3) { s.lights.Add((a[1], int.Parse(a[2], c))); continue; }
+                if (a[0] == "from" && a.Length == 3) { s.From = new Vector2(float.Parse(a[1], c), float.Parse(a[2], c)) * 16f; continue; }
                 if (a[0] == "bed" && a.Length == 8) { s.beds.Add(new Bed { At = new Vector2(float.Parse(a[1], c), float.Parse(a[2], c)), Empty = int.Parse(a[3], c), Full = int.Parse(a[4], c), Feet = new Vector3(float.Parse(a[1], c), float.Parse(a[5], c), float.Parse(a[6], c)), Back = float.Parse(a[7], c) }); continue; }
                 if (a[0] == "slide" && a.Length == 8) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), 0f), Shift = new Vector3(float.Parse(a[4], c), -float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.right, Seconds = Mathf.Max(0.05f, float.Parse(a[7], c)) }); continue; }
                 if (a[0] == "pull" && a.Length == 15) { var f = new float[13]; for (int i = 1; i < 14; i++) f[i - 1] = float.Parse(a[i], c); s.movers.Add(new Mover { Part = (int)f[0], Pull = true, Pivot = new Vector3(f[1], f[2], f[3]), Axis = new Vector3(f[4], f[5], f[6]).normalized, Angle = f[7] * Mathf.Deg2Rad, Shift = new Vector3(f[8], -f[9], f[10]), At = new Vector2(f[11], f[12]), Pose = a[14], Seconds = 0.52f }); continue; }
                 if (a[0] == "swing" && a.Length == 10) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Swing = true, At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[4], c), float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.forward, Angle = float.Parse(a[7], c) * Mathf.Deg2Rad, Seconds = Mathf.Max(0.05f, float.Parse(a[8], c)), Reach = float.Parse(a[9], c) }); continue; }
                 if (a[0] == "spin" && a.Length == 10) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Spin = true, Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), float.Parse(a[4], c)), Axis = new Vector3(float.Parse(a[5], c), float.Parse(a[6], c), float.Parse(a[7], c)).normalized, Angle = float.Parse(a[8], c) * Mathf.Deg2Rad, Reach = float.Parse(a[9], c), Seconds = 1f }); continue; }
                 if (a[0] == "chain" && a.Length == 10) { var way = new Vector3(float.Parse(a[5], c), float.Parse(a[6], c), float.Parse(a[7], c)); s.movers.Add(new Mover { Part = int.Parse(a[1], c), Spin = true, Chain = true, Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), float.Parse(a[4], c)), Axis = Vector3.right, Shift = way, Angle = float.Parse(a[8], c) / way.magnitude, Reach = float.Parse(a[9], c), Seconds = 1f }); continue; }
+                if ((a[0] == "pump" || a[0] == "sway") && a.Length == 11)
+                {
+                    var f = new float[10]; for (int i = 1; i < 11; i++) f[i - 1] = float.Parse(a[i], c); var way = new Vector3(f[4], f[5], f[6]); bool pump = a[0] == "pump"; if (f[pump ? 7 : 8] <= 0f) throw new InvalidDataException(file + ": " + line);
+                    s.movers.Add(new Mover { Part = (int)f[0], Spin = true, Pump = pump, Sway = !pump, Pivot = new Vector3(f[1], f[2], f[3]), Axis = pump ? Vector3.right : way.normalized, Shift = pump ? new Vector3(way.x, -way.y, way.z) : Vector3.zero, Angle = pump ? 0f : f[7] * Mathf.Deg2Rad, Seconds = f[pump ? 7 : 8], Phase = pump ? f[8] : 0f, Reach = f[9] }); continue;
+                }
+                if (a[0] == "rush" && a.Length == 6) { s.rush = (new Vector2(float.Parse(a[1], c), float.Parse(a[2], c)), new Vector2(float.Parse(a[3], c), float.Parse(a[4], c)), Mathf.Max(0.1f, float.Parse(a[5], c))); continue; }
                 if (a[0] == "fall" && a.Length == 7) { s.falls.Add(new Fall { X = float.Parse(a[1], c), From = float.Parse(a[2], c), To = float.Parse(a[3], c), Height = float.Parse(a[4], c), Speed = float.Parse(a[5], c), Pose = a[6] }); continue; }
                 if (a.Length != (a[0] == "gate" ? 6 : 5) || (a[0] != "chest" && a[0] != "floor" && a[0] != "door" && a[0] != "gate")) throw new InvalidDataException(file + ": " + line);
                 var p = new Part { Chest = a[0] == "chest", Door = a[0] == "door", Gate = a[0] == "gate", Name = a[0] == "gate" ? a[5] : "", Done = a[0] == "gate", X = float.Parse(a[1], c), Y = float.Parse(a[2], c), Before = int.Parse(a[3], c), After = int.Parse(a[4], c) };
@@ -89,9 +101,15 @@ namespace FF6TwoDHD
             foreach (var m in movers)
             {
                 if (!m.Pull || m.On) continue;
-                foreach (var (p, t) in persons) { if (p == null || t == null) continue; var at = place(t.position); if (Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y - m.At.y) < 20f && (p.GetCurrentAnimKey() ?? "") == m.Pose) { m.Who = p; m.On = true; break; } }
+                foreach (var (p, t) in persons) { if (p == null || t == null) continue; var at = place(t.position); if (Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y - m.At.y) < (m.Pose == "*" ? 9f : 20f) && (m.Pose == "*" ? (at - player).sqrMagnitude > 16f : (p.GetCurrentAnimKey() ?? "") == m.Pose)) { m.Who = p; m.On = true; break; } }
             }
-            float step = Mathf.Min(Time.unscaledDeltaTime, 0.05f); Open.Clear(); bool north = player.y < lastY - 0.01f; lastY = player.y;
+            float step = Mathf.Min(Time.unscaledDeltaTime, 0.05f); Open.Clear(); float run = now;
+            if (rush != null)
+            {
+                var (there, arrival, calm) = rush.Value; if (begins) haste = (player - arrival).magnitude < 24f ? 1f : 0f; bool busy = false;
+                foreach (var (p, t) in persons) { if (p == null || t == null) continue; var at = place(t.position); if ((at - there).magnitude < 9f && (at - player).sqrMagnitude > 16f) { busy = true; break; } }
+                haste = Mathf.MoveTowards(haste, busy ? 1f : 0f, step / (busy ? 1.5f : calm)); clock += Time.unscaledDeltaTime * (1f + 2.5f * Soft(haste)); run = clock;
+            } bool north = player.y < lastY - 0.01f; lastY = player.y;
             foreach (var m in movers)
             {
                 if (m.Spin) continue;
@@ -110,7 +128,7 @@ namespace FF6TwoDHD
             count = shown.Count;
             for (int i = 0; i < count; i++)
             {
-                var m = shown[i]; float k = m.Spin ? 1f : m.Pull ? Swing(m.T) : Soft(m.T), turn = m.Angle * k; if (m.Chain) { k = m.Angle * now % 1f; turn = 0f; } else if (m.Spin) turn = m.Angle * (now % (Mathf.PI * 2f / Mathf.Max(0.01f, Mathf.Abs(m.Angle))));
+                var m = shown[i]; float k = m.Spin ? 1f : m.Pull ? Swing(m.T) : Soft(m.T), turn = m.Angle * k; if (m.Chain) { k = m.Angle * run % 1f; turn = 0f; } else if (m.Pump) { k = 0.5f - 0.5f * Mathf.Cos((run / m.Seconds + m.Phase) % 1f * Mathf.PI * 2f); turn = 0f; } else if (m.Sway) { float u = run * Mathf.PI * 2f / m.Seconds; turn = m.Angle * (0.7f * Mathf.Sin(u) + 0.3f * Mathf.Sin(u * 2.7f)); } else if (m.Spin) turn = m.Angle * (run % (Mathf.PI * 2f / Mathf.Max(0.01f, Mathf.Abs(m.Angle))));
                 int o = i * 12; var to = toFile(new Vector2(m.Pivot.x, m.Pivot.y)); moves[o] = to.x; moves[o + 1] = to.y; moves[o + 2] = m.Pivot.z; moves[o + 3] = m.Part + m.Reach * 0.001f; moves[o + 4] = m.Axis.x; moves[o + 5] = m.Axis.y; moves[o + 6] = m.Axis.z; moves[o + 7] = turn; moves[o + 8] = m.Shift.x * k; moves[o + 9] = m.Shift.y * k; moves[o + 10] = m.Shift.z * k; moves[o + 11] = m.Swing || m.Spin ? 1f : 0f;
             }
             for (int i = count; i < last; i++) Array.Clear(moves, i * 12, 12); int all = Math.Max(count, last); last = count; count = all;      // a place that is free again has to be handed over once more, empty
@@ -161,27 +179,28 @@ namespace FF6TwoDHD
             if (hide == sent) return -1; sent = hide; return hide;
         }
 
+        /// <summary>How far somebody has come from the floor beside a bed (0) onto it (1). The next place to stand is 16 away.</summary>
+        static float Into(Bed b, Vector2 at) => Mathf.Clamp01((14.5f - Mathf.Abs(at.x - b.At.x)) / 8.5f) * Mathf.Clamp01((14.5f - Mathf.Abs(at.y - b.At.y)) / 5.5f);
         static bool On(Bed b, Vector2 at) => Mathf.Abs(at.x - b.At.x) < 6f && Mathf.Abs(at.y - b.At.y) < 9f;
         /// <summary>Call once a picture before Lying, with everybody who is there. When a story scene swaps the sleeper for another drawing of the same person, that one goes on sleeping.</summary>
         public void Sleepers(List<(int who, Vector2 at)> there)
         {
-            foreach (var b in beds) { if (b.Who == 0 || there.Exists(g => g.who == b.Who)) continue; foreach (var g in there) if (On(b, g.at)) { b.Who = g.who; b.Last = g.at; break; } }
+            foreach (var b in beds) { if (b.Who == 0 || there.Exists(g => g.who == b.Who)) continue; foreach (var g in there) if (On(b, g.at)) { b.Who = g.who; break; } }
         }
 
         /// <summary>
-        /// The flat game puts a sleeper on the bed like anybody else and hides the body behind the blanket. Here whoever rests on a bed lies down in it, and gets up to walk away. 0: stands, 1: lies.
+        /// The flat game puts a sleeper on the bed like anybody else and hides the body behind the blanket. Here whoever steps over the edge of a bed climbs in and lies down in it, and gets up on the way out. 0: stands, 1: lies.
         /// Somebody who is already there when the picture appears lies at once. Call it once a picture for every person. feet: where the feet are then (original map, height), back: how steeply the back leans.
         /// </summary>
         public float Lying(int who, Vector2 at, out Vector3 feet, out float back)
         {
-            feet = default; back = 0f; float now = Time.unscaledTime; int frame = Time.frameCount;
+            feet = default; back = 0f; int frame = Time.frameCount;
             foreach (var b in beds)
             {
-                bool on = On(b, at);
-                if (on && b.Who == 0) { bool came = beside.TryGetValue(who, out var was) && frame - was.frame < 10 && (at - was.at).magnitude < 12f; b.Who = who; b.Last = at; b.Since = came ? now : now - 9f; b.T = came ? 0f : 1f; }
+                float into = Into(b, at); bool on = into > 0f;
+                if (on && b.Who == 0) { bool came = beside.TryGetValue(who, out var was) && frame - was.frame < 10 && (at - was.at).magnitude < 12f; b.Who = who; b.T = came ? 0f : into; }
                 if (!on) beside[who] = (frame, at); if (b.Who != who) { if (on && b.T >= 1f && Time.frameCount - b.Frame < 3) { feet = b.Feet; back = b.Back; return 1f; } continue; }      // for a moment both drawings of the same sleeper can be there
-                if ((at - b.Last).sqrMagnitude > 0.0025f) { b.Last = at; b.Since = now; }
-                if (b.Frame != frame) { b.Frame = frame; b.T = Mathf.MoveTowards(b.T, on && now - b.Since > 0.6f ? 1f : 0f, Mathf.Min(Time.unscaledDeltaTime, 0.05f) / 0.4f); }
+                if (b.Frame != frame) { b.Frame = frame; b.T = Mathf.MoveTowards(b.T, into, Mathf.Min(Time.unscaledDeltaTime, 0.05f) / 0.2f); }
                 if (b.T <= 0f) { if (!on) b.Who = 0; continue; }
                 feet = b.Feet; back = b.Back; return b.T * b.T * (3f - 2f * b.T);
             }
@@ -232,7 +251,7 @@ namespace FF6TwoDHD
             var t = "hidden now " + Convert.ToString(Math.Max(sent, 0), 2);
             foreach (var p in parts) t += $"\n  {(p.Chest ? "chest" : p.Door ? "door" : p.Gate ? "gate" : "floor")} {p.X},{p.Y} found {(p.Chest ? p.Box != null : p.Gate ? !p.Done : p.Moving != null)} changed {p.Done}";
             foreach (var b in beds) t += $"\n  bed at {b.At} person {b.Who:X} lies {b.T:F2}";
-            foreach (var m in movers) t += $"\n  {(m.Pull ? "pull" : m.Swing ? "swing" : m.Chain ? "chain" : m.Spin ? "spin" : "slide")} part {m.Part} at {m.At} found {(m.Pull ? m.Who != null : m.Moving != null)} on {m.On} moved {m.T:F2}"; t += $"\n  the game's list: {met} things, {tiles.Count} moving tiles, {boxes.Count} chests, {persons.Count} persons";
+            foreach (var m in movers) t += $"\n  {(m.Pull ? "pull" : m.Swing ? "swing" : m.Chain ? "chain" : m.Pump ? "pump" : m.Sway ? "sway" : m.Spin ? "spin" : "slide")} part {m.Part} at {m.At} found {(m.Pull ? m.Who != null : m.Moving != null)} on {m.On} moved {m.T:F2}"; t += $"\n  the game's list: {met} things, {tiles.Count} moving tiles, {boxes.Count} chests, {persons.Count} persons";
             if (movers.Count > 0) foreach (var p in UObject.FindObjectsOfType<Person>()) t += $"\n  game person at {place(p.transform.position)} '{p.GetCurrentAnimKey()}'";
             foreach (var b in UObject.FindObjectsOfType<Box>()) t += $"\n  game chest at {place(b.transform.position)} object {(b.Property == null ? -1 : b.Property.ObjectId)} open {b.isOpen}";
             foreach (var m in UObject.FindObjectsOfType<Moving>()) t += $"\n  game moving tiles at {place(m.transform.position)} raw {m.transform.position} object {(m.Property == null ? -1 : m.Property.ObjectId)} playing {m.IsPlaying} frame {m.GetElapsedFrame()} key '{m.GetCurrentAnimKey()}'";

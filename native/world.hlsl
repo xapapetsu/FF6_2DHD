@@ -23,12 +23,14 @@
 #define MURK 0.
 #define EVE 0.
 #define GLOOM 0.
+#define REGAL false
 #else
 #define DESERT false
 #define DUNES false
 #define RIDE false
 #define OUT (Count.w > .5 && Count.w < 1.5)                  // open sky instead of a cave
 #define HOME (Count.w > 1.5)                                 // a room in a house
+#define REGAL (HOME && PaneH.w > .5)                         // in the castle, see palace_kit.py
 #define FIGHT (More.y > .5)                                  // a battlefield: seen from low down and up close, brighter, with a lens of its own
 #define WIDE (OUT && !FIGHT ? Pane[1].z : 0)                     // above 0: a wide plain in a snowstorm, and how deep the air is there
 #define FORGE (OUT && !FIGHT && Pane[1].z < 0)                  // a city of iron at sunset, see vector_scene.py: burning sky, smog between the towers, metal that shines, sparks instead of snow.  Dust then holds the chimneys: where their smoke begins, and how wide it is
@@ -134,6 +136,14 @@ static const float3 DUNE[78] = {
     float3(.008,.026,.056), float3(.012,.046,.094), float3(.020,.074,.138), float3(.032,.108,.188), float3(.052,.148,.242), float3(.088,.200,.305),                           // 10 blue cloth
     float3(.078,.083,.093), float3(.120,.127,.140), float3(.172,.181,.197), float3(.235,.246,.264), float3(.310,.323,.343), float3(.405,.420,.440),                           // 11 steel
     float3(.004,.004,.006), float3(.007,.006,.009), float3(.010,.009,.013), float3(.014,.012,.017), float3(.019,.017,.022), float3(.026,.023,.029) };                         // 12 openings and joints
+// The rooms inside the castle: cut stone, slabs as brown as the sand, blue cloth, violet steel.  Everything else is as in other houses
+static const float3 ROYAL[36] = {
+    float3(.048,.040,.040), float3(.075,.063,.061), float3(.108,.092,.087), float3(.147,.127,.119), float3(.192,.168,.156), float3(.248,.221,.205),                           // stone: walls
+    float3(.098,.086,.081), float3(.145,.128,.119), float3(.198,.177,.164), float3(.258,.233,.216), float3(.322,.294,.274), float3(.400,.370,.346),                           // cobble: cut pale stone
+    float3(.030,.024,.034), float3(.052,.041,.057), float3(.080,.064,.085), float3(.116,.094,.120), float3(.160,.132,.163), float3(.220,.187,.222),                           // snow: the steel of the gates
+    float3(.008,.026,.056), float3(.012,.046,.094), float3(.020,.074,.138), float3(.032,.108,.188), float3(.052,.148,.242), float3(.088,.200,.305),                           // slate: blue cloth
+    float3(.075,.044,.028), float3(.108,.064,.040), float3(.146,.088,.055), float3(.188,.116,.073), float3(.234,.148,.095), float3(.290,.190,.126),                           // paving: slabs
+    float3(.050,.029,.025), float3(.077,.045,.038), float3(.108,.065,.055), float3(.143,.089,.076), float3(.182,.117,.100), float3(.230,.152,.131) };                         // brick: slabs and bricks deep below
 // every triangle says what it is made of (0-15) and to which movable part it belongs (1-15, 0 = always there).  Both share one signed byte, so the parts from 8 up arrive as negative numbers
 int code(float4 n) { int v = (int)round(n.w * 127); return v < 0 ? v + 256 : v; }
 int what(float4 n) { return FIGHT ? code(n) : code(n) & 15; }
@@ -166,6 +176,7 @@ float3 skin(float3 p, float4 st, int kind)
     bool leaf = FIGHT && kind > 18; float moss = 0; if (leaf) kind = 17; else if (FIGHT && kind > 16) { kind = 18 - kind; float worn = st.y > .496; moss = (st.y - .5 * worn) * 2; st.y = worn; }      // how much moss lies here shares a number with the worn edges
     float ground = st.w > .998 ? 0 : st.w * 255 - 120, sunk = st.w > .998 ? 1 : lerp(1, .03, saturate((ground - 16 - p.z) / 80));        // height of the floor nearby: in a cave the rock goes dark high above it and far below it
     float3 q = floor(p * 2) * .5 + .25; float v = fbm(q * .42, 3) * .62 + fbm(q * .07 + 31, 2) * .34 + st.x * .20 + st.y * .07 + st.z * .13;
+    [branch] if (REGAL) { int a = v < .44 ? 0 : min(1 + (int)((v - .44) / .085), 5), b = kind < 2 ? kind : kind == 5 ? 2 : kind == 6 ? 3 : kind == 9 ? 4 : kind == 12 ? 5 : -1; return (b < 0 ? RAMP[kind * 6 + a] : ROYAL[b * 6 + a]) * lerp(1, .20, saturate((p.z - ground - 62) / 34)); }      // higher halls: the dark begins further up
     if (kind == 5) v = .60 + fbm(q * float3(.10, .16, .3), 2) * .34 - .17 + (st.x - .5) * .16 + (hash(q) - .5) * .05;                                     // snow: broad, soft, a grain here and there
     int k = v < .44 ? 0 : min(1 + (int)((v - .44) / .085), 5); float3 c = RAMP[kind * 6 + k]; if (kind == 5 && hash(q * 1.7 + 3) > .9965) c = 1.5;
     if (kind == 0 && OUT) return c * lerp(lerp(float3(.86, .92, 1.18), float3(.72, .90, 1.08), EVE), float3(.76, .76, .79), GLOOM);
@@ -313,7 +324,7 @@ float panes(float3 p)
     float s = 0; [unroll] for (int i = 0; i < 2; i++)
     {
         float t = (Pane[i].y - p.y) / Moon.y; if (t <= 0 || Pane[i].w <= 0) continue; float2 q = (p + Moon.xyz * t).xz - Pane[i].xz, h = float2(Pane[i].w, i ? PaneH.y : PaneH.x); float e = .35 + t * .022;
-        float2 a = smoothstep(-e, e, h - abs(q)); float bars = smoothstep(.45 - e * .5, .45 + e, abs(q.x)) * smoothstep(.4 - e * .5, .4 + e, abs(abs(q.y) - h.y / 3)); s += a.x * a.y * lerp(bars, 1, saturate(e * .55 - .15));
+        float2 a = smoothstep(-e, e, h - abs(q)); float bars = smoothstep(.45 - e * .5, .45 + e, abs(q.x)) * smoothstep(.4 - e * .5, .4 + e, abs(abs(q.y) - h.y / 3)); s += a.x * a.y * (PaneH.w > 1.5 ? 1 : lerp(bars, 1, saturate(e * .55 - .15)));      // above 1.5: an open doorway, no bars
     }
     return s;
 }
@@ -458,6 +469,12 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL, float4 st : COLOR) : SV_P
         float3 v = normalize(Eye.xyz - i.w), r = reflect(-v, n), s = 0; float rough = .75 + .5 * fbm(floor(i.w * 2) * .19, 1), rim = pow(1 - saturate(dot(n, v)), 4);
         [branch] if (shine > .1) [loop] for (int a = 0; a < (int)Count.x; a++) { float3 d = Lamp[a].xyz - i.w; float r2 = dot(d, d), far = sqrt(r2); if (far > 190) continue; float g = saturate(dot(r, d / far)), e = Lamp[a].w / (4 * PI * PI * max(r2, 500)) * smoothstep(190, 120, far) * (pow(g, 9) * .5 + pow(g, 60) * 1.7); if (e > .004) s += (Live[a].z > .5 ? float3(1, .06, .025) : Live[a].y > .5 ? float3(1, .42, .13) : float3(1, .74, .44)) * min(e, 3) * dark(i.w, n, a, turn, 4); }
         return float4((c * l0 + shine * rough * (s * (.16 + .55 * i.st.y) + float3(.020, .017, .016) * rim)) * foot, 1);
+    }
+    [branch] if (REGAL && (kind == 3 || kind == 5 || kind == 8 || kind == 11))                                                              // metal in the castle: every lamp is drawn out into a streak on it, in the colour of the metal
+    {
+        float3 v = normalize(Eye.xyz - i.w), r = reflect(-v, n), s = 0; float rough = .75 + .5 * fbm(floor(i.w * 2) * .19, 1), rim = pow(1 - saturate(dot(n, v)), 4), m = kind == 3 ? .30 : kind == 5 ? .42 : kind == 8 ? .75 : .80;
+        [loop] for (int a = 0; a < (int)Count.x; a++) { float3 d = Lamp[a].xyz - i.w; float r2 = dot(d, d), far = sqrt(r2); if (far > 150) continue; float g = saturate(dot(r, d / far)), e = Lamp[a].w / (4 * PI * PI * max(r2, 500)) * smoothstep(150, 100, far) * (pow(g, 9) * .45 + pow(g, 60) * 1.5); if (e > .006) s += min(e, 2.5) * dark(i.w, n, a, turn, 4); }
+        c = c * l0 + m * rough * (s * float3(1, .60, .30) * (.14 + .50 * i.st.y) * lerp(1, c / max(max(c.r, max(c.g, c.b)), .02), .5) + float3(.018, .016, .017) * rim); return float4(c * foot + mist(i.w, i.st.w, kind), 1);
     }
     return float4((c * (l0 + PALE * pool * .32) + PALE * pool * .006) * foot + mist(i.w, i.st.w, kind), 1);
 }
