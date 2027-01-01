@@ -22,16 +22,22 @@ namespace FF6TwoDHD
             view = Matrix4x4.identity; view.SetRow(1, new Vector4(up.x, up.y, up.z, -Vector3.Dot(up, Eye))); view.SetRow(2, new Vector4(-ahead.x, -ahead.y, -ahead.z, Vector3.Dot(ahead, Eye)));
         }
 
+        /// <summary>A camera that looks nearly level, as on the dunes: it sees the horizon, so the land goes on much further.</summary>
+        bool Flat => ahead.z > -.25f;
+
         /// <summary>part: which part of the painted background the picture shows. Unchanged it is all of it.</summary>
-        public Matrix4x4 ToPicture(Matrix4x4 part) => GL.GetGPUProjectionMatrix(part * Matrix4x4.Perspective(fov, 2f, Distance * .2f, Distance * 4f), true) * view;
+        public Matrix4x4 ToPicture(Matrix4x4 part) => GL.GetGPUProjectionMatrix(part * Matrix4x4.Perspective(fov, 2f, Distance * .2f, Distance * (Flat ? 14f : 4f)), true) * view;
 
         /// <summary>The spot on the floor that is seen where the fight has x, y.</summary>
         public Vector3 Floor(float x, float y) { var d = ahead * Distance + up * y + new Vector3(x, 0f, 0f); return d.z > -1f ? new Vector3(x, 400f, 0f) : Eye + d * (-Eye.z / d.z); }
+
+        /// <summary>How much larger somebody on that spot has to be than the game draws them, so that the shadow fits. Seen steeply the spots are all about equally far away; a flat camera (the dunes) makes a great difference.</summary>
+        public float Larger(Vector3 floor) => !Flat ? 1f : Mathf.Clamp(Vector3.Dot(floor - Eye, ahead) / Distance, .5f, 2f);
     }
 
     /// <summary>
     /// Fights in 3D places. The game takes a photo of its flat background with a camera of its own and shows that photo behind the fighters. Here the 3D place is drawn into the
-    /// photo instead, so everything the game does with its background (waves, flashes, fading) goes on working, and heroes, enemies and menus stay as they are.
+    /// photo instead, so what the game does with its background (the waves of a spell, flashes, fading) goes on working, and heroes, enemies and menus stay as they are.
     /// </summary>
     class Battle
     {
@@ -88,9 +94,27 @@ namespace FF6TwoDHD
                 if (Fighting && (now >= nextCount || fighters.Exists(e => e == null))) { nextCount = now + (fighters.Count == 0 ? .1f : .7f); fighters.Clear(); long from = Cost.Start(); var all = All<Fighter>(now, ref wideFighters); Cost.Stop("looking for fighters", from); foreach (var e in all) if (e.MeshRenderer != null) { if (!e.gameObject.name.Contains("Shadow")) fighters.Add(e); else if (ready && shown == place && e.gameObject.name == "EnemyShadow" && !e.MeshRenderer.forceRenderingOff) { e.MeshRenderer.forceRenderingOff = true; flat.Add(e); } } }      // the game paints an enemy's shadow in the colour of its outline: on a dark floor that is a light stain, and the 3D place has shadows of its own
                 if (wanted != "" && wanted != place && loading == null) { var file = FileFor(wanted); ready = false; place = wanted; asked = now; if (file != null) loading = Task.Run(() => fx.LoadWorld(file, head, 1)); }
             }
-            if (on && ready && Fighting && shown == place) Enlarge(); else if (enlarged.Count > 0 && (!on || Fighting)) Restore(fx);
+            if (on && ready && Fighting && shown == place) { Enlarge(); Calm(true); } else { Calm(false); if (enlarged.Count > 0 && (!on || Fighting)) Restore(fx); }
             if (!Fighting && fighters.Count > 0) { fighters.Clear(); Unhide(); }
         }
+
+        /// <summary>
+        /// Some of the game's backgrounds sway all the time, every line of the painting a little to the left or right: heat over a desert. That bends bones, grass and shadows
+        /// of a 3D place like seaweed, so it stands still there, and the place has hot air of its own, far away. What a spell does to the background is left alone.
+        /// </summary>
+        void Calm(bool still)
+        {
+            if (!still && calmed.Count == 0) return;
+            if (!still) { foreach (var (r, was) in calmed) if (r != null && r.rasterStatus.amplitude == Vector2.zero) r.rasterStatus = was; calmed.Clear(); return; }
+            foreach (var d in drops)
+            {
+                var own = d == null ? null : d.BackgroundAnimController; var r = d == null ? null : d.RasterAnimation; if (own == null || r == null || !own.isRaster) continue;
+                var now = r.rasterStatus; var place = own.rasterStatus; if (now.amplitude == Vector2.zero || now.amplitude != place.amplitude || now.frequency != place.frequency) continue;
+                if (!calmed.Exists(c => c.Item1 == r)) { calmed.Add((r, now)); Plugin.L.LogInfo($"The background's own wave stands still: frequency {now.frequency}, amplitude {now.amplitude.x} {now.amplitude.y}, speed {now.speed}."); }
+                now.amplitude = Vector2.zero; r.rasterStatus = now;
+            }
+        }
+        readonly List<(Last.Battle.RasterAnimation, Last.Battle.RasterStatus)> calmed = new List<(Last.Battle.RasterAnimation, Last.Battle.RasterStatus)>();
 
         void Enlarge()
         {
@@ -121,7 +145,7 @@ namespace FF6TwoDHD
                 if (n == 32) break; var r = e == null ? null : e.MeshRenderer; if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
                 var m = r.sharedMaterial; float there = m != null && m.HasProperty("_Alpha") ? Mathf.Clamp01(m.GetFloat("_Alpha")) : 1f;      // a defeated enemy stays, only invisible
                 var b = r.bounds; float wide = b.extents.x * .55f * there; if (wide < 1f || Mathf.Abs(b.center.x) > 220f) continue; var p = lens.Floor(b.center.x, b.min.y); int k = n++ * 8;
-                people[k] = p.x; people[k + 1] = p.y; people[k + 2] = .1f; people[k + 3] = wide; people[k + 4] = Mathf.Min(b.size.y * .75f, 60f); people[k + 5] = 0f; people[k + 6] = wide; people[k + 7] = people[k + 4];
+                float far = lens.Larger(p); wide *= far; people[k] = p.x; people[k + 1] = p.y; people[k + 2] = .1f; people[k + 3] = wide; people[k + 4] = Mathf.Min(b.size.y * .75f, 60f) * far; people[k + 5] = 0f; people[k + 6] = wide; people[k + 7] = people[k + 4];
             }
             mask = cam.cullingMask; flags = cam.clearFlags; cam.cullingMask = Nothing; cam.clearFlags = CameraClearFlags.SolidColor; drawing = true;      // the flat background stays out of the picture
             fx.BeginWorld(cam, toPicture, lens.Eye, lens.Distance, people, n, 1); return true;

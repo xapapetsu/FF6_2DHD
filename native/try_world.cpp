@@ -24,7 +24,7 @@ int main(int n, char** a)
     // camera, with near = 1 and far = 0 in the depth picture
     float r, T, D, nz, fz, C[3], E[3], U[3], F[3], X[3] = { 1, 0, 0 }; M view, proj, vp, inv; auto aim = [&](float px, float py, float pz)
     {
-        r = hd[4] * 3.14159265f / 180; T = tanf(hd[5] * 3.14159265f / 360); D = hd[6] / 2 / T; nz = D * .2f; fz = reach > 0 ? reach : D * 4; const float c[3] = { px - hd[2], hd[3] - py, pz }, e[3] = { c[0], c[1] - D * cosf(r), c[2] + D * sinf(r) }, u[3] = { 0, sinf(r), cosf(r) }, k[3] = { 0, cosf(r), -sinf(r) };
+        r = hd[4] * 3.14159265f / 180; T = tanf(hd[5] * 3.14159265f / 360); D = hd[6] / 2 / T; nz = D * .2f; fz = reach > 0 ? reach : fight && hd[4] < 14.5f ? D * 14 : D * 4; const float c[3] = { px - hd[2], hd[3] - py, pz }, e[3] = { c[0], c[1] - D * cosf(r), c[2] + D * sinf(r) }, u[3] = { 0, sinf(r), cosf(r) }, k[3] = { 0, cosf(r), -sinf(r) };
         memcpy(C, c, 12); memcpy(E, e, 12); memcpy(U, u, 12); memcpy(F, k, 12); auto dot = [&](const float* q) { return -(q[0] * E[0] + q[1] * E[1] + q[2] * E[2]); };
         view = { { X[0], U[0], F[0], 0, X[1], U[1], F[1], 0, X[2], U[2], F[2], 0, dot(X), dot(U), dot(F), 1 } }; proj = { { h / (T * w), 0, 0, 0, 0, (flip ? -1 : 1) / T, 0, 0, 0, 0, -nz / (fz - nz), 1, 0, 0, nz * fz / (fz - nz), 0 } }; vp = Mul(proj, view); inv = Inverse(vp);
     }; aim(fx, fy, fh);

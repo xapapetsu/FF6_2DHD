@@ -3,12 +3,16 @@
 #define LAMPS 24
 #define PEOPLE 32
 #define SKY 12
-// What kind of place is drawn.  The desert has shaders of its own, built from the same file with DRY: so nothing else has to pay for it.
+// What kind of place is drawn.  The desert has shaders of its own, built from the same file with DRY: so nothing else has to pay for it.  DRY=1 is the castle in the desert, DRY=2 the dunes as a battlefield (battle_dunes.py).
 #ifdef DRY
 #define DESERT true                                            // sand under a hot low sun, see castle_scene.py.  Dust then holds from 14 on the fans in its towers (the middle, how fast it turns) and in the last four the outline of the castle seen from above; Puff holds open fires: the foot and half the width.  The last of the sixteen movable things is none, but says how the castle dives: SUNK, DRIVE and so on
 #define OUT true
 #define HOME false
+#if DRY == 2
+#define FIGHT true
+#else
 #define FIGHT false
+#endif
 #define WIDE 0.
 #define FORGE false
 #define HALL false
@@ -61,7 +65,11 @@ static const float FAR = 320;
 #define STIR Mov[46].x                                         // how much dust rises around the walls that go down
 #define ROLL(east) ((east) ? Mov[47].y : Mov[46].y)             // and around a wing that drives
 #define GONE Mov[46].z                                         // 1: there is no castle, only its hollow
+#if defined(DRY) && DRY == 2
+#define DIVE false
+#else
 #define DIVE (Mov[45].w > 98)
+#endif
 #define BURNT(kind) (FIRES && (kind) > 23)                 // only there: on other battlefields 24 is the brass of a wheel that turns in the town
 #define NEAR (OUT ? 4.6 : 1.6)
 
@@ -195,16 +203,30 @@ float4 iron(float3 p, float3 n, float4 st, int kind)
     return float4(c, shine);
 }
 // The wind draws ripples into the sand, long and nearly straight, one side steeper than the other.  0 in the furrows, 1 on the crests
+#if defined(DRY) && DRY == 2
+// On the battlefield they are larger, run away from us and wind like snakes, as the game has painted them
+float wave(float2 p) { return (p.x + 15 * perlin(float3(p * float2(.010, .0125), 2)) + 8 * perlin(float3(p * float2(.027, .034), 7)) + 1.3 * perlin(float3(p * float2(.11, .09), 4))) / 10.5; }
+float crest(float a) { float s = frac(a); s = s < .70 ? s / .70 : (1 - s) / .30; return s * s * (3 - 2 * s); }
+#else
 float ripple(float2 p) { float a = p.x * .8 - p.y * .6, b = p.x * .6 + p.y * .8; a += 9 * perlin(float3(p * .013, 2)) + 2.2 * perlin(float3(a * .075, b * .035, 7)); float s = frac(a / 6.4); s = s < .66 ? s / .66 : (1 - s) / .34; return s * s * (3 - 2 * s); }
+#endif
 // Sand slides: its pattern drifts towards the walls that go down.  Two copies take turns, or it would be drawn out for ever
 float4 sand(float3 at, float3 w, float4 st, inout float3 n)
 {
     float2 to = 0, p = at.xy; float d = 0, run = 0; [branch] if (DIVE) { d = outline(p, to); run = saturate(STIR) * exp(-d / 40); } float blur = max(length(ddx(p)), length(ddy(p))), fine = saturate(1.7 - blur * .8); float2 e = float2(.5, 0); float3 c = 0; float2 slope = 0; float h = 0;
+#if defined(DRY) && DRY == 2
+    {
+        float2 q = floor(p * 2) * .5 + .25, px = abs(ddx(p)), py = abs(ddy(p)); float wide = fbm(float3(q * .0085, 3), 2), a = wave(q); float2 g = float2(wave(q + e.xy), wave(q + e.yx)) - a;      // how fast the wave runs along x and y
+        float much = lerp(.22, .95, smoothstep(.34, .60, fbm(float3(q * .011 + 40, 6), 1))) * lerp(.12, 1, smoothstep(.84, .98, n.z)) * lerp(1, .30, smoothstep(420, 1000, length(w - Eye.xyz))) * saturate(1.5 - 6.4 * (dot(abs(g), px) + dot(abs(g), py)));      // seen along the crests they stay sharp much further away than anything else on the ground
+        h = crest(a); slope = much * float2(crest(a + g.x) - crest(a - g.x), crest(a + g.y) - crest(a - g.y)); float v = .30 + (wide - .5) * .95 + (fbm(float3(q * .16, 9), fine > 0 ? 2 : 0) - .5) * .45 * lerp(.35, 1, fine) + (hash(float3(q, 4)) - .5) * .13 * fine + (h - .45) * .26 * much; h *= much; c = DUNE[30 + clamp((int)(v * 6.2 + .75), 0, 5)];
+    }
+#else
     st.y = heap(st); [loop] for (int i = 0; i < (run > .01 ? 2 : 1); i++)
     {
         float f = run > .01 ? frac(Eye.w * .55 + i * .5) : 0, k = run > .01 ? 1 - abs(2 * f - 1) : 1; float2 q = floor((p - to * run * f * 26) * 2) * .5 + .25; float wide = fbm(float3(q * .0085, 3), 2), much = smoothstep(.36, .60, fbm(float3(q * .017 + 40, 6), 2)) * (1 - .8 * saturate(st.y * 2.4)) * fine;
         float r0 = ripple(q); slope += k * much * float2(ripple(q + e.xy) - ripple(q - e.xy), ripple(q + e.yx) - ripple(q - e.yx)); h += k * r0 * much; float v = .30 + (wide - .5) * .95 + (fbm(float3(q * .16, 9), 2) - .5) * .45 * lerp(.35, 1, fine) + (hash(float3(q, 4)) - .5) * .13 * fine + (r0 - .45) * .26 * much + .10 * st.y; c += k * DUNE[30 + clamp((int)(v * 6.2 + .75), 0, 5)];
     }
+#endif
     n = normalize(n - float3(slope * 1.05, 0)); float2 g = p / 13, id = floor(g); float3 z = float3(hash(float3(id, 1)), hash(float3(id, 2)), hash(float3(id, 3)));      // a pebble here and there
     [branch] if (z.z > .985 - .15 * smoothstep(.52, .74, fbm(float3(p * .011 + 90, 4), 1)) && run < .01) { float2 o = (g - id - .15 - .7 * z.xy) * 13; float s = .45 + 1.1 * z.x * z.x, a = length(o * float2(1, 1.25)), b = length((o - Moon.xy * 1.1) * float2(1, 1.2)); c *= lerp(1, .55, smoothstep(s + .5, s - .3, length((o + Moon.xy * s * 1.5) * float2(1, 1.2))) * fine); if (a < s) c = lerp(c, float3(.21, .165, .130) * (.75 + .6 * saturate(dot(o / s, Moon.xy) + .3)), fine); }
     [branch] if (DIVE && min(DRIVE(0), DRIVE(1)) < 63.9)                                                                                                         // the treads of the wings press their links into the sand
@@ -216,12 +238,14 @@ float4 sand(float3 at, float3 w, float4 st, inout float3 n)
 // the stone, metal and cloth of the desert castle.  Sand lies on whatever looks up and in the lowest courses.  w = how much it shines
 float4 castle(float3 p, float3 n, float4 st, int kind)
 {
-    int hue = kind; kind = kind == 13 || kind == 15 ? 10 : min(kind, 12); float3 q = floor(p * 2) * .5 + .25; float wide = fbm(q * .055 + 31, 2), v = fbm(q * .40, 3) * .56 + wide * .34 + (st.x - .5) * .36 + .10 + st.y * .13 + (st.z - .5) * .10; int k = v < .42 ? 0 : min(1 + (int)((v - .42) / .085), 5);
+    int hue = kind; if (FIGHT && kind == 14) { float g = saturate(st.x + .25 * (hash(floor(p * 2)) - .5)); return float4(lerp(float3(.13, .085, .035), float3(.50, .375, .175), g) * (.45 + .55 * saturate(st.y)), 0); }      // dry grass, dark at the root
+    kind = kind == 13 || kind == 15 ? 10 : min(kind, 12); float3 q = floor(p * 2) * .5 + .25; float wide = fbm(q * .055 + 31, 2), v = fbm(q * .40, 3) * .56 + wide * .34 + (st.x - .5) * .36 + .10 + st.y * .13 + (st.z - .5) * .10; int k = v < .42 ? 0 : min(1 + (int)((v - .42) / .085), 5);
     if (kind == 10) { float weave = frac((q.x + q.z) * .5) < .5 ? 1 : .86; float3 y = DUNE[60 + k]; return float4((hue == 13 ? float3(y.z * .72, y.x * .95 + .006, y.x * .95 + .009) : hue == 15 ? float3(y.x * 1.1 + .008, y.z * .46, y.y * .85) : y) * weave * (.8 + .5 * fbm(float3(q.x * .22, 3, q.z * .05), 1)), 0); }
     float3 c = DUNE[kind * 6 + k]; float shine = kind == 11 ? .75 : kind == 8 ? .85 : kind == 3 ? .34 : 0;
     [branch] if (kind == 0 || kind == 1 || kind == 9 || kind == 6)                                                                            // no two stones are quite the same colour, and water once ran down here
     {
         c *= lerp(float3(.90, .93, 1.08), float3(1.12, 1.03, .90), st.z); if (abs(n.z) < .5) c *= 1 - .30 * smoothstep(.54, .72, fbm(float3((q.x + q.y) * .16, 5, q.z * .022), 2)) * (kind == 0);
+        if (FIGHT) c = DUNE[36 + k] * lerp(float3(1.42, 1.10, .80), float3(1.60, 1.34, 1.05), smoothstep(.35, .65, fbm(float3(q.xy * .03, q.z * .42 + perlin(q * .09) * 1.5), 2)));      // sandstone in layers
         float chip = perlin(q * .55 + st.z * 17); if (chip > .34) c *= .62; else if (chip < -.40) c *= 1.22;
     }
     [branch] if (kind == 3 || kind == 11) { float r = smoothstep(.56, .68, fbm(float3((q.x + q.y) * .5, 4, q.z * .10), 2) * .6 + wide * .42 + (kind == 3 ? .02 : -.05)); c = lerp(c, DUNE[48 + k] * float3(1, .8, .7), r * .6); shine *= 1 - .7 * r; }
@@ -232,6 +256,11 @@ float4 castle(float3 p, float3 n, float4 st, int kind)
 // the sky over the desert: pale with dust over the horizon, deep blue above, a few drawn-out clouds
 float3 noon(float3 d)
 {
+#if defined(DRY) && DRY == 2
+    {
+        float l = max(length(d.xy), .01), h = d.z / l, left = saturate(.5 - d.x / l * .9); float3 c = lerp(float3(.285, .285, .270), float3(.125, .220, .345), smoothstep(-.012, .038, h)); c = lerp(c, float3(.046, .120, .350), smoothstep(.026, .115, h)); return c * (.90 + .30 * left) + float3(.13, .12, .09) * left * left * smoothstep(.10, 0, h);      // a battlefield shows only the lowest few degrees of the sky: all its colours lie there
+    }
+#endif
     float h = d.z / max(length(d.xy), .01), west = saturate(.45 - d.x / max(length(d.xy), .01) * .75); float3 c = lerp(float3(.50, .385, .265), float3(.30, .33, .37), smoothstep(-.01, .13, h)); c = lerp(c, float3(.085, .175, .345), smoothstep(.08, .62, h)); return c * (.82 + .42 * west * smoothstep(.6, 0, h));
 }
 // what is left where the rock has gone dark: nothing far above, a cold mist far below
@@ -485,7 +514,7 @@ float4 smoke(float3 dir, out float3 mid, out float most)
     return most > 0 ? sum / most : 0;
 }
 
-float coc(float t) { if (DESERT) { float s = max(Count.z / 564, 1); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW) * s) / (lerp(130, 1500, LOW) * s)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62 * s) / (lerp(95, 260, LOW) * s)); } if (FORGE) return t > Count.z ? min(saturate((t - Count.z - 560) / 1500), .26) : saturate((Count.z - t - 90) / 300); if (FIGHT) return saturate((abs(t - Count.z) - Lens.x) / Lens.y) * (t > Count.z ? 1 : .8); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW)) / lerp(130, 1500, LOW)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62) / lerp(95, 260, LOW)); }
+float coc(float t) { if (DESERT && !FIGHT) { float s = max(Count.z / 564, 1); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW) * s) / (lerp(130, 1500, LOW) * s)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62 * s) / (lerp(95, 260, LOW) * s)); } if (FORGE) return t > Count.z ? min(saturate((t - Count.z - 560) / 1500), .26) : saturate((Count.z - t - 90) / 300); if (FIGHT) return saturate((abs(t - Count.z) - Lens.x) / Lens.y) * (t > Count.z ? 1 : .8); return t > Count.z ? min(saturate((t - Count.z - lerp(34, 90, LOW)) / lerp(130, 1500, LOW)), lerp(1, .34, LOW)) : saturate((Count.z - t - 62) / lerp(95, 260, LOW)); }
 /// What one sees through the smoke, blurred as much as it would be without the smoke in front of it. The smoke itself stays sharper, so the last pass cannot do this: it knows only one distance for each pixel, and the wall behind the smoke would stand out like a cut-out piece.
 float3 behind(float2 uv, float3 c, float t, float t2)
 {
@@ -509,9 +538,33 @@ float4 flame(float3 q, float4 foot, float4 more)
 }
 
 /// The air over the desert: haze far away, loose sand that the wind drives along the ground, open fires with their smoke, and the dust that rises where the castle drives and dives
+#if DRY == 2
+// Sand smokes off the crests: whatever lies just above an edge, with something much further away behind it, gets a little of it.  The wind blows to the right
+float3 plume(float3 c, float t, float2 px)
+{
+    float big = Size.w / 1080, full = 0; [unroll] for (int k = 1; k < 9; k++) { float2 q = px + float2(-2.6, 3.4) * k * k * .5 * big; float d = Depth.Load(int3(q, 0)); if (d <= 0) continue; float3 g = there((floor(q) + .5) * Size.xy, d); if (g.z > 34 && length(g - Eye.xyz) < t - 130) { full = exp(-k * .42); break; } }
+    if (full <= 0) return c; float2 v = px / big; return lerp(c, float3(.66, .545, .385), full * .62 * smoothstep(.44, .80, fbm(float3(v.x * .010 - Eye.w * .55, v.y * .030 + v.x * .006, Eye.w * .22), 3)));
+}
+#endif
 float4 desert(float3 c, float d, float3 p, float3 dir, float t, float2 px)
 {
-    float3 low_ = noon(normalize(float3(dir.xy, max(dir.z, .012)))); if (d <= 0) { float l = max(length(dir.xy), .01), h = dir.z / l, a = atan2(dir.x, max(dir.y, .01)), thin = fbm(float3(a * 2.4 + Eye.w * .002, h * 13, 5), 3) * .62 + .38 * fbm(float3(a * 9, h * 50, 2), 2); c = noon(dir); c = lerp(c, float3(.62, .56, .52), .55 * smoothstep(.50, .70, thin) * smoothstep(.03, .14, h)); t = 1e5; }
+    float3 low_ = noon(normalize(float3(dir.xy, max(dir.z, .012))));
+#if DRY == 2
+    if (d <= 0)                                                                                                                                // thin clouds, and two rows of mountains so far away that they are blue
+    {
+        float l = max(length(dir.xy), .01), h = dir.z / l, a = atan2(dir.x, max(dir.y, .01)), e = fwidth(h) + .0004; c = noon(dir); float thin = fbm(float3(a * 2.6 + Eye.w * .0015, h * 42, 5), 3) * .64 + .36 * fbm(float3(a * 10 + Eye.w * .003, h * 170, 2), 2); c = lerp(c, float3(.42, .42, .41), .62 * smoothstep(.49, .68, thin) * smoothstep(.016, .045, h));
+        [unroll] for (int m = 0; m < 2; m++)                                                                                                  // every mountain is a triangle of its own height, with ridges that run down from the top
+        {
+            float u = a * (m ? 8.3 : 5.2) + m * 3.37 + .21 + .30 * (fbm(float3(a * 9, h * 40, m), 2) - .5), top = 0, side = 0; [unroll] for (int j = 0; j < 2; j++) { float v = u * (1 + .63 * j) + j * .45, k = floor(v), x = v - k, at = .30 + .40 * hash(float3(k, j, m + 3)), high = (m ? .009 : .015) + (m ? .014 : .016) * hash(float3(k, j, m)), up = high * (x < at ? x / at : (1 - x) / (1 - at)); if (up > top) { top = up; side = x > at; } }
+            top += (fbm(float3(a * 60, m * 7, 2), 3) - .5) * .0080; float face = fbm(float3(a * 70 - side * h * 420 + (1 - side) * h * 420, h * 120, m), 2); c = lerp(c, lerp(low_, float3(.050, .078, .150) * (1.05 - .45 * side + .8 * (face - .5)), m ? .60 : .42), smoothstep(-e, e, top - h));
+        }
+        return float4(plume(c, 1e5, px), Count.z + Lens.x + Lens.y * .30);      // not quite out of focus, or nothing would be left of the mountains
+    }
+    c = lerp(low_ * .94, c, exp(-max(t - Count.z - Lens.z, 0) / Lens.w));
+    { float veil = smoothstep(.50, .84, fbm(float3(p.x * .010 - Eye.w * .55, p.y * .030 + .9 * sin(p.x * .004), Eye.w * .09), 3)) * exp(-max(p.z - 2, 0) / 9) * smoothstep(-330, -120, p.y); c = lerp(c, float3(.60, .47, .31) * .78, veil * .22); }      // the wind drives a thin veil of sand along the ground
+    return float4(plume(c, t, px), t);
+#endif
+    if (d <= 0) { float l = max(length(dir.xy), .01), h = dir.z / l, a = atan2(dir.x, max(dir.y, .01)), thin = fbm(float3(a * 2.4 + Eye.w * .002, h * 13, 5), 3) * .62 + .38 * fbm(float3(a * 9, h * 50, 2), 2); c = noon(dir); c = lerp(c, float3(.62, .56, .52), .55 * smoothstep(.50, .70, thin) * smoothstep(.03, .14, h)); t = 1e5; }
     else
     {
         c = lerp(low_ * .92, c, exp(-max(t - Count.z - 260, 0) / 2300)); float2 g = float2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8); float veil = smoothstep(.56, .86, fbm(float3(g.x * .012 - Eye.w * .42, g.y * .045, Eye.w * .10), 3)) * exp(-max(p.z - 3, 0) / 7); c = lerp(c, float3(.62, .46, .28) * .80, veil * .20);
@@ -567,7 +620,7 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         }
         else c = lerp(c, lit, a > .98 ? 1 : a) + (a < .02 ? lin(s.rgb) : 0);
     }
-    if (FIGHT)
+    if (FIGHT && !DESERT)
     {
         float3 air = OUT ? Haze.rgb * lerp(1.7, .8, saturate((dir.z + .19) / .12)) : Haze.rgb; [branch] if (OUT && Pane[0].x > 0) { float low = 1 - saturate((dir.z + .19) / .16); air = (air + Pane[0].xyz * Haze.b * 1.5 * saturate(.62 - dir.x * 1.7) * (.35 + .65 * low)) * lerp(1, .72 + .62 * fbm(float3(dir.x * 5 + 3, dir.z * 46, dir.x * 3), 2), smoothstep(2200, 3000, t)); }      // the sun is about to rise on the left
         c = lerp(air, c, exp(-max(t - Count.z - Lens.z, 0) / Lens.w)); float glow = 0;
@@ -686,7 +739,15 @@ float4 psBlurY(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { retu
 float2 seen(float2 uv) { return float2(uv.x, mul(VP, float4(0, 0, 1, 0)).y > 0 ? uv.y : 1 - uv.y); }
 float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
-    LOW = low(); [branch] if (Mood[1].w > 0) uv.x += Mood[0].x * sin(seen(uv).y * Mood[0].y * 6.2832 + Mood[0].z); float4 m = Scene.SampleLevel(Pt, uv, 0); float big = 15 * Size.w / 1080, k = coc(m.a) * big; float3 c = m.rgb; float w = 1;
+    LOW = low(); [branch] if (Mood[1].w > 0) uv.x += Mood[0].x * sin(seen(uv).y * Mood[0].y * 6.2832 + Mood[0].z); float4 m = Scene.SampleLevel(Pt, uv, 0);
+#if DRY == 2
+    float hot = smoothstep(620, 1700, m.a) * smoothstep(-.02, .10, uv.y); [branch] if (hot > .01)                                            // hot air over the sand: only what is far away trembles, and it rises
+    {
+        float t = Eye.w; float2 h = float2(sin(uv.y * 165 + t * 5.4 + 2.6 * sin(uv.x * 17 + t * .8)) + .6 * sin(uv.y * 290 + uv.x * 46 + t * 8.1), .6 * sin(uv.y * 170 + uv.x * 61 + t * 7.2));
+        uv += h * hot * (.55 + .45 * sin(uv.x * 9 - t * .55 + uv.y * 13)) * 3.2 * Size.w / 1080 * Size.xy; m = Scene.SampleLevel(Lin, uv, 0);
+    }
+#endif
+    float big = 15 * Size.w / 1080, k = coc(m.a) * big; float3 c = m.rgb; float w = 1;
     float most = k; [unroll] for (int e = 0; e < 8; e++) { float2 o = float2(cos(e * .7854), sin(e * .7854)) * big * (e & 1 ? .5 : 1); most = max(most, coc(Depth4.SampleLevel(Lin, uv + o * Size.xy, 0).a) * big); }      // anything blurred here or next to here?
     float reach = LOW > 0 ? min(big, most + 1) : big;                                                                                        // from a low camera what is far away blurs only a little: all samples go where they count, or a lit window becomes a star instead of a dot
     [branch] if (most > .5) [loop] for (int i = 0; i < 40; i++)
@@ -703,7 +764,7 @@ float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     if (DESERT) { [loop] for (int f2 = 0; f2 < 3; f2++)                                                                                   // single grains that the wind carries through the picture
     {
         float near = .8 + f2 * .5, big2 = Size.w / 1080; float2 cell = float2(230, 150) * near, at = seen(uv) * Size.zw / big2 + float2(Eye.x, -Eye.y * .67 * lerp(1, .15, LOW)) * 4.5 * near; at += float2(-190 * near * Eye.w, 22 * near * Eye.w + 16 * sin(Eye.w * .9 + f2 * 2 + at.x * .006)); at.x += f2 * 517; float2 id = floor(at / cell), in_ = at - id * cell; float3 h = float3(hash(float3(id, f2)), hash(float3(id, f2 + 20)), hash(float3(id, f2 + 40)));
-        float r = (.7 + .7 * h.z) * near; float2 e = (in_ - cell * (.2 + .6 * h.xy)) * float2(.42, 1); float g = dot(e, e) / (r * r); if (g < 5 && h.z > .45) c += exp(-g) * float3(.62, .47, .28) * .10;
+        float r = (.7 + .7 * h.z) * near; float2 e = (in_ - cell * (.2 + .6 * h.xy)) * float2(.42, 1); float g = dot(e, e) / (r * r); if (g < 5 && h.z > .45) c += exp(-g) * float3(.62, .47, .28) * (FIGHT ? .07 * smoothstep(.30, .46, uv.y) : .10);
     } }
     else if (OUT) [loop] for (int f = 0; f < 6; f++)                                                                                          // falling snow in six sheets, the near ones bigger, faster and softer
     {

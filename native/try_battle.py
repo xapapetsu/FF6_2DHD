@@ -5,7 +5,7 @@ pitch, fov, tall = struct.unpack('<3f', open(work+'/battle.world', 'rb').read(48
 def foot(x, y): d = F*D+U*y+np.array((x, 0, 0)); return E+d*(-E[2]/d[2])                                     # the place on the floor that is seen at this point
 with open(tmp+'.cast', 'wb') as f:
     f.write(struct.pack('<i', len(fight)+len(flames)))
-    for n, x, y, w in fight: p = foot(x, y); f.write(struct.pack('<2i4fi', int(w*2.2), 24, p[0], -p[1], -.5, 0, 0)+bytes(int(w*2.2)*24*4))
+    for n, x, y, w in fight: p = foot(x, y); k = 1 if pitch > 14.5 else min(max((p-E)@F/D, .5), 2); a, b = int(w*2.2*k), int(24*k); f.write(struct.pack('<2i4fi', a, b, p[0], -p[1], -.5, 0, 0)+bytes(a*b*4))      # see Lens.Larger in src/Battle.cs
     for x, y, z, power in flames: p = foot(x, y); f.write(struct.pack('<2i4fi', 1, 1, p[0], 6-p[1], z, 0, power)+bytes(4))
 env = dict(os.environ, BATTLE='1'); p = subprocess.run([here+'/bin/try_world.exe', os.environ.get('ADDON', here+'/bin/ff6fx.dll'), work+'/battle.world', tmp+'.cast', tmp+'.raw', '0', '0', '0'], capture_output=True, text=True, env=env); s = p.stdout+p.stderr
 print(' '.join(re.findall(r'loaded \d+ triangles|average [\d.]+ ms, slowest [\d.]+ ms|driver complaints: \d+|RESULT \w+', s)) or s[-500:])

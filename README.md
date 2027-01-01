@@ -115,6 +115,10 @@ https://github.com/user-attachments/assets/cf893377-2ef4-4643-b115-829e8ac010fc
 |---|---|---|
 | ![The rail tunnel as a battlefield](docs/narshe_battle_rail_tunnel.jpg) | ![The mossy cave of the moogle battle](docs/narshe_battle_moogle_cave.jpg) | ![The snow field under the mountains as a battlefield](docs/narshe_battle_snow_field.jpg) |
 
+| Battle: the dunes around Figaro Castle |
+|---|
+| ![Dunes with ripples in the sand, old bones, and blue mountains far away](docs/figaro_battle_dunes.jpg) |
+
 *All pictures are drawn by the mod's own renderer. The places are empty here because the characters are the game's own art. In the game they walk around in them.*
 
 ## What works
@@ -155,6 +159,7 @@ https://github.com/user-attachments/assets/cf893377-2ef4-4643-b115-829e8ac010fc
 | Other story scenes with one painted picture | Shown as the original draws them, not tilted |
 | Everywhere else | The original flat map, tilted |
 | Battle backgrounds: Narshe's street, the crystal cave, the rail tunnel, the mossy cave of the moogle battle, the snow field of the cliffs, the burning house | Built in 3D. Fighters, spells and menus stay the game's own. Tried in the game with one hero: attacks, spells, back attacks, winning, losing, and switching the 3D view during a fight. The first boss fight with its three armours was only seen up to its first line of dialogue. The mossy cave also held through the whole moogle battle. In the crystal cave, random battles with three and four heroes were won too. On the snow field two fights were tried with Terra alone, but not to their end. The burning house was tried in Terra's memory, where the game gives it a yellow tint and lets it sway, and in one of the fights that come much later. Not tried: a boss fight to its end |
+| Battle background: the dunes | Built in 3D, with a flatter camera than the others, so that the blue sky stands over the crests. The game uses this picture for the fight after Figaro Castle's dive and for every fight on desert ground of the world map. The heat shimmer that the game lays over this picture is replaced by hot air far away, so that bones, grass and shadows nearby keep their shape. Tried in the game: the fight with the two Magitek Armors, started by a test key and also in its place in the story right after the dive; a random fight near the castle; attacks, a fire spell, losing, and switching the 3D view during the fight |
 | All other battle backgrounds | The original flat picture |
 
 Known gaps:
@@ -210,7 +215,7 @@ You need Windows, the game, and:
    for house in arvis school lesson1 lesson2 lesson3 inn weapons smith relics items armour elder oldman treasure; do
      bash target/house_build.sh $house
    done
-   bash target/battle_build.sh 09 10 11 18 19 26
+   bash target/battle_build.sh 03 09 10 11 18 19 26
    ```
    Every line that starts with `CHECK` must say 0 or "none" after the colon. `CHECK walkway done` has no colon: it only counts what was looked at. The upper end of Narshe is the exception: it still lists the mine's rails, which lie on the ground, and 28 pairs of parts that touch, mostly supports and walls that stand in the rock or two parts of one building. For the cliffs, the summit and the ridge the lists name what the ways are made of or what stands right beside them: steps, trodden snow, the bridge, the ice. Far below the ridge one fir touches a house and two more pairs of parts touch, too far away to be seen.
 4. Build the mod and copy it into the game, in PowerShell: `.\build.ps1 -GameDir "<your game folder>"`
