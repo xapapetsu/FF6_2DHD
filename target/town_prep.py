@@ -6,7 +6,7 @@ def pic(names): return np.array([np.frombuffer(bytes(r), np.uint8).reshape(-1, 4
 low = pic(['BottomLayer', 'GroundLayer'])
 if L.SIZE: low[:, L.SIZE[0]:] = low[:, L.SIZE[0]-1:L.SIZE[0]]; low[L.SIZE[1]:] = low[L.SIZE[1]-1:L.SIZE[1]]                                                      # beyond the edge of the drawing everything goes on as it is there
 low = cv2.GaussianBlur(low, (0, 0), 1.6); b, g, r = [low[..., k] for k in range(3)]
-snow = b > 128; crag = ~snow & (b-r < 14) & (r-b < 7);                                    # timber is brown, so a house front is not a crag
+snow = L.cover_like(b, g, r) if hasattr(L, 'cover_like') else b > 128; crag = ~snow & (b-r < 14) & (r-b < 7);                                    # timber is brown, so a house front is not a crag
 street = ~snow & ~crag
 if getattr(L, 'WILD', False): crag, street = ~snow, snow & False                                                                                            # out in the wild whatever is not snow is rock
 def tidy(q, least):

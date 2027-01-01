@@ -3,6 +3,7 @@ import cv2, glob, json, numpy as np, os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))+'/../tools'); import mapdata
 from mine_place import *
 src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); PAD = 100; W, H = COLS*16, ROWS*16; m = mapdata.Map(MAP); ROW = globals().get('ROW', 0); col = np.array(m.col['GroundCollision']).reshape(m.h, m.w)[ROW:]      # ROW: the first row the game shows
+if 'BELOW' in globals(): col = np.where(np.array(m.col['UpperCollision']).reshape(m.h, m.w)[ROW:] != 1, 0, col)      # a cave with two storeys
 walk = sorted((x, y) for y in range(ROWS) for x in range(COL, COL+COLS) if col[y, x] != 1 and (x, y) not in SHUT); kinds = {q: lane(*q) for q in walk}; shape = (H+2*PAD, W+2*PAD); yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(np.float32)-PAD
 box = lambda a, x0, y0, x1, y1: a[max(int(round(y0))+PAD, 0):int(round(y1))+PAD, max(int(round(x0))+PAD, 0):int(round(x1))+PAD]
 dist = lambda q: cv2.distanceTransform((~q).astype(np.uint8), cv2.DIST_L2, 5) if q.any() else np.full(q.shape, 1e4, np.float32)
@@ -13,7 +14,7 @@ X64, Y64 = xx.astype(np.float64), yy.astype(np.float64); fbm = lambda k, s, n=3:
 
 # ---- the floor: every place the game lets somebody walk, the floor of the original picture beside it, and an uneven edge that never comes closer than half a person
 pic = np.array([np.frombuffer(bytes(r), np.uint8).reshape(-1, 4) for r in m.draw(['BottomLayer', 'GroundLayer'])])[ROW*16:ROW*16+H, COL*16:COL*16+W, :3].astype(np.float32); soft = cv2.GaussianBlur(pic, (0, 0), 2.2); r, g, b = [soft[..., k] for k in range(3)]
-blue = (b > 46) & (b-r > 16) & (g-r > 2); n, lab, st, _ = cv2.connectedComponentsWithStats(blue.astype(np.uint8), connectivity=4); tiles = np.zeros((H, W), bool)
+blue = floor_like(r, g, b) if 'floor_like' in globals() else (b > 46) & (b-r > 16) & (g-r > 2); n, lab, st, _ = cv2.connectedComponentsWithStats(blue.astype(np.uint8), connectivity=4); tiles = np.zeros((H, W), bool)
 for c, r_ in walk:
     if isinstance(kinds[c, r_][0], int): tiles[r_*16:r_*16+16, int(X(c)):int(X(c))+16] = True
 floor = np.isin(lab, [i for i in np.unique(lab[tiles]) if i]) & blue; near_ = dist(tiles) < 20; floor = np.pad((floor & near_) | tiles, PAD)

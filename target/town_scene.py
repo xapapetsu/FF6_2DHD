@@ -342,9 +342,10 @@ def ground():
     bare = widest(np.where((rock > 0) | (sd < 9) | at('lip', X, Y).astype(bool) | at('under', X, Y).astype(bool) | (np.abs(widest(Z, 2, np.maximum)-low) > 2.5), 1, 0), 6, np.maximum) > 0
     for g, a, b in ((2, 0, 170), (4, 170, 1e9)):
         v = np.stack([X-OX, OY-Y, B-(.3 if g > 2 else 0)], 2)[::g, ::g]; z = v[..., 2]; k = (bare & (at('far', X, Y) >= a) & (at('far', X, Y) < b+8))[::g, ::g][:-1, :-1]; q = [z[:-1, :-1], z[1:, :-1], z[:-1, 1:], z[1:, 1:]]; rise = (np.maximum.reduce(q)-np.minimum.reduce(q))/g; steep = rise > .95; steep = ~widest(widest(~steep, 2, np.minimum), 2, np.maximum) | steep; steep &= not globals().get('WILD') or (widest(rock, 1, np.maximum) > 0)[::g, ::g][:-1, :-1]; road_ = ((sd < 3) & (rock == 0))[::g, ::g][:-1, :-1]
-        k &= ~np.logical_or.reduce([in_mouth(*(w[a_::g, b_::g][:k.shape[0], :k.shape[1]] for w in (X, Y)), z[a_//g:, b_//g:][:k.shape[0], :k.shape[1]], 1.08) for a_ in (0, g) for b_ in (0, g)]) if MOUTHS else True; sheet(v, STONE, k & steep & road_, .3); sheet(v, PAVING, k & ~steep & road_, .05)
+        k &= ~np.logical_or.reduce([in_mouth(*(w[a_::g, b_::g][:k.shape[0], :k.shape[1]] for w in (X, Y)), z[a_//g:, b_//g:][:k.shape[0], :k.shape[1]], 1.08) for a_ in (0, g) for b_ in (0, g)]) if MOUTHS or 'MEADOW' in globals() else True; sheet(v, STONE, k & steep & road_, .3); sheet(v, PAVING, k & ~steep & road_, .05)
         f = np.pad(steep.astype(float), 1, mode='edge'); f = soft((f[:-1, :-1]+f[1:, :-1]+f[:-1, 1:]+f[1:, 1:])/4, 3)-.5+.2*(fbm(X*.22, Y*.22, 34)-.5)[::g, ::g]; i, j = np.nonzero(k & ~road_); w = np.concatenate([np.stack([np.stack([s[i+a_, j+b_] for a_, b_ in c], 1) for s in (v[..., 0], v[..., 1], v[..., 2], f)], 2) for c in (((0, 0), (0, 1), (1, 1)), ((0, 0), (1, 1), (1, 0)))])
         for t, kind in zip(parted(w[..., :3], w[..., 3]), (STONE, SNOW)): G.add(t[np.linalg.norm(np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]), axis=1) > 1e-6], kind, (.3 if kind == STONE else .5, 0, .5))
+    if 'MEADOW' in globals(): own_parts.green(X, Y, Z+h, rock)                                                                                   # grass and flowers stand on the finished ground
 
 # ---- who stands where, as boxes on the right height
 W = json.load(open(out+'/lanes.json')); TILES = [(x, y, bool(u)) for x, y, u, *_ in W if (x, y) not in DOORS and ((x, y) not in COVERED or u)]; HID = {(x, y, bool(u)) for x, y, u, *_, hid in W if hid}; SET = set(TILES); fence = {tuple(q) for q in json.load(open(out+'/walk.json'))['fence']}
@@ -530,7 +531,7 @@ def rocks():
     for j in np.unique(own[up > 0]): ROCKS.t[j][..., 2] -= up[own == j].max()+.2
     settle(ROCKS); ROCKS.t = [t if t[..., 2].max() > -300 else t[:0] for t in ROCKS.t]; keep_ = [j for j, t in enumerate(ROCKS.t) if len(t)]; lo, hi = np.array([ROCKS.t[j].reshape(-1, 3).min(0) for j in keep_]), np.array([ROCKS.t[j].reshape(-1, 3).max(0) for j in keep_]); mid = (lo+hi)/2
     G.name('rocks'); [G.add(ROCKS.t[j], ROCKS.k[j], ROCKS.s[j]) for j in keep_]
-    snow_on(flat(ROCKS)[0])
+    if 'MEADOW' not in globals(): snow_on(flat(ROCKS)[0])
 def snow_on(rt):                                                                                                                                    # snow lies on every ledge of the finished rocks, as a soft cushion with one round edge
     tree = bvh(rt); down = Vector((0, 0, -1)); G.name('snow on rocks'); RIM = .45
     for g, zone in ((1., (0, SNOW_FINE)), (2., (SNOW_FINE, 999))):
@@ -581,12 +582,14 @@ def join(what):                                                                 
     names, tri, kind, shade, own = [], [], [], [], []
     for p in PARTS:
         q = np.load(f'{out}/part_{p}.npz', allow_pickle=False); m = np.array([(names.index(n) if n in names else (names.append(n), len(names)-1)[1]) for n in q['names'].tolist()]); tri.append(q['tri']); kind.append(q['kind']); shade.append(q['shade']); own.append(m[q['own']].astype(np.int32)); [list.append(lamps, (l[:3], float(l[3]))) for l in q['lamps']]
-    tri, kind, shade, own = map(np.concatenate, (tri, kind, shade, own)); setup(); idx = names.index; tight = lambda n: n.startswith(('stairs', 'deck', 'posts', 'street', 'brick', 'bridge')) or n in ('rock faces', 'snow', 'ground', 'snow on rocks'); soft_ = np.isin(own, [idx(n) for n in ('street', 'ground', 'snow', 'rocks', 'rock faces', 'snow on rocks')]); hard = ~soft_ & (kind < 16 if what in ('ways', 'sight') else True); close = np.isin(own, [idx(n) for n in names if tight(n)])
+    tri, kind, shade, own = map(np.concatenate, (tri, kind, shade, own)); setup(); idx = names.index; tight = lambda n: n.startswith(('stairs', 'deck', 'posts', 'street', 'brick', 'bridge')) or n in ('rock faces', 'snow', 'ground', 'snow on rocks'); soft_ = np.isin(own, [idx(n) for n in ('street', 'ground', 'snow', 'rocks', 'rock faces', 'snow on rocks', 'grass') if n in names]); hard = ~soft_ & (kind < 16 if what in ('ways', 'sight') else True); close = np.isin(own, [idx(n) for n in names if tight(n)])
     if what == 'ways':
         hit = touching(tri[hard & ~close], own[hard & ~close]); wide = (LANES, OWN_U, room, FEET); setup(7.9); hit |= touching(tri[hard & close], own[hard & close]); tight_ = (LANES, OWN_U, room, FEET); print('CHECK built things in the walkway:', sorted(names[j] for j in hit) or 'none')
         def use(q): global LANES, OWN_U, room, FEET; LANES, OWN_U, room, FEET = q
         for j in sorted(hit): use(tight_ if tight(names[j]) else wide); t = tri[own == j]; t = t[near_way(t)]; b = touching(t, np.arange(len(t))); c = t[sorted(b)].mean(1); print('   ', names[j], len(b), 'pieces, for example', [(round(float(q[0])+OX), round(OY-float(q[1])), round(float(q[2]))) for q in c[::max(1, len(c)//5)]])
-        for n in ('rocks', 'rock faces', 'snow on rocks', 'snow', 'street', 'ground'): use(tight_ if tight(n) else wide); t = tri[own == idx(n)]; b = touching(t, np.arange(len(t))); c = t[sorted(b)].mean(1) if b else []; print('CHECK', n, 'in the walkway:', len(b), [(round(q[0]+OX), round(OY-q[1]), round(q[2])) for q in c[::max(1, len(c)//5)]])
+        for n in ('rocks', 'rock faces', 'snow on rocks', 'snow', 'street', 'ground'):
+            if n not in names: continue
+            use(tight_ if tight(n) else wide); t = tri[own == idx(n)]; b = touching(t, np.arange(len(t))); c = t[sorted(b)].mean(1) if b else []; print('CHECK', n, 'in the walkway:', len(b), [(round(q[0]+OX), round(OY-q[1]), round(q[2])) for q in c[::max(1, len(c)//5)]])
     if what[:4] == 'cuts':                                                                                                                         # cuts0, cuts1 and cuts2 each look at a third of the pairs
         stones = [n for n in ('rocks', 'rock faces') if (own == idx(n)).any()]; things_ = [n for n in names if hard[own == idx(n)].any()]; lo = {n: tri[own == idx(n)].reshape(-1, 3).min(0) for n in things_+stones}; hi = {n: tri[own == idx(n)].reshape(-1, 3).max(0) for n in things_+stones}; bad = {}
         for i, a in enumerate(things_+stones):
@@ -600,17 +603,18 @@ def join(what):                                                                 
                     if m: c = q[0][[k for k, _ in m]].mean(1); bad[a+' / '+b] = (len(m), *[(round(v[0]+OX), round(OY-v[1]), round(v[2])) for v in (c[0], c[len(c)//2])])
         print('CHECK cutting through each other:', len(bad) or 'none'); [print('   ', k, v) for k, v in bad.items()]
     if what == 'sight':
-        keep_ = np.isin(own, [idx(n) for n in ('street', 'ground', 'snow')]) | (kind > 15); seen = {k: v for k, v in look(tri[~keep_], own[~keep_], must).items() if v}; print('SIGHT tiles', len(must), 'fully seen', len(must)-len(seen), '| hidden in the original too:', len(HID)); by_ = {}
+        keep_ = np.isin(own, [idx(n) for n in ('street', 'ground', 'snow', 'grass') if n in names]) | (kind > 15); seen = {k: v for k, v in look(tri[~keep_], own[~keep_], must).items() if v}; print('SIGHT tiles', len(must), 'fully seen', len(must)-len(seen), '| hidden in the original too:', len(HID)); by_ = {}
         for k, v in seen.items(): by_.setdefault(names[max(set(v), key=v.count)], []).append((k[0], k[1], 'u' if k[2] else 'g', len(v)))
         [print('    behind', n, sorted(v, key=lambda q: -q[3])[:14], len(v)) for n, v in by_.items()]
     if what != 'write': return
     if 'BELOW' in globals(): n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); far = (tri[:, :, 2].max(1) < BELOW) & (own != idx('ground')); ok = ~(far & ((ln < .1) | (n@np.array([0, -.743, .669]) < -.3*ln))); tri, kind, shade, own = tri[ok], kind[ok], shade[ok], own[ok]
     if 'FACING' in globals(): n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); c = tri.mean(1); far = (c[:, 1] > OY+20) & ~np.isin(own, [names.index(n_) for n_ in ('ground', 'snow', 'rock wall', 'far mountains') if n_ in names]); thin = np.linalg.norm(n, axis=1)/np.maximum(np.max([np.linalg.norm(tri[:, i]-tri[:, i-1], axis=1) for i in range(3)], 0), 1e-6); ok = ~far | (thin > THIN) & np.any([((np.array(P(*q))-c)*n).sum(1) > 0 for q in FACING], 0); tri, kind, shade, own = tri[ok], kind[ok], shade[ok], own[ok]
-    day = globals().get('EVENING', 0); lit = [(p, 0.) for p, _ in lamps[:1]] if day else list(lamps)                                               # nobody burns oil by day: the lanterns hang there unlit, with dark glass (the renderer wants at least one lamp)
-    if day: shade = shade.copy(); shade[kind == GLASS] = (.45, .5, .3)
+    day = globals().get('EVENING', 0); lit = [(p, 0.) for p, _ in lamps[:1]] if day and 'MEADOW' not in globals() else list(lamps)                                               # nobody burns oil by day: the lanterns hang there unlit, with dark glass (the renderer wants at least one lamp)
+    if day and 'MEADOW' not in globals(): shade = shade.copy(); shade[kind == GLASS] = (.45, .5, .3)
     n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); ok = ln > 1e-6; tri, kind, shade, own, n = tri[ok], kind[ok], shade[ok], own[ok], n[ok]/ln[ok][:, None]; flip = (kind == SNOW) & (n[:, 2] < 0); n[flip] *= -1; k = own == idx('ground'); n[k] *= np.where(n[k][:, 2:] < 0, -1, 1)
     rec = np.empty(len(tri)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); rec['p'] = tri.reshape(-1, 3); rec['n'] = np.column_stack([rounded(rec['p'], n, ln[ok], (kind == SNOW))*127, np.repeat(kind, 3)]).round().astype('i1'); rec['s'] = np.repeat(np.column_stack([np.clip(shade, 0, 1)*255, np.full(len(tri), 255)]).round().astype('u1'), 3, 0)
-    EVE = globals().get('EVENING', 0); MOON, MOONPOWER, SKYPOWER = (unit((-.74, -.42, .46)), .27, .20) if EVE else (unit(globals().get('MOONLIGHT', (-.46, -.64, .62))), .098, .072); assert len(lamps) <= 24
+    if 'MEADOW' in globals(): own_parts.finish(rec, tri, kind, shade, own, names)
+    EVE = globals().get('EVENING', 0); MOON, MOONPOWER, SKYPOWER = (unit(SUNLIGHT[:3]), *SUNLIGHT[3:]) if 'SUNLIGHT' in globals() else (unit((-.74, -.42, .46)), .27, .20) if EVE else (unit(globals().get('MOONLIGHT', (-.46, -.64, .62))), .098, .072); assert len(lamps) <= 24
     with open(out+'/town.world', 'wb') as f:
         f.write(b'F6W2'+struct.pack('<4i', len(rec), len(lit), 1024, 1024)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, globals().get('ICY', 0), EVE, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lit]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<5f', *MOON, MOONPOWER, SKYPOWER)); f.write(rec.tobytes())
     assert all((x, y, bool(u)) in SET for _, x, y, _, u in CAST), [q for q in CAST if (q[1], q[2], bool(q[4])) not in SET]; json.dump([(n, x, y, fl, round(float(lane(x, y, u)[1](y*16+8)), 2)) for n, x, y, fl, u in CAST], open(out+'/cast.json', 'w'))
