@@ -23,6 +23,7 @@ def wall(f, u0, u1, v0, v1, holes=(), h=5.3, big=0, kind=WALL, rough=.45):      
                 if e > l+.3 and v < t-.3 and b-a > .7:
                     q = np.linspace(h0, h1, max(2, int((h1-h0)/11)+2)); [(C.append(((x+y)/2, (a+b)/2, out_+R.uniform(-rough, rough))), H.append(((y-x)/2-.17, (b-a)/2-.12, 1.7))) for x, y in zip(q, q[1:])]
         v = e; j += 1
+    if not C: return
     C = np.array(C); boxes(f.o+np.outer(C[:, 0], f.u)+np.outer(C[:, 1], f.z)+np.outer(C[:, 2]-1.7, f.n), f.ax, np.array(H), kind, .42, None, .46)
     for s0, s1 in [(u0, u1)]:                                                                                         # the dark behind the joints
         todo = [(s0, s1, v0, v1)]
@@ -69,6 +70,7 @@ def floor(x0, y0, x1, y1, z, size, kind, jitter=.33, seed=0, skip=None, thick=1.
         lift = zz(*c)+R.uniform(-uneven, uneven); f = lambda k: c+(p-c)*np.maximum(1-k/np.maximum(d, .5), .1)[:, None]; a, b = f(joint), f(joint+.85); n = len(p); tone, own = R.uniform(.08, .92), R.random(); tilt = R.uniform(-.012, .012, 2)
         up = lambda q, h: np.array([P(u, v, h+(u-c[0])*tilt[0]+(v-c[1])*tilt[1]) for u, v in q]); lo, hi = up(a, lift-thick), up(b, lift); mid = P(*c, lift)
         for i in range(n): k = (i+1) % n; T += [(mid, hi[k], hi[i]), (hi[i], hi[k], lo[k]), (hi[i], lo[k], lo[i])]; S += [(tone, 0, own), (tone, 1, own), (tone, 1, own)]
+    if not T: return
     t = np.array(T); n = np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]); t[n[:, 2] < 0] = t[n[:, 2] < 0][:, ::-1]; G.add(t, kind, np.array(S))
 def base(x0, y0, x1, y1, z): boxes(P((x0+x1)/2, (y0+y1)/2, z-2.2), I, ((x1-x0)/2, (y1-y0)/2, 1.1), DARK, .01, .5)
 def drift(x0, y0, x1, y1, z, seed, most=1.7, need=.56, toward=None):                                                  # sand that the wind has left on a floor.  toward: function that is larger where more of it lies

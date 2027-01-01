@@ -66,7 +66,7 @@ namespace FF6TwoDHD
                 hooked = true;
             }
             catch (Exception e) { Plugin.L.LogWarning("Camera hooks unavailable: " + e.Message); }
-            tilt = Plugin.TwoDHD.Value; Choice.Start(tilt, SetView); Memory.Start();
+            tilt = Plugin.TwoDHD.Value; Choice.Start(tilt, SetView); Memory.Start(); SavePicture.Start();
         }
 
         bool Key(KeyCode k)

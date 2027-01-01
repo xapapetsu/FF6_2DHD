@@ -1,0 +1,6 @@
+# builds South Figaro (map 38): port_build.sh [ground|wall|north|south|green|none]     Without a word all its sections are built, at the same time; with some of them only those, and with "none" the sections that are there are only joined again.
+# FF6_MAPS = folder written by tools/extract_maps.py, FF6_GAME = the game's folder, FF6_PYTHON and FF6_BLENDER = the programs. They can also stand in local/env.sh.
+cd "$(dirname "$0")"; [ -f ../local/env.sh ] && . ../local/env.sh; export FF6_MAPS FF6_GAME PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1; PY=${FF6_PYTHON:-python}; B=${FF6_BLENDER:-blender}; O=${FF6_MAPS:?set FF6_MAPS first}/port; T=$SECONDS; mkdir -p "$O"; ALL="ground wall north south green"; W=${*:-$ALL}
+"$PY" port_write.py prep "$O" || exit 1
+for p in $W; do [ "$p" = none ] && continue; rm -f "$O/part_$p.npz"; ("$B" -b --factory-startup --python port_scene.py -- "$O" "$p" < /dev/null 2>&1 | grep -vE '^(Blender|Read|$)' | tail -14 | cut -c1-1100) & done; wait
+for p in $ALL; do [ -f "$O/part_$p.npz" ] || { echo "the section $p is missing"; exit 1; }; done; "$PY" port_write.py "$O" "${PORT_OUT:-../worlds}" || exit 1; "$PY" port_check.py "${PORT_OUT:-../worlds}"; echo "took $((SECONDS-T))s"
