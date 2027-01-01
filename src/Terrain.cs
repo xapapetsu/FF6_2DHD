@@ -23,6 +23,13 @@ namespace FF6TwoDHD
             return null;
         }
 
+        /// <summary>"| from 73 4" in maps.txt: the first tile (column, row) of the sheet that the game uses for this map, if it is another one than for the map the 3D place was built for.</summary>
+        public static Vector2? From(string folder, int mapId)
+        {
+            var parts = LineFor(folder, mapId); if (parts != null) foreach (var rule in parts) { var w = rule.Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries); if (w.Length == 3 && w[0] == "from") return new Vector2(int.Parse(w[1]), int.Parse(w[2])) * 16f; }
+            return null;
+        }
+
         /// <summary>Find the landscape for a map id.</summary>
         public static string FileFor(string folder, int mapId)
         {

@@ -49,7 +49,7 @@ namespace FF6TwoDHD
         /// <summary>What the footprints have cost the processor since the last time somebody asked, for the report.</summary>
         public string PrintTime() { var v = stackalloc float[4]; worldPrintTime(v); return string.Format(System.Globalization.CultureInfo.InvariantCulture, "footprints: {0:F0} pictures, {1:F3} ms each, {2:F2} ms at most, {3:F0} of them now", v[0], v[1] / System.Math.Max(1f, v[0]), v[2], v[3]); }
         /// <summary>Reads a rebuilt map. Safe to call away from the main thread, because nothing in it touches Unity.</summary>
-        /// <summary>place: 0 = the map, 1 = the battlefield. light: 0 = as it was built, 1 = by day, 2 = on a dull and foggy day, see Story.</summary>
+        /// <summary>place: 0 = the map, 1 = the battlefield. light: 0 = as it was built, 1 = by day, 2 = on a dull and foggy day, 3 = deep under the sand, see Story.</summary>
         public int LoadWorld(string file, float[] head, int place = 0, int light = 0) { worldPrints(Plugin.PrintSeconds.Value); fixed (char* f = file + "\0") fixed (float* h = head) return worldLoad(place + light * 2, f, h); }
         public void DropWorld(int place = 0) { StopWorld(place); worldUnload(place); }
         /// <summary>Which movable parts of the map stay unseen: one bit for each part, 1 to 7.</summary>

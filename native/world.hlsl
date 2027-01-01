@@ -15,16 +15,23 @@
 #endif
 #define DUNES (DRY > 1)                                        // no castle: dunes up to the horizon, seen from low down
 #define RIDE (DRY > 2)
+#if DRY == 1
+#define RUIN (PaneH.z)                                         // 1: the same desert after the end of the world: no sun, thick rusty clouds, and the wind never stops, see Ruin() in world.h
+#else
+#define RUIN 0.
+#endif
 #define WIDE 0.
 #define FORGE false
 #define HALL false
 #define FIRES false
 #define SUNNY 0.
 #define MURK 0.
+#define BURIED 0.
 #define EVE 0.
 #define GLOOM 0.
 #define REGAL false
 #else
+#define RUIN 0.
 #define DESERT false
 #define DUNES false
 #define RIDE false
@@ -38,6 +45,7 @@
 #define FIRES (FIGHT && Mov[0].w > 0)                        // a battlefield that burns.  Nothing moves there on its own, so Mov holds up to 24 fires, the furthest first, two rows each: the middle of the foot + half width, height + a number of its own
 #define SUNNY (HOME ? saturate(PaneH.z) : 0)                   // in a house: 1 = it is day outside
 #define MURK (HOME ? saturate(PaneH.z - 1) : 0)                // and 1 = that day is dull and foggy
+#define BURIED (HOME ? saturate(-PaneH.z) : 0)                 // the castle is stuck under the sand: nothing comes in through the windows, and every flame is short of air
 #define EVE (OUT && !FIGHT ? saturate(Pane[0].w) : 0)         // under the open sky: 0 = night, 1 = the sun is low, the day turns towards evening
 #define GLOOM (OUT && !FIGHT ? saturate(Pane[0].w - 1) : 0)   // and 1 = thick clouds and fog instead of that sun
 #endif
@@ -122,6 +130,7 @@ static const float3 PLATE[72] = {
     float3(.170,.120,.102), float3(.230,.168,.142), float3(.295,.222,.187), float3(.365,.282,.238), float3(.440,.348,.296), float3(.530,.430,.370),                           // 10 the worn way in the middle of the floor
     float3(.100,.084,.080), float3(.152,.130,.122), float3(.215,.186,.172), float3(.290,.254,.234), float3(.375,.332,.305), float3(.480,.430,.395) };                         // 11 steel
 // The desert castle: grey violet stone and golden sand
+static const float3 RUST = float3(.90, .74, .81);               // what the end of the world has done to the colour of that sand
 static const float3 DUNE[78] = {
     float3(.046,.039,.050), float3(.072,.062,.078), float3(.104,.091,.111), float3(.142,.126,.149), float3(.186,.168,.192), float3(.245,.225,.248),                           // 0 walls
     float3(.098,.087,.098), float3(.142,.128,.141), float3(.192,.175,.189), float3(.248,.228,.242), float3(.308,.287,.300), float3(.380,.358,.368),                           // 1 cut stone
@@ -248,7 +257,7 @@ float4 sand(float3 at, float3 w, float4 st, inout float3 n)
     {
         bool east = p.x > (Dust[42].x + Dust[42].z) * .5; float x = !east ? p.x - Dust[42].x + 74 : Dust[42].z + 74 - p.x, y = p.y - (Dust[42].y + Dust[42].w) * .5; float2 yy = float2(abs(y - 58), abs(y + 44)); float m = min(yy.x, yy.y); if (x > 0 && x < 64 - DRIVE(east) + 8 && m < 9.5) { float b = frac(x / 4.2), in_ = smoothstep(9.5, 7.5, m), l = smoothstep(0, .12, b) * smoothstep(.55, .42, b); in_ *= saturate((210 - SUNK) / 70); c *= lerp(1, .62 + .38 * l, in_ * fine); n = normalize(n + float3((b < .2 ? -.35 : b > .42 && b < .62 ? .35 : 0) * in_ * fine, 0, 0)); }
     }
-    return float4(c, h);
+    return float4(c * lerp(1, RUST, RUIN), h);
 }
 // the stone, metal and cloth of the desert castle.  Sand lies on whatever looks up and in the lowest courses.  w = how much it shines
 float4 castle(float3 p, float3 n, float4 st, int kind)
@@ -265,7 +274,7 @@ float4 castle(float3 p, float3 n, float4 st, int kind)
     }
     [branch] if (kind == 3 || kind == 11) { float r = smoothstep(.56, .68, fbm(float3((q.x + q.y) * .5, 4, q.z * .10), 2) * .6 + wide * .42 + (kind == 3 ? .02 : -.05)); c = lerp(c, DUNE[48 + k] * float3(1, .8, .7), r * .6); shine *= 1 - .7 * r; }
     if (kind == 8) { float g = smoothstep(.58, .72, fbm(float3((q.x + q.y) * .3, 8, q.z * .06), 2)); c = lerp(c, float3(.085, .180, .150) * (.6 + .15 * k), g * .55); shine *= 1 - .6 * g; }      // verdigris
-    if (kind != 12 && kind != 4) { float lies = smoothstep(.45, .95, n.z) * smoothstep(.47, .62, fbm(q * .075 + 12, 2) + .10 * st.y - .04) * .62 + smoothstep(34, 2, p.z) * smoothstep(.34, .66, fbm(q * float3(.10, .10, .16) + 60, 2) + .16 * saturate(1 - p.z / 24)) * .75; c = lerp(c, DUNE[31 + min(k, 3)] * .92, saturate(lies)); shine *= 1 - saturate(lies); }
+    if (kind != 12 && kind != 4) { float lies = smoothstep(.45, .95, n.z) * smoothstep(.47, .62, fbm(q * .075 + 12, 2) + .10 * st.y - .04) * .62 + smoothstep(34, 2, p.z) * smoothstep(.34, .66, fbm(q * float3(.10, .10, .16) + 60, 2) + .16 * saturate(1 - p.z / 24)) * .75; c = lerp(c, DUNE[31 + min(k, 3)] * .92 * lerp(1, RUST, RUIN), saturate(lies)); shine *= 1 - saturate(lies); }
     return float4(c, shine);
 }
 // the sky over the desert: pale with dust over the horizon, deep blue above, a few drawn-out clouds
@@ -276,7 +285,7 @@ float3 noon(float3 d)
         float l = max(length(d.xy), .01), h = d.z / l, left = saturate(.5 - d.x / l * .9); float3 c = lerp(float3(.285, .285, .270), float3(.125, .220, .345), smoothstep(-.012, .038, h)); c = lerp(c, float3(.046, .120, .350), smoothstep(.026, .115, h)); return c * (.90 + .30 * left) + float3(.13, .12, .09) * left * left * smoothstep(.10, 0, h);      // a battlefield shows only the lowest few degrees of the sky: all its colours lie there
     }
 #endif
-    float h = d.z / max(length(d.xy), .01), west = saturate(.45 - d.x / max(length(d.xy), .01) * .75); float3 c = lerp(float3(.50, .385, .265), float3(.30, .33, .37), smoothstep(-.01, .13, h)); c = lerp(c, float3(.085, .175, .345), smoothstep(.08, .62, h)); return c * (.82 + .42 * west * smoothstep(.6, 0, h));
+    float h = d.z / max(length(d.xy), .01), west = saturate(.45 - d.x / max(length(d.xy), .01) * .75); float3 c = lerp(float3(.50, .385, .265), float3(.30, .33, .37), smoothstep(-.01, .13, h)); c = lerp(c, float3(.085, .175, .345), smoothstep(.08, .62, h)); return lerp(c * (.82 + .42 * west * smoothstep(.6, 0, h)), lerp(float3(.300, .218, .172), float3(.115, .096, .100), smoothstep(-.01, .50, h)), RUIN);
 }
 // what is left where the rock has gone dark: nothing far above, a cold mist far below
 float3 mist(float3 p, float w, int kind) { if (OUT || HOME || FIGHT || w > .998) return 0; float g = w * 255 - 120, up = kind == 0 ? saturate((p.z - g - 24) / 42) : 0, down = saturate((g - 16 - p.z) / 80); return float3(.003, .004, .008) * up + float3(.0075, .0125, .0225) * down * down * (.8 + .7 * perlin(float3(p.xy * .017 + Eye.w * float2(.05, .02), Eye.w * .06))); }
@@ -367,13 +376,13 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     else
     {
         float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap));
-        [branch] if (c > 0) { float3 q = mul(MoonVP, float4((EVEN ? AT0 : p) + n * .5, 1)).xyz, q1 = EVEN ? mul(MoonVP, float4(AT1 + n * .5, 1)).xyz : q; float s = 0; [unroll] for (int k = 0; k < 8; k++) { float3 g = k % 2 ? q1 : q; s += MoonS.SampleCmpLevelZero(Cmp, g.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, g.z); } if (RIDE) s = lerp(s, 8, smoothstep(.84, .97, max(abs(q.x), abs(q.y)))) * BARE; else if ((FORGE || DESERT) && any(abs(q.xy) > .998)) s = 8; if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : RIDE ? float3(1, .80, .56) : DESERT ? float3(1, .775, .50) : FORGE ? float3(1, .44, .155) : lerp(lerp(float3(.50, .66, 1), float3(1, .78, .58), EVE), float3(1, .94, .86), GLOOM)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
+        [branch] if (c > 0) { float3 q = mul(MoonVP, float4((EVEN ? AT0 : p) + n * .5, 1)).xyz, q1 = EVEN ? mul(MoonVP, float4(AT1 + n * .5, 1)).xyz : q; float s = 0; [unroll] for (int k = 0; k < 8; k++) { float3 g = k % 2 ? q1 : q; s += MoonS.SampleCmpLevelZero(Cmp, g.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, g.z); } if (RIDE) s = lerp(s, 8, smoothstep(.84, .97, max(abs(q.x), abs(q.y)))) * BARE; else if ((FORGE || DESERT) && any(abs(q.xy) > .998)) s = 8; if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : RIDE ? float3(1, .80, .56) : DESERT ? lerp(float3(1, .775, .50), float3(1, .80, .68), RUIN) : FORGE ? float3(1, .44, .155) : lerp(lerp(float3(.50, .66, 1), float3(1, .78, .58), EVE), float3(1, .94, .86), GLOOM)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
         [loop] for (int j = 0; j < SKY; j++)
         {
             float e = saturate((dot(n, Sky[j].xyz) + wrap) / (1 + wrap)); if (e <= 0) continue; if (RIDE) { sum += Sky[j].w * lerp(float3(.46, .58, .92), float3(.80, .72, .66), saturate(1.15 - 1.5 * Sky[j].z)) * e * WIDTH; continue; } float3 q = mul(SkyVP[j], float4((EVEN ? AT0 : p) + n * 1.2, 1)).xyz, q1 = EVEN ? mul(SkyVP[j], float4(AT1 + n * 1.2, 1)).xyz : q;
-            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q1.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q1.z); if ((FORGE || DESERT) && any(abs(q.xy) > .99)) a = 2; sum += Sky[j].w * (DESERT ? lerp(float3(.46, .58, .92), float3(.80, .72, .66), saturate(1.15 - 1.5 * Sky[j].z)) : FORGE ? lerp(float3(.30, .25, .42), float3(1.05, .46, .25), saturate(.45 - .62 * Sky[j].x)) : lerp(lerp(float3(.34, .43, .78), float3(.36, .48, .76), EVE), float3(.50, .50, .53), GLOOM)) * e * a * .5;
+            float a = SkyS.SampleCmpLevelZero(Cmp, float3(q.xy * float2(.5, -.5) + .5 + disk(j % 8, turn + j) * 7 / 1024, j), q.z) + SkyS.SampleCmpLevelZero(Cmp, float3(q1.xy * float2(.5, -.5) + .5 - disk((j + 3) % 8, turn + j) * 7 / 1024, j), q1.z); if ((FORGE || DESERT) && any(abs(q.xy) > .99)) a = 2; sum += Sky[j].w * (DESERT ? lerp(lerp(float3(.46, .58, .92), float3(.80, .72, .66), saturate(1.15 - 1.5 * Sky[j].z)), lerp(float3(.62, .575, .59), float3(.68, .565, .49), saturate(1.15 - 1.5 * Sky[j].z)), RUIN) : FORGE ? lerp(float3(.30, .25, .42), float3(1.05, .46, .25), saturate(.45 - .62 * Sky[j].x)) : lerp(lerp(float3(.34, .43, .78), float3(.36, .48, .76), EVE), float3(.50, .50, .53), GLOOM)) * e * a * .5;
         }
-        if (DESERT) { sum += float3(.052, .050, .060) * (.7 + .3 * n.z) + float3(.120, .078, .042) * saturate(.55 - .55 * n.z) * exp(-max(p.z, 0) / 90) + float3(.040, .027, .018) * saturate(.5 - .5 * n.z);      // the sand throws back what falls on it
+        if (DESERT) { sum += lerp(float3(.052, .050, .060) * (.7 + .3 * n.z) + float3(.120, .078, .042) * saturate(.55 - .55 * n.z) * exp(-max(p.z, 0) / 90) + float3(.040, .027, .018) * saturate(.5 - .5 * n.z), float3(.052, .046, .050) * (.7 + .3 * n.z) + float3(.062, .040, .029) * saturate(.55 - .55 * n.z) * exp(-max(p.z, 0) / 90), RUIN);      // the sand throws back what falls on it
             [loop] for (int f = 0; f < 16; f++) { float R = Puff[f].w; if (R <= 0 || RIDE) break; float3 d = Puff[f].xyz + float3(0, -2, R * 1.1) - p; float r2 = dot(d, d); if (r2 > 170 * 170) continue; float far = sqrt(r2), g = saturate((dot(n, d) / far + max(wrap, .25)) / (1 + max(wrap, .25))); sum += float3(1, .42, .12) * (R * R * .72 * (.82 + .22 * sin(Eye.w * 11 + f * 2.7) * sin(Eye.w * 6.3 + f)) / max(r2, R * R * .6)) * g * smoothstep(170, 60, far); } }
         else sum += (FORGE ? float3(.050, .034, .046) : lerp(lerp(float3(.030, .036, .062), float3(.055, .068, .108), EVE), float3(.040, .040, .046), GLOOM)) * (.7 + .3 * n.z);
     }
@@ -425,9 +434,10 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL, float4 st : COLOR) : SV_P
 [earlydepthstencil] float4 psWorld(VO i) : SV_Target
 {
     if (RIDE) { BARE = what(i.n) == 5 ? i.at.x : 1; WIDTH = saturate(i.at.y * 10.2 - 9.2); i.at = i.w; }      // the pattern of the sand belongs to the place, so it never repeats, although the dunes do
-    int kind = what(i.n); if (kind == 4 && i.st.z > .2 && i.st.z < .4) { float2 g = floor(float2(i.w.x, i.w.z + i.w.y) * 2) * .5; return float4(lerp(float3(.055, .115, .29), float3(.085, .095, .115), max(GLOOM, MURK)) * (.75 + .55 * perlin(float3(g * .21, 5)) + 1.3 * i.st.x) * lerp(1, .22, EVE) + lerp(float3(.34, .30, .16), float3(.115, .12, .10), MURK) * SUNNY, 1); } if (kind == 4 && !OUT && !HOME && !HALL && !(i.st.z > .998 && abs(i.st.y - .051) < .004)) return float4(float3(1, .36, .075) * 7, 1);      // in a cave only what glow() marked is an open fire
+    int kind = what(i.n); [branch] if (BURIED > 0 && kind == 4 && i.st.z > .2 && i.st.z < .4) { float3 g = floor(float3(i.w.x, i.w.y, i.w.z) * 2) * .5; return float4(float3(.030, .0185, .0095) * (.45 + 1.1 * fbm(float3((g.x + g.y) * .07, 3, g.z * .42 + perlin(g * .05) * 2), 2)), 1); }      // sand is pressed against the glass
+    if (kind == 4 && i.st.z > .2 && i.st.z < .4) { float2 g = floor(float2(i.w.x, i.w.z + i.w.y) * 2) * .5; return float4(lerp(float3(.055, .115, .29), float3(.085, .095, .115), max(GLOOM, MURK)) * (.75 + .55 * perlin(float3(g * .21, 5)) + 1.3 * i.st.x) * lerp(1, .22, EVE) + lerp(float3(.34, .30, .16), float3(.115, .12, .10), MURK) * SUNNY, 1); } if (kind == 4 && !OUT && !HOME && !HALL && !(i.st.z > .998 && abs(i.st.y - .051) < .004)) return float4(float3(1, .36, .075) * 7, 1);      // in a cave only what glow() marked is an open fire
     if (kind == 4 && (FORGE || HALL) && i.st.y > .9) return float4(i.st.z > .5 ? float3(2.3, .07, .03) * (.30 + .70 * smoothstep(-.2, .5, sin(Eye.w * 2.1 + i.st.x * 9))) : float3(3.4, 1.9, 1.05) * (.4 + i.st.x), 1);      // warning lamps that swell and fade, and round lamps of milky glass
-    if (kind == 4 && i.st.z > .5 && i.st.y < .1) return float4(embers(i.w, i.st.xyz) * (HOME ? .8 : 1), 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1), 1); } float3 n = normalize(i.up); float turn = hash(float3(i.p.xy, 3)) * 6.283;
+    if (kind == 4 && i.st.z > .5 && i.st.y < .1) return float4(embers(i.w, i.st.xyz) * (HOME ? .8 : 1) * lerp(1, .30, BURIED), 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1) * lerp(1, .45, BURIED), 1); } float3 n = normalize(i.up); float turn = hash(float3(i.p.xy, 3)) * 6.283;
     float foot = 1; [loop] for (int k = 0; k < (int)Count.y; k++) { float2 d = i.w.xy - Who[k].xy; if (abs(i.w.z - Who[k].z) < 5.4 && Look[k].w > 0) foot *= 1 - (FIGHT ? .80 : .62) * exp(-dot(d, d) / (Who[k].w * Who[k].w * .55)); }      // people press a soft shadow into the floor
     [branch] if (OUT && !FIGHT && Pane[1].x > 0 && kind == 5 && n.z > .4 && (!RIDE || (abs(i.w.x - Eye.x) < 512 && i.w.y - Eye.y < 800)))                                                                    // footprints: small hollows in the snow, see snow.h
     {
@@ -599,10 +609,10 @@ float4 desert(float3 c, float d, float3 p, float3 dir, float t, float2 px)
 #endif
     return float4(plume(c, t, px), t);
 #endif
-    if (d <= 0) { float l = max(length(dir.xy), .01), h = dir.z / l, a = atan2(dir.x, max(dir.y, .01)), thin = fbm(float3(a * 2.4 + Eye.w * .002, h * 13, 5), 3) * .62 + .38 * fbm(float3(a * 9, h * 50, 2), 2); c = noon(dir); c = lerp(c, float3(.62, .56, .52), .55 * smoothstep(.50, .70, thin) * smoothstep(.03, .14, h)); t = 1e5; }
+    if (d <= 0) { float l = max(length(dir.xy), .01), h = dir.z / l, a = atan2(dir.x, max(dir.y, .01)), thin = fbm(float3(a * 2.4 + Eye.w * .002, h * 13, 5), 3) * .62 + .38 * fbm(float3(a * 9, h * 50, 2), 2); c = noon(dir); c = lerp(c, lerp(float3(.62, .56, .52), float3(.060, .050, .056), RUIN), lerp(.55, .80, RUIN) * smoothstep(lerp(.50, .36, RUIN), .70, thin) * smoothstep(.03, .14, h)); t = 1e5; }
     else
     {
-        c = lerp(low_ * .92, c, exp(-max(t - Count.z - 260, 0) / 2300)); float2 g = float2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8); float veil = smoothstep(.56, .86, fbm(float3(g.x * .012 - Eye.w * .42, g.y * .045, Eye.w * .10), 3)) * exp(-max(p.z - 3, 0) / 7); c = lerp(c, float3(.62, .46, .28) * .80, veil * .20);
+        c = lerp(low_ * .92, c, exp(-max(t - Count.z - lerp(260, 20, RUIN), 0) / lerp(2300, 620, RUIN))); float2 g = float2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8); float veil = smoothstep(lerp(.56, .44, RUIN), lerp(.86, .92, RUIN), fbm(float3(g.x * lerp(.012, .0052, RUIN) - Eye.w * .42, g.y * lerp(.045, .0125, RUIN), Eye.w * .10), 3)) * exp(-max(p.z - 3, 0) / lerp(7, 26, RUIN)); c = lerp(c, lerp(float3(.62, .46, .28) * .80, float3(.325, .236, .186), RUIN), veil * lerp(.20, .42, RUIN));
     }
     float t0 = t; [loop] for (int f = 0; f < 16; f++)
     {
@@ -799,7 +809,7 @@ float4 psLast(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     if (DESERT) { [loop] for (int f2 = 0; f2 < 3; f2++)                                                                                   // single grains that the wind carries through the picture
     {
         float near = .8 + f2 * .5, big2 = Size.w / 1080; float2 cell = float2(230, 150) * near, at = seen(uv) * Size.zw / big2 + float2(Eye.x, -Eye.y * .67 * lerp(1, .15, LOW)) * 4.5 * near; at += float2(-190 * near * Eye.w, 22 * near * Eye.w + 16 * sin(Eye.w * .9 + f2 * 2 + at.x * .006)); at.x += f2 * 517; float2 id = floor(at / cell), in_ = at - id * cell; float3 h = float3(hash(float3(id, f2)), hash(float3(id, f2 + 20)), hash(float3(id, f2 + 40)));
-        float r = (.7 + .7 * h.z) * near; float2 e = (in_ - cell * (.2 + .6 * h.xy)) * float2(.42, 1); float g = dot(e, e) / (r * r); if (g < 5 && h.z > .45) c += exp(-g) * float3(.62, .47, .28) * (FIGHT ? .07 * smoothstep(.30, .46, uv.y) : .10);
+        float r = (.7 + .7 * h.z) * near; float2 e = (in_ - cell * (.2 + .6 * h.xy)) * float2(.42, 1); float g = dot(e, e) / (r * r); if (g < 5 && h.z > .45) c += exp(-g) * lerp(float3(.62, .47, .28), float3(.40, .25, .17), RUIN) * (FIGHT ? .07 * smoothstep(.30, .46, uv.y) : .10);
     } }
     else if (OUT) [loop] for (int f = 0; f < 6; f++)                                                                                          // falling snow in six sheets, the near ones bigger, faster and softer
     {

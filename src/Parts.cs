@@ -24,6 +24,8 @@ namespace FF6TwoDHD
     /// faster while somebody stands at x y, and when the map begins with the player at the second place it is still fast and calms down in that time. The pose * in a pull line means: anybody but the player, whatever they do there.
     /// "fall x, from y, to y, height, speed (units a second), pose": the flat game shows a fall as a slide down the map from one y to the other; in 3D whoever does that in this pose drops from the height onto the second place.
     /// "from column row": the game cuts this map out of a larger sheet and this is the first tile it uses, such as for the rooms of Figaro Castle.
+    /// The line in maps.txt can say it too ("| from 73 4"), for a second map that is cut out in another way.
+    /// "rest marks": all machinery stands still as long as these marks of the story are set, and those with a ! in front are not. With several such lines one is enough. It comes to a stop and starts again slowly.
     /// "glow x y size" names a drawing that glows from inside, such as the frozen esper. "light name colour" names drawings that wander about and shine on everything near them: colour 1 is pale, 2 is golden.
     /// </summary>
     public sealed class Parts
@@ -41,7 +43,7 @@ namespace FF6TwoDHD
         readonly List<Bed> beds = new List<Bed>(); readonly Dictionary<int, (int frame, Vector2 at)> beside = new Dictionary<int, (int, Vector2)>(); public bool HasBeds => beds.Count > 0;
         public const int Most = 16; readonly List<Mover> movers = new List<Mover>(); int fixedOnes; List<Mover> near = new List<Mover>(); readonly List<Mover> shown = new List<Mover>();
         /// <summary>The doors that stand open right now: the middle of the threshold on the original map, its height, and how far they are open. Light falls out of them.</summary>
-        public readonly List<(Vector3 at, float open)> Open = new List<(Vector3, float)>(); readonly float[] moves = new float[Most * 12]; float born = -1f, lastY = -1e9f, clock, haste; (Vector2 at, Vector2 arrival, float seconds)? rush; public bool HasMovers => movers.Count > 0;
+        public readonly List<(Vector3 at, float open)> Open = new List<(Vector3, float)>(); readonly float[] moves = new float[Most * 12]; float born = -1f, lastY = -1e9f, clock, haste; (Vector2 at, Vector2 arrival, float seconds)? rush; readonly List<string[]> rests = new List<string[]>(); float power = 1f, asked = -9f; bool still; public bool HasMovers => movers.Count > 0;
 
         /// <summary>Null when nothing on the map can change.</summary>
         public static Parts Load(string file)
@@ -55,6 +57,7 @@ namespace FF6TwoDHD
                 if (a[0] == "bed" && a.Length == 8) { s.beds.Add(new Bed { At = new Vector2(float.Parse(a[1], c), float.Parse(a[2], c)), Empty = int.Parse(a[3], c), Full = int.Parse(a[4], c), Feet = new Vector3(float.Parse(a[1], c), float.Parse(a[5], c), float.Parse(a[6], c)), Back = float.Parse(a[7], c) }); continue; }
                 if (a[0] == "slide" && a.Length == 8) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), 0f), Shift = new Vector3(float.Parse(a[4], c), -float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.right, Seconds = Mathf.Max(0.05f, float.Parse(a[7], c)) }); continue; }
                 if (a[0] == "pull" && a.Length == 15) { var f = new float[13]; for (int i = 1; i < 14; i++) f[i - 1] = float.Parse(a[i], c); s.movers.Add(new Mover { Part = (int)f[0], Pull = true, Pivot = new Vector3(f[1], f[2], f[3]), Axis = new Vector3(f[4], f[5], f[6]).normalized, Angle = f[7] * Mathf.Deg2Rad, Shift = new Vector3(f[8], -f[9], f[10]), At = new Vector2(f[11], f[12]), Pose = a[14], Seconds = 0.52f }); continue; }
+                if (a[0] == "rest" && a.Length > 1) { s.rests.Add(a); continue; }
                 if (a[0] == "swing" && a.Length == 10) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Swing = true, At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[4], c), float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.forward, Angle = float.Parse(a[7], c) * Mathf.Deg2Rad, Seconds = Mathf.Max(0.05f, float.Parse(a[8], c)), Reach = float.Parse(a[9], c) }); continue; }
                 if (a[0] == "spin" && a.Length == 10) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Spin = true, Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), float.Parse(a[4], c)), Axis = new Vector3(float.Parse(a[5], c), float.Parse(a[6], c), float.Parse(a[7], c)).normalized, Angle = float.Parse(a[8], c) * Mathf.Deg2Rad, Reach = float.Parse(a[9], c), Seconds = 1f }); continue; }
                 if (a[0] == "chain" && a.Length == 10) { var way = new Vector3(float.Parse(a[5], c), float.Parse(a[6], c), float.Parse(a[7], c)); s.movers.Add(new Mover { Part = int.Parse(a[1], c), Spin = true, Chain = true, Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), float.Parse(a[4], c)), Axis = Vector3.right, Shift = way, Angle = float.Parse(a[8], c) / way.magnitude, Reach = float.Parse(a[9], c), Seconds = 1f }); continue; }
@@ -104,12 +107,18 @@ namespace FF6TwoDHD
                 foreach (var (p, t) in persons) { if (p == null || t == null) continue; var at = place(t.position); if (Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y - m.At.y) < (m.Pose == "*" ? 9f : 20f) && (m.Pose == "*" ? (at - player).sqrMagnitude > 16f : (p.GetCurrentAnimKey() ?? "") == m.Pose)) { m.Who = p; m.On = true; break; } }
             }
             float step = Mathf.Min(Time.unscaledDeltaTime, 0.05f); Open.Clear(); float run = now;
+            if (rests.Count > 0)
+            {
+                if (now - asked > 0.5f) { asked = now; still = false; foreach (var r in rests) { bool holds = true; for (int i = 1; i < r.Length; i++) holds &= r[i][0] == '!' ? !Story.Has(r[i].Substring(1)) : Story.Has(r[i]); still |= holds; } }
+                power = begins ? (still ? 0f : 1f) : Mathf.MoveTowards(power, still ? 0f : 1f, step / 4f);
+            }
             if (rush != null)
             {
                 var (there, arrival, calm) = rush.Value; if (begins) haste = (player - arrival).magnitude < 24f ? 1f : 0f; bool busy = false;
                 foreach (var (p, t) in persons) { if (p == null || t == null) continue; var at = place(t.position); if ((at - there).magnitude < 9f && (at - player).sqrMagnitude > 16f) { busy = true; break; } }
-                haste = Mathf.MoveTowards(haste, busy ? 1f : 0f, step / (busy ? 1.5f : calm)); clock += Time.unscaledDeltaTime * (1f + 2.5f * Soft(haste)); run = clock;
-            } bool north = player.y < lastY - 0.01f; lastY = player.y;
+                haste = Mathf.MoveTowards(haste, busy ? 1f : 0f, step / (busy ? 1.5f : calm)); clock += Time.unscaledDeltaTime * (1f + 2.5f * Soft(haste)) * Soft(power); run = clock;
+            }
+            else if (rests.Count > 0) { clock += Time.unscaledDeltaTime * Soft(power); run = clock; } bool north = player.y < lastY - 0.01f; lastY = player.y;
             foreach (var m in movers)
             {
                 if (m.Spin) continue;
