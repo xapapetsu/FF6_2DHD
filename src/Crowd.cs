@@ -102,7 +102,7 @@ namespace FF6TwoDHD
         }
 
         /// <summary>Unity's own way up the family tree passes over whoever is switched off, and a sign over a chest is switched off until somebody comes near.</summary>
-        static Body Owner(Transform t) { for (int n = 0; t != null && n < 12; t = t.parent, n++) { var b = t.GetComponent<Body>(); if (b != null) return b; } return null; }
+        static Body Owner(Transform t) { for (int n = 0; t != null && n < 40; t = t.parent, n++) { var b = t.GetComponent<Body>(); if (b != null) return b; } return null; }
 
         static Transform Seat(Transform t) { var u = t.parent; for (int n = 0; u != null && n < 4; u = u.parent, n++) if (u.gameObject.name.Contains("RideOnEntity")) return u.parent; return null; }
 

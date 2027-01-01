@@ -14,5 +14,6 @@ captures/
 # except these, which show the empty places: only our own work
 !docs/narshe_*.jpg
 !docs/vector_*.jpg
+!docs/figaro_*.jpg
 # notes and folders of one PC
 local/

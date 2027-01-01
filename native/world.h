@@ -21,6 +21,12 @@
 #include "w_psIceSkin.h"
 #include "w_psIceDeep.h"
 #include "w_psFrozen.h"
+#include "d_vsWorld.h"
+#include "d_vsShadow.h"
+#include "d_vsDepth.h"
+#include "d_psWorld.h"
+#include "d_psJoin.h"
+#include "d_psLast.h"
 #include <algorithm>
 #include <vector>
 #include <math.h>
@@ -28,12 +34,13 @@
 struct V3 { float x, y, z; };
 struct WorldCb { float vp[16], inv[16], eye[4], size[4], count[4], shaftA[4], shaftB[4], lamp[24][4], who[32][4], look[32][4], dust[46][4], live[24][4], moonVp[16], moon[4], skyVp[12][16], sky[12][4], pane[2][4], paneH[4], more[4], lens[4], haze[4], mov[48][4], mood[8], save[2][4], puff[16][4]; };
 struct Cell { int from, count; float lo[3], hi[3]; };                  // a piece of the map, so that pieces outside the picture can be left out
-struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}; bool home = false; float fight[12] = {}; int cold = 0; float clear = 0, bare = 0, smoke[14][4] = {}, fire[48][4] = {}; ID3D11Buffer* vb = nullptr; ~WorldFile() { if (vb) vb->Release(); } };      // vb: the triangles, if they could already be handed to the graphics card while reading.  fight: see F6W4 below, the first number is 0 for a map; bare: 1 = there are crystals, but no rime on the stones
+struct WorldFile { std::vector<unsigned char> verts; std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}; bool home = false; float fight[12] = {}; int cold = 0; float clear = 0, bare = 0, smoke[46][4] = {}, fire[48][4] = {}; ID3D11Buffer* vb = nullptr; ~WorldFile() { if (vb) vb->Release(); } };      // vb: the triangles, if they could already be handed to the graphics card while reading.  fight: see F6W4 below, the first number is 0 for a map; bare: 1 = there are crystals, but no rime on the stones
 static WorldFile* wNext[2]; static bool wDrop[2]; static WorldCb wIn[8]; static int wW[8], wH[8], wHide[2] = { 0x5554, 0 }; static float wMove[48][4], wMood[8], wSave[2][4], wPuff[16][4]; static bool wStill[16]; static char wTimes[100] = ""; static volatile int wNews = 0;      // wNews: 1 until a new map was drawn for the first time.  Written by the game's main thread, under gLock
 // Two places can be loaded at the same time: the map (0) and the battlefield (1). The map waits while a fight goes on.
-struct Place { std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0, hidden = -1; unsigned stale = ~0u; bool moving = false; float mov[48][4] = {}; int step = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}, fight[12] = {}; int cold = 0; float clear = 0, bare = 0, smoke[14][4] = {}, fire[48][4] = {}; bool home = false, shade = false; ID3D11Texture2D *moonT = nullptr, *skyT = nullptr, *cube = nullptr; ID3D11Texture2D *moonT2 = nullptr, *skyT2 = nullptr; ID3D11ShaderResourceView *moonS = nullptr, *skyS = nullptr, *cubeS = nullptr, *moonS2 = nullptr, *skyS2 = nullptr; ID3D11Buffer* vb = nullptr; float moonVp[16] = {}, skyVp[12][16] = {}, sky[12][4] = {}; };
-static Place wPlace[2], *at = wPlace; static WorldCb wc; static bool wReady, wDrawn;   // drawing thread only
-static ID3D11Buffer *wCb, *wCb2; static ID3D11InputLayout* wIl; static ID3D11VertexShader *wvW, *wvS, *wvF, *wvD, *wvI, *wvR; static ID3D11PixelShader *wpI, *wpT, *wpZ, *wpW, *wpN, *wpJ, *wpH, *wpD, *wpX, *wpY, *wpL, *wpM, *wpR, *wpRd;
+struct Place { std::vector<Cell> cells; int count = 0, ice = 0, lamps = 0, hidden = -1; unsigned stale = ~0u; bool moving = false; int live = 0; float mov[48][4] = {}, slid[6] = {}; int step = 0; float lamp[24][4] = {}, shaft[8] = {}, moon[4] = {}, skyPower = 0, panes[12] = {}, fight[12] = {}; int cold = 0; float clear = 0, bare = 0, smoke[46][4] = {}, fire[48][4] = {}; bool home = false, shade = false; ID3D11Texture2D *moonT = nullptr, *skyT = nullptr, *cube = nullptr; ID3D11Texture2D *moonT2 = nullptr, *skyT2 = nullptr; ID3D11ShaderResourceView *moonS = nullptr, *skyS = nullptr, *cubeS = nullptr, *moonS2 = nullptr, *skyS2 = nullptr; ID3D11Buffer* vb = nullptr; float moonVp[16] = {}, skyVp[12][16] = {}, sky[12][4] = {}; };
+static Place wPlace[2], *at = wPlace; static int Dry() { return at->skyPower > 0 && at->fight[0] == 0 && at->panes[3] < -.5f; }      // 1: a desert, see castle_scene.py
+static WorldCb wc; static bool wReady, wDrawn;   // drawing thread only
+static ID3D11Buffer *wCb, *wCb2; static ID3D11InputLayout* wIl; static ID3D11VertexShader *wvW[2], *wvS[2], *wvF, *wvD[2], *wvI, *wvR; static ID3D11PixelShader *wpI, *wpT, *wpZ, *wpW[2], *wpN, *wpJ[2], *wpH, *wpD, *wpX, *wpY, *wpL[2], *wpM, *wpR, *wpRd;      // two of a kind: the second one is for the desert, see Dry()
 static ID3D11SamplerState* wCmp; static ID3D11RasterizerState *wRs, *wRsShade; static ID3D11DepthStencilState *wFar, *wNear, *wSame, *wFree; static ID3D11BlendState *wBs, *wBsSum, *wBsOver;
 struct Pic { ID3D11Texture2D* t = nullptr; ID3D11ShaderResourceView* s = nullptr; ID3D11RenderTargetView* r = nullptr; int w = 0, h = 0; void Free() { Drop(t); Drop(s); Drop(r); } };
 static Pic pMs, pHdr, pJoin, pA, pA2, pB, pB2, pSpr, pDep, pHalf, pIceM[2], pIce[3], pThick; static ID3D11Texture2D* wMsD; static ID3D11DepthStencilView* wMsDv; static int wSw, wSh; static DXGI_FORMAT wCf, wDf;
@@ -62,15 +69,16 @@ static HRESULT Make(Pic& p, int w, int h, DXGI_FORMAT f, DXGI_FORMAT view, bool 
     if (target) r |= dev->CreateRenderTargetView(p.t, 0, &p.r); return r;
 }
 static void WorldSmall() { for (Pic* p : { &pMs, &pHdr, &pJoin, &pA, &pA2, &pB, &pB2, &pSpr, &pDep, &pHalf, &pIceM[0], &pIceM[1], &pIce[0], &pIce[1], &pIce[2], &pThick }) p->Free(); Drop(wMsD); Drop(wMsDv); wSw = wSh = 0; }
-static void Empty(Place& p) { p.stale = ~0u; p.moving = false; p.step = 0; memset(p.mov, 0, sizeof p.mov); Drop(p.moonT2); Drop(p.moonS2); Drop(p.skyT2); Drop(p.skyS2); Drop(p.vb); Drop(p.moonT); Drop(p.moonS); Drop(p.skyT); Drop(p.skyS); Drop(p.cube); Drop(p.cubeS); p.count = 0; p.shade = false; }
-static void SnowGone(); static void WorldGone() { SnowGone(); WorldSmall(); for (auto& p : wPlace) Empty(p); Drop(wCb); Drop(wCb2); Drop(wIl); Drop(wvW); Drop(wvS); Drop(wvF); Drop(wvD); Drop(wvI); Drop(wvR); for (auto p : { &wpR, &wpRd, &wpI, &wpT, &wpZ, &wpW, &wpN, &wpJ, &wpH, &wpD, &wpX, &wpY, &wpL, &wpM }) Drop(*p); Drop(wCmp); Drop(wRs); Drop(wRsShade); Drop(wFar); Drop(wNear); Drop(wSame); Drop(wFree); Drop(wBs); Drop(wBsSum); Drop(wBsOver); wReady = wDrawn = false; }
+static void Empty(Place& p) { p.stale = ~0u; p.moving = false; p.step = 0; memset(p.slid, 0, sizeof p.slid); memset(p.mov, 0, sizeof p.mov); Drop(p.moonT2); Drop(p.moonS2); Drop(p.skyT2); Drop(p.skyS2); Drop(p.vb); Drop(p.moonT); Drop(p.moonS); Drop(p.skyT); Drop(p.skyS); Drop(p.cube); Drop(p.cubeS); p.count = 0; p.shade = false; }
+static void SnowGone(); static void WorldGone() { SnowGone(); WorldSmall(); for (auto& p : wPlace) Empty(p); Drop(wCb); Drop(wCb2); Drop(wIl); for (int i = 0; i < 2; i++) { Drop(wvW[i]); Drop(wvS[i]); Drop(wvD[i]); Drop(wpW[i]); Drop(wpJ[i]); Drop(wpL[i]); } Drop(wvF); Drop(wvI); Drop(wvR); for (auto p : { &wpR, &wpRd, &wpI, &wpT, &wpZ, &wpN, &wpH, &wpD, &wpX, &wpY, &wpM }) Drop(*p); Drop(wCmp); Drop(wRs); Drop(wRsShade); Drop(wFar); Drop(wNear); Drop(wSame); Drop(wFree); Drop(wBs); Drop(wBsSum); Drop(wBsOver); wReady = wDrawn = false; }
 
 static bool WorldFixed()
 {
     if (wReady) return true; HRESULT h = 0;
-    h |= dev->CreateVertexShader(w_vsWorld, sizeof w_vsWorld, 0, &wvW); h |= dev->CreateVertexShader(w_vsShadow, sizeof w_vsShadow, 0, &wvS); h |= dev->CreateVertexShader(w_vsFull, sizeof w_vsFull, 0, &wvF); h |= dev->CreateVertexShader(w_vsDepth, sizeof w_vsDepth, 0, &wvD); h |= dev->CreateVertexShader(w_vsIce, sizeof w_vsIce, 0, &wvI); h |= dev->CreateVertexShader(w_vsRing, sizeof w_vsRing, 0, &wvR);
+    #define VS(n, to) h |= dev->CreateVertexShader(n, sizeof n, 0, &to)
+    VS(w_vsWorld, wvW[0]); VS(w_vsShadow, wvS[0]); VS(w_vsDepth, wvD[0]); VS(d_vsWorld, wvW[1]); VS(d_vsShadow, wvS[1]); VS(d_vsDepth, wvD[1]); h |= dev->CreateVertexShader(w_vsFull, sizeof w_vsFull, 0, &wvF); h |= dev->CreateVertexShader(w_vsIce, sizeof w_vsIce, 0, &wvI); h |= dev->CreateVertexShader(w_vsRing, sizeof w_vsRing, 0, &wvR);
 #define PS(n, to) h |= dev->CreatePixelShader(n, sizeof n, 0, &to)
-    PS(w_psWorld, wpW); PS(w_psNothing, wpN); PS(w_psJoin, wpJ); PS(w_psHot, wpH); PS(w_psDown, wpD); PS(w_psBlurX, wpX); PS(w_psBlurY, wpY); PS(w_psLast, wpL); PS(w_psHalf, wpM); PS(w_psIceSkin, wpI); PS(w_psIceDeep, wpT); PS(w_psFrozen, wpZ); PS(w_psRing, wpR); PS(w_psRingDepth, wpRd);
+    PS(d_psWorld, wpW[1]); PS(d_psJoin, wpJ[1]); PS(d_psLast, wpL[1]); PS(w_psWorld, wpW[0]); PS(w_psNothing, wpN); PS(w_psJoin, wpJ[0]); PS(w_psHot, wpH); PS(w_psDown, wpD); PS(w_psBlurX, wpX); PS(w_psBlurY, wpY); PS(w_psLast, wpL[0]); PS(w_psHalf, wpM); PS(w_psIceSkin, wpI); PS(w_psIceDeep, wpT); PS(w_psFrozen, wpZ); PS(w_psRing, wpR); PS(w_psRingDepth, wpRd);
     D3D11_INPUT_ELEMENT_DESC e[3] = { { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0 }, { "NORMAL", 0, DXGI_FORMAT_R8G8B8A8_SNORM, 0, 12 }, { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 16 } }; h |= dev->CreateInputLayout(e, 3, w_vsWorld, sizeof w_vsWorld, &wIl);
     D3D11_BUFFER_DESC b = { sizeof(WorldCb), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0 }; h |= dev->CreateBuffer(&b, 0, &wCb); b.ByteWidth = 64; h |= dev->CreateBuffer(&b, 0, &wCb2);
     D3D11_SAMPLER_DESC s = {}; s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; s.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT; s.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL; s.MaxLOD = D3D11_FLOAT32_MAX; h |= dev->CreateSamplerState(&s, &wCmp);
@@ -103,10 +111,10 @@ static bool Ice(ID3D11DeviceContext* x, int w, int h)
 static void Mesh(ID3D11DeviceContext* x, ID3D11VertexShader* v, ID3D11PixelShader* p) { UINT st = 20, of = 0; x->IASetInputLayout(wIl); x->IASetVertexBuffers(0, 1, &at->vb, &st, &of); x->VSSetShader(v, 0, 0); x->PSSetShader(p, 0, 0); }
 static void Pieces(ID3D11DeviceContext* x, const float* vp, const float* from_, float reach)      // draws the pieces that can be in the picture, or that a lamp can reach
 {
-    int from = 0, count = 0;
+    int from = 0, count = 0; const float* s = at->slid;                    // s: how far whole pieces of the map have been moved away from where the file has them
     for (auto& c : at->cells)
     {
-        bool out = false; if (vp) { int miss[6] = {}; for (int i = 0; i < 8; i++) { float p[3] = { i & 1 ? c.hi[0] : c.lo[0], i & 2 ? c.hi[1] : c.lo[1], i & 4 ? c.hi[2] : c.lo[2] }, q[4]; for (int r = 0; r < 4; r++) q[r] = vp[r] * p[0] + vp[4 + r] * p[1] + vp[8 + r] * p[2] + vp[12 + r]; miss[0] += q[0] < -q[3]; miss[1] += q[0] > q[3]; miss[2] += q[1] < -q[3]; miss[3] += q[1] > q[3]; miss[4] += q[2] < 0; miss[5] += q[2] > q[3]; } for (int m : miss) out |= m == 8; }
+        bool out = false; if (vp) { int miss[6] = {}; for (int i = 0; i < 8; i++) { float p[3] = { i & 1 ? c.hi[0] + s[3] : c.lo[0] + s[0], i & 2 ? c.hi[1] + s[4] : c.lo[1] + s[1], i & 4 ? c.hi[2] + s[5] : c.lo[2] + s[2] }, q[4]; for (int r = 0; r < 4; r++) q[r] = vp[r] * p[0] + vp[4 + r] * p[1] + vp[8 + r] * p[2] + vp[12 + r]; miss[0] += q[0] < -q[3]; miss[1] += q[0] > q[3]; miss[2] += q[1] < -q[3]; miss[3] += q[1] > q[3]; miss[4] += q[2] < 0; miss[5] += q[2] > q[3]; } for (int m : miss) out |= m == 8; }
         else { float d2 = 0; for (int i = 0; i < 3; i++) { float g = std::max(std::max(c.lo[i] - from_[i], from_[i] - c.hi[i]), 0.f); d2 += g * g; } out = d2 > reach * reach; }
         if (out) continue; if (from + count == c.from) count += c.count; else { if (count) x->Draw(count, from); from = c.from; count = c.count; }
     }
@@ -124,7 +132,7 @@ static bool Shades(ID3D11DeviceContext* x)                             // the ro
         V3 a = F[k], u = U[k], r = { u.y * a.z - u.z * a.y, u.z * a.x - u.x * a.z, u.x * a.y - u.y * a.x }, p = { at->lamp[i][0], at->lamp[i][1], at->lamp[i][2] }; auto dot = [&](V3 q) { return -(q.x * p.x + q.y * p.y + q.z * p.z); }; float q = f / (f - n);
         float m[16] = { r.x, u.x, a.x * q, a.x, r.y, u.y, a.y * q, a.y, r.z, u.z, a.z * q, a.z, dot(r), dot(u), dot(a) * q - n * q, dot(a) }; x->UpdateSubresource(wCb2, 0, 0, m, 0, 0);
         D3D11_DEPTH_STENCIL_VIEW_DESC d = {}; d.Format = DXGI_FORMAT_D16_UNORM; d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY; d.Texture2DArray.FirstArraySlice = i * 6 + k; d.Texture2DArray.ArraySize = 1; ID3D11DepthStencilView* v = nullptr; dev->CreateDepthStencilView(at->cube, &d, &v);
-        x->OMSetRenderTargets(0, 0, v); x->ClearDepthStencilView(v, D3D11_CLEAR_DEPTH, 1, 0); Mesh(x, wvS, nullptr); Pieces(x, nullptr, at->lamp[i], at->fight[0] > 0 ? 325.f : 200.f); Drop(v);
+        x->OMSetRenderTargets(0, 0, v); x->ClearDepthStencilView(v, D3D11_CLEAR_DEPTH, 1, 0); Mesh(x, wvS[Dry()], nullptr); Pieces(x, nullptr, at->lamp[i], at->fight[0] > 0 ? 325.f : 200.f); Drop(v);
     } }
     x->OMSetRenderTargets(0, 0, 0); if (at->lamps < 32) at->stale &= (1u << at->lamps) - 1; return at->shade = !at->stale;
 }
@@ -134,32 +142,35 @@ static void Move(const float (*to)[4], const bool* still)
     bool any = false; for (int m = 0; m < 16; m++)
     {
         if (!memcmp(at->mov + m * 3, to + m * 3, 48)) continue; const float* q = to[m * 3 + 2]; bool first = at->mov[m * 3][3] == 0 && (at->step == 0 || (to[m * 3 + 1][3] == 0 && q[0] == 0 && q[1] == 0 && q[2] == 0)); memcpy(at->mov + m * 3, to + m * 3, 48); if (still[m] || first) continue; any = true;
-        const float* p = to[m * 3]; if (p[3] > 0) for (int i = 0; i < at->lamps; i++) { float a = p[0] - at->lamp[i][0], b = p[1] - at->lamp[i][1], c = p[2] - at->lamp[i][2]; if (a * a + b * b + c * c < 230 * 230) { at->stale |= 1u << i; at->shade = false; } }
+        const float* p = to[m * 3]; if (p[3] > 0 && at->panes[3] > -.5f) for (int i = 0; i < at->lamps; i++) { float a = p[0] - at->lamp[i][0], b = p[1] - at->lamp[i][1], c = p[2] - at->lamp[i][2]; if (a * a + b * b + c * c < 230 * 230) { at->stale |= 1u << i; at->shade = false; } }
     }
+    if (any) { memset(at->slid, 0, sizeof at->slid); for (int m = 0; m < 16; m++) { const float *p = to[m * 3], *q = to[m * 3 + 2]; if (p[3] < 1 || p[3] > 98 || p[3] != floorf(p[3])) continue; for (int i = 0; i < 3; i++) { at->slid[i] = std::min(at->slid[i], q[i]); at->slid[3 + i] = std::max(at->slid[3 + i], q[i]); } } }
     if (any) at->moving = true; else if (at->moving) { at->moving = false; at->step = 0; }
 }
 // Outdoors: one sharp shadow picture from the moon and twelve coarse ones from all over the sky. They are worked out once, a few in every picture, and again when something has moved; until the new ones are complete the old ones stay.
+// Where a whole castle moves (panes[3] < 0) the shadows follow at once: the sun in every picture (one picture later the roofs would already lie in their own shadow), the sky one direction after the other, all of them into the pictures that are in use.
 static bool Open(ID3D11DeviceContext* x)
 {
-    if (at->step >= 13) return true; float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f }; for (auto& c : at->cells) for (int i = 0; i < 3; i++) { lo[i] = std::min(lo[i], c.lo[i]); hi[i] = std::max(hi[i], c.hi[i]); }
+    const bool ready = at->moving && at->panes[3] < -.5f && at->moonT; if (at->step >= 13 && !ready) return true; float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f }; for (auto& c : at->cells) for (int i = 0; i < 3; i++) { lo[i] = std::min(lo[i], c.lo[i]); hi[i] = std::max(hi[i], c.hi[i]); }
     if (at->panes[6] < 0) for (int i = 0; i < 3; i++) { lo[i] = at->shaft[4 + i] + at->panes[6]; hi[i] = at->shaft[4 + i] - at->panes[6]; }                    // a city goes on to the horizon: there only the place in the middle gets shadows
     float C[3], R = 0; for (int i = 0; i < 3; i++) { C[i] = (lo[i] + hi[i]) / 2; R += (hi[i] - lo[i]) * (hi[i] - lo[i]) / 4; } R = sqrtf(R) + 2;
     auto look = [&](const float* to, float* m) { V3 a = { -to[0], -to[1], -to[2] }, u = { 0, 1, 0 }; V3 r = { u.y * a.z - u.z * a.y, u.z * a.x - u.x * a.z, u.x * a.y - u.y * a.x }; float l = sqrtf(r.x * r.x + r.y * r.y + r.z * r.z); r = { r.x / l, r.y / l, r.z / l }; u = { a.y * r.z - a.z * r.y, a.z * r.x - a.x * r.z, a.x * r.y - a.y * r.x };
         auto dot = [&](V3 q) { return -(q.x * C[0] + q.y * C[1] + q.z * C[2]); }; float v[16] = { r.x / R, u.x / R, a.x / 2 / R, 0, r.y / R, u.y / R, a.y / 2 / R, 0, r.z / R, u.z / R, a.z / 2 / R, 0, dot(r) / R, dot(u) / R, dot(a) / 2 / R + .5f, 1 }; memcpy(m, v, 64); };
-    static float vp[13][16], sky[12][4]; float sum = 0; look(at->moon, vp[0]);
+    static float vp[13][16], sky[12][4]; float sum = 0; if (ready) at->live++; look(at->moon, vp[0]);
     for (int i = 0; i < 12; i++) { float z = .22f + .74f * (i + .5f) / 12, a = i * 2.39996f, q = sqrtf(1 - z * z); sky[i][0] = cosf(a) * q; sky[i][1] = sinf(a) * q; sky[i][2] = z; sum += z; look(sky[i], vp[i + 1]); } for (auto& s : sky) s[3] = at->skyPower / sum;
+    auto draw = [&](int i, ID3D11Texture2D* to)                         // i: -1 = the sun, otherwise a direction of the sky
+    {
+        int n = i < 0 ? 4096 : 1024; D3D11_VIEWPORT v = { 0, 0, (float)n, (float)n, 0, 1 }; x->RSSetViewports(1, &v); x->UpdateSubresource(wCb2, 0, 0, vp[i + 1], 0, 0); D3D11_DEPTH_STENCIL_VIEW_DESC d = {}; d.Format = DXGI_FORMAT_D16_UNORM; d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY; d.Texture2DArray.FirstArraySlice = std::max(i, 0); d.Texture2DArray.ArraySize = 1; ID3D11DepthStencilView* z = nullptr; dev->CreateDepthStencilView(to, &d, &z);
+        x->OMSetRenderTargets(0, 0, z); x->ClearDepthStencilView(z, D3D11_CLEAR_DEPTH, 1, 0); Mesh(x, wvS[Dry()], nullptr); x->Draw(at->count, 0); Drop(z);
+    };
+    x->RSSetState(wRsShade); x->OMSetDepthStencilState(wNear, 0); x->VSSetConstantBuffers(1, 1, &wCb2);
+    if (ready) { draw(-1, at->moonT); draw(at->live % 12, at->skyT); x->OMSetRenderTargets(0, 0, 0); return true; }
     if (at->step == 0) for (int k = 0; k < 2; k++)
     {
         int n = k ? 1024 : 4096, cnt = k ? 12 : 1; D3D11_TEXTURE2D_DESC t = { (UINT)n, (UINT)n, 1, (UINT)cnt, DXGI_FORMAT_R16_TYPELESS, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, 0, 0 }; ID3D11Texture2D*& tx = k ? at->skyT2 : at->moonT2; ID3D11ShaderResourceView*& sv = k ? at->skyS2 : at->moonS2; Drop(tx); Drop(sv); HRESULT h = dev->CreateTexture2D(&t, 0, &tx); if (FAILED(h)) { Say("world: no memory for moonlight 0x%08X", (unsigned)h); return false; }
         D3D11_SHADER_RESOURCE_VIEW_DESC s = {}; s.Format = DXGI_FORMAT_R16_UNORM; if (k) { s.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY; s.Texture2DArray.MipLevels = 1; s.Texture2DArray.ArraySize = 12; } else { s.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; s.Texture2D.MipLevels = 1; } dev->CreateShaderResourceView(tx, &s, &sv);
     }
-    x->RSSetState(wRsShade); x->OMSetDepthStencilState(wNear, 0); x->VSSetConstantBuffers(1, 1, &wCb2);
-    for (int left = at == wPlace ? std::max(1, 14000000 / std::max(1, at->count / 3)) : 13; left > 0 && at->step < 13; left--, at->step++)
-    {
-        int i = at->step - 1, n = i < 0 ? 4096 : 1024; D3D11_VIEWPORT v = { 0, 0, (float)n, (float)n, 0, 1 }; x->RSSetViewports(1, &v);
-        x->UpdateSubresource(wCb2, 0, 0, vp[at->step], 0, 0); D3D11_DEPTH_STENCIL_VIEW_DESC d = {}; d.Format = DXGI_FORMAT_D16_UNORM; d.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY; d.Texture2DArray.FirstArraySlice = std::max(i, 0); d.Texture2DArray.ArraySize = 1; ID3D11DepthStencilView* z = nullptr; dev->CreateDepthStencilView(i < 0 ? at->moonT2 : at->skyT2, &d, &z);
-        x->OMSetRenderTargets(0, 0, z); x->ClearDepthStencilView(z, D3D11_CLEAR_DEPTH, 1, 0); Mesh(x, wvS, nullptr); x->Draw(at->count, 0); Drop(z);
-    }
+    for (int left = at == wPlace ? std::max(1, 14000000 / std::max(1, at->count / 3)) : 13; left > 0 && at->step < 13; left--, at->step++) draw(at->step - 1, at->step ? at->skyT2 : at->moonT2);
     x->OMSetRenderTargets(0, 0, 0); if (at->step < 13) return at->moonT != nullptr;
     Drop(at->moonS); Drop(at->moonT); Drop(at->skyS); Drop(at->skyT); at->moonT = at->moonT2; at->moonS = at->moonS2; at->skyT = at->skyT2; at->skyS = at->skyS2; at->moonT2 = at->skyT2 = nullptr; at->moonS2 = at->skyS2 = nullptr;
     memcpy(at->moonVp, vp[0], 64); memcpy(at->skyVp, vp[1], 12 * 64); memcpy(at->sky, sky, sizeof sky); return true;
@@ -173,6 +184,7 @@ static void Breathe()
     {
         bool fire = at->lamp[i][3] < 0; float t = wc.eye[3], v = 1 + .11f * Noise(t * 1.7f, i) + .055f * Noise(t * 5.3f, i + 40);
         if (fire) { float low = std::min(1.f, std::max(0.f, (Noise(t * .8f, i + 160) - .16f) / .2f)); v = 1 + .50f * Noise(t * 1.6f, i) + .52f * Noise(t * 5.2f, i + 40) + .24f * Noise(t * 11.f, i + 80) - .20f * low * low * (3 - 2 * low); }
+        if (at->panes[3] < -.5f && at->mov[45][3] > 98) v *= std::max(0.f, 1 - at->mov[45][0] / 16);      // the lights of a castle that dives go down with it
         wc.lamp[i][3] = fabsf(at->lamp[i][3]) * v; wc.live[i][0] = v; wc.live[i][1] = fire; wc.live[i][2] = i >= at->lamps - at->cold; wc.live[i][3] = at->clear;
     }
     wc.live[1][3] = at->bare < 0 ? -1.f : at->ice > 0 && at->bare == 0;                                        // how much rime lies on the stones
@@ -211,7 +223,7 @@ static void WorldEvent(int code)                                       // code =
             x->PSSetShaderResources(0, 9, none); x->GSSetShader(0, 0, 0); x->HSSetShader(0, 0, 0); x->DSSetShader(0, 0, 0); x->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); x->OMSetBlendState(wBs, zero, ~0u); x->PSSetSamplers(0, 3, sa); x->VSSetConstantBuffers(0, 1, &wCb); x->PSSetConstantBuffers(0, 1, &wCb);
             if (id == 2)
             {
-                if (place || !wNews) WorldTimeStart(x); wc = in; wc.count[3] = at->home ? 2.f : at->skyPower > 0; memcpy(wc.moon, at->moon, 16); memcpy(wc.pane, at->panes, sizeof at->panes); wc.more[0] = (float)hide; memcpy(wc.more + 1, at->fight, 12); memcpy(wc.lens, at->fight + 3, 32); if (at->fight[0] == 0) { wc.lens[0] = 0; for (int i = 0; i < (int)wc.count[1]; i++) wc.lens[0] += wc.look[i][3] < -2.5f; } if (hide != at->hidden) { at->hidden = hide; at->shade = false; at->stale = ~0u; } Move(moves, still); memcpy(wc.mov, at->fight[0] > 0 ? at->fire : at->mov, sizeof wc.mov); x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0);       // a lid that opened throws another shadow
+                if (place || !wNews) WorldTimeStart(x); wc = in; wc.count[3] = at->home ? 2.f : at->skyPower > 0; memcpy(wc.moon, at->moon, 16); memcpy(wc.pane, at->panes, sizeof at->panes); wc.more[0] = (float)hide; memcpy(wc.more + 1, at->fight, 12); memcpy(wc.lens, at->fight + 3, 32); if (at->fight[0] == 0) { wc.lens[0] = 0; for (int i = 0; i < (int)wc.count[1]; i++) wc.lens[0] += wc.look[i][3] < -2.5f; } if (hide != at->hidden) { at->hidden = hide; at->shade = false; at->stale = ~0u; } Move(moves, still); memcpy(wc.mov, at->fight[0] > 0 ? at->fire : at->mov, sizeof wc.mov); if (Dry()) memcpy(wc.dust, at->smoke, sizeof at->smoke); x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0);       // a lid that opened throws another shadow
                 wc.size[0] = 1.f / w; wc.size[1] = 1.f / h; wc.size[2] = (float)w; wc.size[3] = (float)h; wc.count[0] = (float)at->lamps; memcpy(wc.lamp, at->lamp, sizeof at->lamp); memcpy(wc.shaftA, at->shaft, 32);
                 Breathe(); if (at->skyPower > 0 && at->fight[0] == 0) wc.pane[1][0] = Snow(x, wc) ? 1.f : 0.f;
                 for (int j = 0; j < 46; j++)                            // dust drifts slowly and never repeats in step
@@ -224,10 +236,10 @@ static void WorldEvent(int code)                                       // code =
                 if (Shades(x) && (at->skyPower <= 0 || Open(x)))
                 {
                     memcpy(wc.moonVp, at->moonVp, 64); memcpy(wc.skyVp, at->skyVp, sizeof wc.skyVp); memcpy(wc.sky, at->sky, sizeof wc.sky);
-                    x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0); x->RSSetState(wRs); x->RSSetViewports(1, &full); x->OMSetDepthStencilState(wFar, 0); x->OMSetRenderTargets(1, &pMs.r, wMsDv); x->ClearRenderTargetView(pMs.r, zero); x->ClearDepthStencilView(wMsDv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD, nullptr); Pieces(x, wc.vp, nullptr, 0);      // first only the distances, so that hidden stones are never coloured
-                    x->OMSetDepthStencilState(wSame, 0); { ID3D11ShaderResourceView* s[3] = { at->cubeS, at->moonS, at->skyS }; x->PSSetShaderResources(6, 3, s); if (wc.pane[1][0] > 0 && wSnowS) x->PSSetShaderResources(5, 1, &wSnowS); } Mesh(x, wvW, wpW); Pieces(x, wc.vp, nullptr, 0); x->OMSetDepthStencilState(wFar, 0);
+                    x->UpdateSubresource(wCb, 0, 0, &wc, 0, 0); x->RSSetState(wRs); x->RSSetViewports(1, &full); x->OMSetDepthStencilState(wFar, 0); x->OMSetRenderTargets(1, &pMs.r, wMsDv); x->ClearRenderTargetView(pMs.r, zero); x->ClearDepthStencilView(wMsDv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD[Dry()], nullptr); Pieces(x, wc.vp, nullptr, 0);      // first only the distances, so that hidden stones are never coloured
+                    x->OMSetDepthStencilState(wSame, 0); { ID3D11ShaderResourceView* s[3] = { at->cubeS, at->moonS, at->skyS }; x->PSSetShaderResources(6, 3, s); if (wc.pane[1][0] > 0 && wSnowS) x->PSSetShaderResources(5, 1, &wSnowS); } Mesh(x, wvW[Dry()], wpW[Dry()]); Pieces(x, wc.vp, nullptr, 0); x->OMSetDepthStencilState(wFar, 0);
                     auto rings = [&](ID3D11PixelShader* p, ID3D11BlendState* b) { int n = wc.save[0][3] > 0 ? wc.save[1][3] > 0 ? 2 : 1 : 0; if (!n || at->fight[0] > 0) return; x->IASetInputLayout(0); x->VSSetShader(wvR, 0, 0); x->PSSetShader(p, 0, 0); x->OMSetBlendState(b, zero, ~0u); x->DrawInstanced(224 * 22 * 6, n, 0, 0); x->OMSetBlendState(wBs, zero, ~0u); }; rings(wpR, wBsOver);      // the edge of a save point: water that lifts up
-                    x->PSSetShaderResources(0, 9, none); x->OMSetRenderTargets(1, k.rt, k.dv); x->ResolveSubresource(pHdr.t, 0, pMs.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT); x->ClearRenderTargetView(k.rt[0], zero); x->ClearDepthStencilView(k.dv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD, wpN); Pieces(x, wc.vp, nullptr, 0); rings(wpRd, wBs); wDrawn = true; if (!place) wNews = 0;
+                    x->PSSetShaderResources(0, 9, none); x->OMSetRenderTargets(1, k.rt, k.dv); x->ResolveSubresource(pHdr.t, 0, pMs.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT); x->ClearRenderTargetView(k.rt[0], zero); x->ClearDepthStencilView(k.dv, D3D11_CLEAR_DEPTH, 0, 0); Mesh(x, wvD[Dry()], wpN); Pieces(x, wc.vp, nullptr, 0); rings(wpRd, wBs); wDrawn = true; if (!place) wNews = 0;
                 }
             }
             else if (!wDrawn) { if (place || !wNews) { gSkips++; Say("world: finish came without a start"); } }      // a new map is not complete yet: its shadows are being worked out
@@ -236,9 +248,9 @@ static void WorldEvent(int code)                                       // code =
                 wDrawn = false; x->OMSetRenderTargets(0, 0, 0); x->CopySubresourceRegion(pSpr.t, 0, 0, 0, 0, col, 0, 0); x->CopySubresourceRegion(pDep.t, 0, 0, 0, 0, dep, 0, 0); x->RSSetState(rs); x->OMSetDepthStencilState(ds, 0); x->IASetInputLayout(0); x->VSSetShader(wvF, 0, 0);
                 auto pass = [&](ID3D11PixelShader* p, ID3D11RenderTargetView* to, int pw, int ph, ID3D11ShaderResourceView* t1, ID3D11ShaderResourceView* t2 = nullptr, ID3D11ShaderResourceView* t3 = nullptr, ID3D11ShaderResourceView* t4 = nullptr, ID3D11ShaderResourceView* t5 = nullptr)
                 { x->PSSetShaderResources(0, 9, none); x->OMSetRenderTargets(1, &to, 0); D3D11_VIEWPORT v = { 0, 0, (float)pw, (float)ph, 0, 1 }; x->RSSetViewports(1, &v); ID3D11ShaderResourceView* s[9] = { pDep.s, t1, t2, t3, t4, t5, at->cubeS, at->moonS, at->skyS }; x->PSSetShaderResources(0, 9, s); x->PSSetShader(p, 0, 0); x->Draw(3, 0); };
-                pass(wpJ, pJoin.r, w, h, pHdr.s, nullptr, pSpr.s); ID3D11ShaderResourceView* done = pJoin.s; if (at->ice && Ice(x, w, h)) { pass(wpZ, pHdr.r, w, h, pJoin.s, pIce[0].s, pThick.s, pIce[1].s, pIce[2].s); done = pHdr.s; }
+                pass(wpJ[Dry()], pJoin.r, w, h, pHdr.s, nullptr, pSpr.s); ID3D11ShaderResourceView* done = pJoin.s; if (at->ice && Ice(x, w, h)) { pass(wpZ, pHdr.r, w, h, pJoin.s, pIce[0].s, pThick.s, pIce[1].s, pIce[2].s); done = pHdr.s; }
                 pass(wpM, pHalf.r, pHalf.w, pHalf.h, done); pass(wpH, pA.r, pA.w, pA.h, done); pass(wpX, pA2.r, pA.w, pA.h, pA.s); pass(wpY, pA.r, pA.w, pA.h, pA2.s);
-                pass(wpD, pB.r, pB.w, pB.h, pA.s); pass(wpX, pB2.r, pB.w, pB.h, pB.s); pass(wpY, pB.r, pB.w, pB.h, pB2.s); pass(wpL, k.rt[0], w, h, done, pHalf.s, nullptr, pA.s, pB.s);
+                pass(wpD, pB.r, pB.w, pB.h, pA.s); pass(wpX, pB2.r, pB.w, pB.h, pB.s); pass(wpY, pB.r, pB.w, pB.h, pB2.s); pass(wpL[Dry()], k.rt[0], w, h, done, pHalf.s, nullptr, pA.s, pB.s);
                 if (wTimed) { x->End(qb); x->End(qd); timing = true; wTimed = false; } gRuns++;
                 Say("world running: %d triangles, %d lamps, %.0f people, picture %ux%u format %d, depth format %d, removed 0x%X; %s", at->count / 3, at->lamps, wc.count[1], c.Width, c.Height, c.Format, z.Format, (unsigned)dev->GetDeviceRemovedReason(), wTimes);
             }
@@ -267,10 +279,10 @@ static void Daylight(WorldFile& w, bool gloom)
 API int WorldLoadAt(int place, const wchar_t* path, float* head)
 {
     LARGE_INTEGER hz, c0, c1, c2, c3; QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&c0); FILE* f = nullptr; if (_wfopen_s(&f, path, L"rb") || !f) return 0; char id[4]; int n[4]; float g[8]; auto* w = new WorldFile; bool ok = fread(id, 1, 4, f) == 4 && (!memcmp(id, "F6W1", 4) || !memcmp(id, "F6W2", 4) || !memcmp(id, "F6W3", 4) || !memcmp(id, "F6W4", 4) || !memcmp(id, "F6W5", 4)) && fread(n, 4, 4, f) == 4 && fread(g, 4, 8, f) == 8 && n[0] > 0 && n[0] < 30000000 && n[1] > 0 && n[1] <= 24; const bool burns = ok && id[3] == '5'; int fires = 0; if (burns) id[3] = '4';
-    if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && (id[3] == '3' ? fread(w->panes, 4, 12, f) == 12 : fread(&w->skyPower, 4, 1, f) == 1) && (id[3] != '4' || (fread(w->fight, 4, 11, f) == 11 && (!burns || (fread(&fires, 4, 1, f) == 1 && fires > 0 && fires <= 24 && fread(w->fire, 32, fires, f) == (size_t)fires)))) && (id[3] != '2' || g[7] >= 0 || fread(w->smoke, 16, 14, f) == 14))) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; w->home = id[3] == '3'; if (id[3] == '4') memcpy(w->panes, g + 5, 12); if (id[3] == '2') w->panes[3] = g[6], w->panes[6] = g[7];      // a battlefield has no windows: their place holds the colour of the sun, black if it is the moon; on a map under the open sky the fourth number says how far it is from night (0) to a late afternoon (1); 2 is a dull and foggy day.  The last of the eight numbers in the head is for a wide plain in a snowstorm, see march_scene.py: how deep the air is.  Below 0 it is a city of iron at sunset, see vector_scene.py: minus how far from the foot of the "hole above" the shadows reach; the sixth number then says how many of the last lamps are red, and 14 chimneys follow (where the smoke begins, how wide it is)
+    if (ok) { w->count = n[0]; w->lamps = n[1]; w->verts.resize((size_t)n[0] * 20); ok = fread(w->lamp, 16, n[1], f) == (size_t)n[1] && fread(w->shaft, 4, 8, f) == 8 && (id[3] == '1' || (fread(w->moon, 4, 4, f) == 4 && (id[3] == '3' ? fread(w->panes, 4, 12, f) == 12 : fread(&w->skyPower, 4, 1, f) == 1) && (id[3] != '4' || (fread(w->fight, 4, 11, f) == 11 && (!burns || (fread(&fires, 4, 1, f) == 1 && fires > 0 && fires <= 24 && fread(w->fire, 32, fires, f) == (size_t)fires)))) && (id[3] != '2' || g[7] >= 0 || (fread(w->smoke, 16, 14, f) == 14 && (g[6] > -.5f || fread(w->smoke + 14, 16, 32, f) == 32))))) && fread(w->verts.data(), 20, n[0], f) == (size_t)n[0]; w->home = id[3] == '3'; if (id[3] == '4') memcpy(w->panes, g + 5, 12); if (id[3] == '2') w->panes[3] = g[6], w->panes[6] = g[7];      // a battlefield has no windows: their place holds the colour of the sun, black if it is the moon; on a map under the open sky the fourth number says how far it is from night (0) to a late afternoon (1); 2 is a dull and foggy day.  The last of the eight numbers in the head is for a wide plain in a snowstorm, see march_scene.py: how deep the air is.  Below 0 it is a city of iron at sunset, see vector_scene.py: minus how far from the foot of the "hole above" the shadows reach; the sixth number then says how many of the last lamps are red, and 14 chimneys follow (where the smoke begins, how wide it is).  If the seventh number is below 0 it is a desert with a castle, see castle_scene.py: then 28 fans (the middle, how fast each turns) and four boxes follow that are the outline of the castle seen from above
          w->cold = id[3] == '1' || (id[3] == '2' && g[7] < 0) ? (int)g[5] : 0; w->clear = id[3] == '1' ? g[6] : 0; w->bare = id[3] == '1' ? g[7] : 0; } fclose(f);
     if (!ok) { delete w; return 0; } QueryPerformanceCounter(&c1);
-    if (id[3] == '2' && ((place & 4) || ((place & 2) && w->panes[3] == 0))) Daylight(*w, (place & 4) != 0); if ((place & 6) && id[3] == '3') w->panes[10] = place & 4 ? 2.f : 1.f;      // in a house the windows then let in the sun, or the grey light of a dull day, instead of the moon
+    if (id[3] == '2' && w->panes[3] > -.5f && ((place & 4) || ((place & 2) && w->panes[3] == 0))) Daylight(*w, (place & 4) != 0); if ((place & 6) && id[3] == '3') w->panes[10] = place & 4 ? 2.f : 1.f;      // in a house the windows then let in the sun, or the grey light of a dull day, instead of the moon
     // The triangles are sorted into squares of 48 units, ice comes last. Counting first how many each square gets takes one pass; a real sort of the town's two million triangles would take most of the loading time.
     struct Tri { unsigned char b[60]; }; const Tri* t0 = (const Tri*)w->verts.data(); int num = w->count / 3, low = INT_MAX, high = INT_MIN; std::vector<int> square(num); const int ICE = INT_MAX; const bool icy = id[3] == '1' || (id[3] == '2' && g[5] > .5f && g[7] >= 0);
     for (int i = 0; i < num; i++) { const float* p = (const float*)t0[i].b; if (icy && (t0[i].b[15] & 15) == 15) { square[i] = ICE; w->ice += 3; continue; } int s = (int)floorf((p[1] + 4096) / 48) * 1024 + (int)floorf((p[0] + 4096) / 48); square[i] = s; low = std::min(low, s); high = std::max(high, s); }

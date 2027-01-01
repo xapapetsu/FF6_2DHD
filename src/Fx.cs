@@ -54,6 +54,8 @@ namespace FF6TwoDHD
         public void SetParts(int hide) => worldParts(hide);
         /// <summary>Turns and slides parts. Twelve numbers for each: a point on the axis, the number of the part plus a thousandth of how far from the axis it reaches (0: all of the part), the axis and the angle in radians, how far it slides, and 1 if its shadow may stay where it is.</summary>
         public void Move(float[] v, int count) { fixed (float* p = v) for (int i = 0; i < count && i * 12 + 12 <= v.Length; i++) worldMove(i, p + i * 12); }
+        /// <summary>Only one of the sixteen places, with twelve numbers that begin at from.</summary>
+        public void Move(int slot, float[] v, int from) { if (from + 12 <= v.Length) fixed (float* p = v) worldMove(slot, p + from); }
         /// <summary>How much of the map still has to be handed to the graphics card or be given its shadows. The scene stays black until this is 0.</summary>
         public int Busy() => worldBusy();
         /// <summary>The foot of a walking machine comes down on the snow and leaves its print. It points north. wide: in units; side: 1 left, -1 right.</summary>
