@@ -1,0 +1,4 @@
+# builds the pier and the ship of South Figaro (map 65).  FF6_MAPS, FF6_GAME, FF6_PYTHON, FF6_BLENDER: see port_build.sh; they can also stand in local/env.sh.
+cd "$(dirname "$0")"; [ -f ../local/env.sh ] && . ../local/env.sh; export FF6_MAPS FF6_GAME PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 PORT_PLACE=ferry; PY=${FF6_PYTHON:-python}; O=${FF6_MAPS:?set FF6_MAPS first}/ferry; mkdir -p "$O"; rm -f "$O/part_ferry.npz"
+"$PY" -c "import sys, numpy as np; np.savez(sys.argv[1]+'/masks.npz', pad=0, mid=(512, 512), ground=np.zeros((1, 1), np.float32)); np.savez(sys.argv[1]+'/fields.npz', none=np.zeros((2, 2)))" "$O" || exit 1
+"${FF6_BLENDER:-blender}" -b --factory-startup --python ferry_scene.py -- "$O" ferry < /dev/null 2>&1 | grep -vE '^(Blender|Read|$)' | tail -14 | cut -c1-1100; [ -f "$O/part_ferry.npz" ] || { echo "the scene was not built"; exit 1; }; "$PY" port_write.py "$O" "${PORT_OUT:-../worlds}" && "$PY" polish.py "${PORT_OUT:-../worlds}/Map_20071_27.world"

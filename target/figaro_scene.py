@@ -122,7 +122,7 @@ breach = prison
 def guests():
     Z = 30; back([(700, 730), (814, 730), (814, 702), (868, 702)], Z, 838, 838); w = north(700, 814, 730, Z); ground([(701, 724, 813, 850), (813, 704, 867, 850)], Z, [(752, 768)]); G.name('dark'); black([P(700, 851, Z-5), P(752, 851, Z-5), P(752, 884, Z-5), P(700, 884, Z-5)]); black([P(768, 851, Z-5), P(868, 851, Z-5), P(868, 884, Z-5), P(768, 884, Z-5)]); steps(752.2, 767.8, 850, 884, Z, 0, 8)
     fireplace(840.6, 714, Z, H, 12, 42); rest(Z, 1, (719, 733.2), (783, 733.2), (719, 798), (783, 798)); carpet([(703, 733, 813, 846)], Z, GREEN, .45)
-    G.name('table'); table(844, 777, Z, 6.4); G.name('ontop'); G.name('chair 1'); chair(828.4, 776, Z, -math.pi/2); G.name('chair 2'); chair(859.8, 776, Z, math.pi/2); G.name('chair 3'); chair(844, 793, Z, math.pi); G.name('wares'); crate_at(858.4, 808, Z, 12, 13, 12, .02); crate_at(858.4, 823, Z, 12, 13, 11, -.04)
+    G.name('table'); table(844, 777, Z, 6.4); G.name('ontop'); G.name('chair 1'); chair(828.4, 776, Z, math.pi/2); G.name('chair 2'); chair(859.8, 776, Z, -math.pi/2); G.name('chair 3'); chair(844, 793, Z, math.pi); G.name('wares'); crate_at(858.4, 808, Z, 12, 13, 12, .02); crate_at(858.4, 823, Z, 12, 13, 11, -.04)
     G.name('candle'); candle(P(842, 774.5, Z+11.6), 4.2, .6, True); lamps.append((P(842, 768, Z+22), .9e4)); G.name('cloth'); tapestry(w, 44, 76, 20, 58); valance(w, 42.5, 77.5, 63.5, 7)
     # the hall below
     h = 66; back([(700, 890), (820, 890)], 0, 966, 0, {0: [hole(0, 700)]}, h=h); G.name('walls'); flank((820, 890), (820, 934), 0, h); door(0, 890, L=5, glow_=0); f = north(700, 820, 890, 0); ground([(701, 884, 819, 925), (701, 925, 776, 976)], 0, [(750, 770), (776, 820)], side=[(776, 920, 946)]); wayout(760, 976)
@@ -145,7 +145,7 @@ def royal():
     G.name('columns'); [drums(x, 326, 0, 62, 6.8) for x in (904, 968)]; G.name('arms'); [crossed(north(x-8, x+8, 318.6, 0), 8, 44) for x in (904, 968)]; ground([(989, 228, 1009, 273), (1009, 228, 1091, 337)], 7, edge=False); steps(989, 1008, 272, 288, 7, 0); steps(1008, 1091, 336, 352, 7, 0); steps_side(1005, 1011, 276, 350, 0, 7)
     ground([(989, 288, 1008, 337), (893, 332, 1091, 381), (893, 381, 1032, 400), (893, 400, 1024, 432)], 0, [(1024, 1094)], side=[(1032, 370, 403)]); flight_up(1016, 1, 234, 256, 7, 1059); fireplace(1068, 314, 7, H, 12, 42); G.name('fire tools'); fire_tools(1042., 309, 7)
     flight_down(1032, 1, 392, 0, 1091, 1080, 20); G.name('newels'); newel(1029.4, 405, 0, 13); carpet([(897, 340, 1020, 428), (991, 292, 1005, 340), (1020, 355, 1088, 378)], 0, GREEN, .45)
-    G.name('table'); table(936, 392, 0, 6.8); G.name('chair 1'); armchair(918.6, 391, 0, -math.pi/2); G.name('chair 2'); armchair(953.4, 391, 0, math.pi/2); G.name('candle'); candle(P(934.6, 390, 11.6), 4.4, .6, True); lamps.append((P(935, 384, 22), 1.5e4)); G.name('fern'); fern(1052, 265, 7, .85); G.name('vase'); vase(1028.6, 265.6, 7)
+    G.name('table'); table(936, 392, 0, 6.8); G.name('chair 1'); armchair(918.6, 391, 0, math.pi/2); G.name('chair 2'); armchair(953.4, 391, 0, -math.pi/2); G.name('candle'); candle(P(934.6, 390, 11.6), 4.4, .6, True); lamps.append((P(935, 384, 22), 1.5e4)); G.name('fern'); fern(1052, 265, 7, .85); G.name('vase'); vase(1028.6, 265.6, 7)
     finish_(plan, [('terra_front', 61, 22, 0), ('locke_front', 58, 21, 0), ('locke_up', 64, 18, 0), ('terra_front', 65, 22, 0), ('locke_front', 65, 25, 0)])
 
 # ---- the library

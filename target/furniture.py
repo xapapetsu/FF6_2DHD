@@ -8,6 +8,11 @@ class At:                                                                       
     def box(s, u0, u1, v0, v1, h0, h1, kind=WOOD, bevel=.25, tone=None): boxes(s.p((u0+u1)/2, (v0+v1)/2, (h0+h1)/2), s.ax, ((u1-u0)/2, (v1-v0)/2, (h1-h0)/2), kind, bevel, tone)
     def bar(s, a, b, w, h, kind=WOOD, tone=None): beam(s.p(*a), s.p(*b), w, h, kind, tone=tone)
     def turn(s, u, v, h, prof, kind, seg=12, tone=.6): lathe(s.p(u, v, h), prof, kind, seg, tone=tone)
+def sawn(a, pts, v0, v1, kind=WOOD, tone=.6, lean=None):                                                             # a shape sawn from a board, pts: its outline (u, h) against the clock, the middle sees every corner; lean(h): how far it leans back at that height
+    q = np.array(pts, float); lean = lean or (lambda h: 0.*h); m = q.mean(0); inner = m+(q-m)*(1-.28/np.maximum(np.linalg.norm(q-m, axis=1), .6))[:, None]; at = lambda w, v: a.c+w[:, :1]*a.ax[0]+(v+lean(w[:, 1]))[:, None]*a.ax[1]+np.column_stack([np.zeros((len(w), 2)), w[:, 1]]); n = len(q); nx = np.roll(np.arange(n), -1)
+    for front, edge, back in ((at(inner, v0), at(q, v0+.28), 0), (at(inner, v1), at(q, v1-.28), 1)):
+        c = front.mean(0); t = np.concatenate([np.stack([np.repeat(c[None], n, 0), front, front[nx]], 1), np.stack([front, edge, edge[nx]], 1), np.stack([front, edge[nx], front[nx]], 1)]); G.add(t[:, ::-1] if back else t, kind, np.column_stack([np.full(3*n, tone), np.repeat([0, 1, 1], n), np.full(3*n, .5)]))
+    f, b = at(q, v0+.28), at(q, v1-.28); G.add(np.concatenate([np.stack([f, b, b[nx]], 1), np.stack([f, b[nx], f[nx]], 1)]), kind, (tone, 0, .5))
 def proud(f, w=.9): g = Face(f.o, f.o+f.u*f.len); g.o = f.o+f.n*w; return g                                            # the same wall a little nearer to us: some of its stones stand out
 def tube(pts, r, kind=BRASS, tone=.6, seg=12, rings=()):                                                            # a bent pipe
     q = np.array(pts, float); q = np.array([np.asarray(catmull(q, t)) for t in np.linspace(0, len(q)-1, (len(q)-1)*6+1)]); d = np.gradient(q, axis=0); d /= np.linalg.norm(d, axis=1)[:, None]; n = unit(np.cross(d[0], (.3, .9, .2))); R_ = []; an = np.linspace(0, 2*math.pi, seg+1)
@@ -93,16 +98,24 @@ def mug(c, kind=BRASS): lathe(c, [(0, 0), (.95, 0), (.95, 1.9), (.75, 1.9), (.7,
 def plate(c, bread=True):
     lathe(c, [(0, 0), (1.3, 0), (2.1, .35), (2.1, .5), (1.2, .25), (0, .2)], PAINT, 18, tone=.8)
     if bread: cushion(np.asarray(c)+(0, 0, .2), 1.25, .85, 1.1, BRICK, .85)
-def table(x, y, z=0., r=6.4, h=11.2, laid=1):                                                                       # round, with a white cloth that hangs in folds
-    c = P(x, y, z); lathe(c, [(0, 0), (3.6, 0), (3.6, .7), (1.5, 1.6), (1.1, 3), (1.4, 6), (1., 8), (1.6, h-.8), (0, h-.8)], WOOD, 14, tone=.5); lathe(c, [(r-.6, h-1.2), (r-.1, h-1.), (r, h), (0, h+.02)], LINEN, 36, tone=.7)
-    t, v = np.meshgrid(np.linspace(0, 2*math.pi, 73), np.linspace(0, 1, 8)); k = 1-v; rr = r+.12+k*(.55+.75*np.sin(t*9+np.sin(t*2)*.8)); hh = h-(5.6+.8*np.sin(t*4+1))*k+.03; sheet(np.stack([c[0]+np.cos(t)*rr, c[1]+np.sin(t)*rr, c[2]+hh], 2), LINEN, tone=.5); q = lambda u, w: c+(u, w, h)
-    if laid: bottle(q(-2.2, 1.6)); mug(q(1.9, 1.2)); mug(q(-.6, -2.6), PAINT); plate(q(2.2, -1.9))
-    if laid > 1: candle(q(.2, 1.2), 3.4, .55, True)
-def chair(x, y, z=0., turn=0., soft=GREEN, tall=15.5):
-    a = At(x, y, z, turn); a.box(-3.5, 3.5, -3.2, 3.2, 5.9, 6.9, WOOD, .3, .75); [a.box(s*3-.5, s*3+.5, v-.5, v+.5, 0, t, WOOD, .2, .5) for s in (-1, 1) for v, t in ((-2.6, 6.), (2.7, tall))]; [a.bar((s*3, -2.6, 2.6), (s*3, 2.6, 2.6), .6, .7, tone=.4) for s in (-1, 1)]; a.box(-3, 3, -2.9, -2.4, 4.6, 5.9, WOOD, .2, .45); [a.box(-2.8, 2.8, 2.4, 3., h0, h0+1.5, WOOD, .2, t) for h0, t in ((8.7, .55), (11.3, .65))]; a.box(-3.7, 3.7, 2.3, 3.2, tall-2., tall+.2, WOOD, .35, .85)
-    if soft is not None: cushion(a.p(0, -.2, 6.8), 2.9, 2.6, 1.3, soft, .7, a.ax)
+def table(x, y, z=0., r=6.4, h=12., laid=1, small=False):                                                                        # round, with a white cloth that hangs in folds and has a woven border
+    r = r if small else max(r, min(r*1.18, 6.7)); TABLES.append((x, y)); c = P(x, y, z); lathe(c, [(0, 0), (1.2, 0), (1.5, 1.6), (1.9, 2.4), (1.2, 3.4), (1.1, 4.4), (1.9, 6), (1.3, 8), (1.1, 8.8), (1.9, h-1.2), (0, h-1.2)], WOOD, 20, tone=.55)
+    for t in (.5, 2.1, 3.7, 5.3): d = np.array((math.cos(t), -math.sin(t), 0)); p = [c+d*u+(0, 0, v) for u, v in ((1., 2.9), (2.4, 2.5), (3.7, 1.5), (4.9, .7))]; [beam(a, b, 1.3, 1.5, WOOD, tone=.5, bevel=.3) for a, b in zip(p, p[1:])]      # four feet that curl outwards
+    t = np.linspace(0, 2*math.pi, 145); lathe(c, [(r+.02, h-.35), (r-.15, h-.06), (r-.6, h+.02), (0, h+.02)], LINEN, 48, tone=.72); hang = lambda t, k, out=0.: (r+.05+out+.35*np.minimum(k*4, 1)+k*(.35+.85*(.5+.5*np.sin(t*9+np.sin(t*2)*.8))**1.5), h-.35-(5.4+.9*np.sin(t*4+1))*k)
+    def skirt(k0, k1, n, kind, tone, out=0.): T, K = np.meshgrid(t, np.linspace(k1, k0, n)); rr, hh = hang(T, K, out); sheet(np.stack([c[0]+np.cos(T)*rr, c[1]+np.sin(T)*rr, c[2]+hh], 2), kind, tone=tone)
+    skirt(0, 1, 14, LINEN, .55); skirt(.70, .86, 3, RED, .75, .09); q = lambda u, w: c+(u, w, h)
+    if laid: bottle(q(-2.9, 2.1), 1.15); mug(q(2.7, 1.8)); mug(q(-1., -3.5), PAINT); plate(q(2.4, -2.5)); plate(q(-3.7, -.9), False)
+    if laid > 1: candle(q(.3, 1.3), 3.8, .6, True)
+def chair(x, y, z=0., turn=0., soft=GREEN, tall=20.):                                                               # turned legs, a back that leans and is a little hollow, a carved board in its middle, a thick cushion
+    SEATS.append((x, y, turn)); a = At(x, y, z, turn); tall = max(tall, 20.); lean = lambda h: .115*np.maximum(np.asarray(h, float)-7.4, 0); leg = lambda s, v: a.turn(s*3.9, v, 0, [(0, 0), (.62, 0), (.55, 1.), (.85, 2.6), (.6, 3.4), (.95, 4.4), (.95, 5.6), (0, 5.6)], WOOD, 12, .7)
+    for s in (-1, 1): leg(s, -3.5); sawn(a, [(s*4.1+u*.72, h) for u, h in ((-1, 0), (1, 0), (1, 7), (.9, tall*.6), (.8, tall-1.6), (-.8, tall-1.6), (-.9, tall*.6), (-1, 7))], 3.0, 4.4, WOOD, .6, lean)
+    a.box(-4.8, 4.8, -4.5, 4.3, 7., 8.2, WOOD, .45, .85); a.box(-4.1, 4.1, -4., -3.2, 5.5, 7., WOOD, .25, .6); [a.box(s*4.-.4, s*4.+.4, -3.2, 3., 5.6, 7., WOOD, .2, .5) for s in (-1, 1)]; [a.bar((s*3.9, -3.3, 3.), (s*3.9, 3.4, 3.), .75, .75, tone=.5) for s in (-1, 1)]; a.bar((-3.9, 0, 3.), (3.9, 0, 3.), .75, .75, tone=.5)
+    U = np.linspace(-5.1, 5.1, 15); top = lambda u: tall+.1+1.5*np.cos(u*math.pi/10.2)**1.2-.5*(np.abs(u) > 4.6); sawn(a, [(u, tall-3.1+.7*math.cos(u*math.pi/10.2)) for u in U]+[(u, float(top(min(max(u, -5.09), 5.09)))) for u in U[::-1]], 2.9, 4.5, WOOD, .9, lean)
+    sawn(a, [(-3.6, 9.9), (3.6, 9.9), (3.6, 11.1), (-3.6, 11.1)], 3.2, 4.2, WOOD, .65, lean); K = np.linspace(0, 1, 11); wide = 1.05+.85*np.sin(K*math.pi)**2*(1-.25*K)+.5*(1-K)**6; H_ = 11.+K*(tall-13.6); sawn(a, [(w, h) for w, h in zip(wide, H_)]+[(-w, h) for w, h in zip(wide[::-1], H_[::-1])], 3.3, 4., WOOD, .8, lean)
+    for s in (-1, 1): p = [a.p(s*2.75, 3.65+float(lean(h)), h) for h in (11., tall-2.8)]; limb(p[0], p[1], .42, .42, WOOD, 9, .65)
+    if soft is not None: cushion(a.p(0, -.3, 8.), 4.1, 3.7, 1.9, soft, .78, a.ax); [ball(a.p(u, v, 9.55), .34, BRASS, .9, seg=8) for u, v in ((-1.4, -1.5), (1.4, -1.5), (-1.4, .9), (1.4, .9))]
 def armchair(x, y, z=0., turn=0.):                                                                                  # carved, with green cushions and a back taller than whoever sits in it
-    a = At(x, y, z, turn); [a.turn(s*5.2, v, 0, [(0, 0), (1.1, 0), (.7, 1), (.95, 3), (.95, t), (1.3, t+.6), (.8, t+1.5), (0, t+1.9)], WOOD, 12, .75) for s in (-1, 1) for v, t in ((-4.4, 10.4), (4.2, 22.4))]; a.box(-5.4, 5.4, -4.6, 4.4, 3.4, 5.6, WOOD, .3, .5); cushion(a.p(0, -.4, 5.5), 4.7, 4.2, 2.6, GREEN, .75, a.ax)
+    SEATS.append((x, y, turn)); a = At(x, y, z, turn); [a.turn(s*5.2, v, 0, [(0, 0), (1.1, 0), (.7, 1), (.95, 3), (.95, t), (1.3, t+.6), (.8, t+1.5), (0, t+1.9)], WOOD, 12, .75) for s in (-1, 1) for v, t in ((-4.4, 10.4), (4.2, 22.4))]; a.box(-5.4, 5.4, -4.6, 4.4, 3.4, 5.6, WOOD, .3, .5); cushion(a.p(0, -.4, 5.5), 4.7, 4.2, 2.6, GREEN, .75, a.ax)
     for s in (-1, 1): a.box(s*5.2-1., s*5.2+1., -5., 3.6, 10.6, 12., WOOD, .4, .85); [a.turn(s*5.2, v, 5.6, [(.3, 0), (.6, .8), (.35, 2.4), (.6, 4), (.3, 5)], WOOD, 8, .6) for v in (-1.8, .8)]
     a.box(-4.3, 4.3, 3.8, 4.7, 7.6, 22.4, WOOD, .3, .4); f = Face(a.p(-3.6, 3.9, 0), a.p(3.6, 3.9, 0)); u, v = np.meshgrid(np.linspace(0, 1, 16), np.linspace(0, 1, 22)); e = np.minimum(np.minimum(u, 1-u)*7.2, np.minimum(v, 1-v)*13.4); q = f.o+(u*7.2)[..., None]*f.u+(8.6+v*13.4)[..., None]*f.z+(.2+1.25*np.sqrt(np.clip(e/1.5, 0, 1))-.35*(np.cos(u*2*math.pi*2)*np.cos(v*2*math.pi*3) < -.86))[..., None]*f.n; sheet(q, GREEN, tone=.72)
     arc = [(5.6*math.cos(t), 22.6+3.4*math.sin(t)) for t in np.linspace(0, math.pi, 9)]; [a.bar((p[0], 4.2, p[1]), (r[0], 4.2, r[1]), 1.3, 1.7, tone=.8) for p, r in zip(arc, arc[1:])]; a.box(-4.4, 4.4, 3.9, 4.6, 22.2, 24.4, WOOD, .3, .5); ball(a.p(0, 4., 26.4), 1., BRASS, .9)
@@ -183,15 +196,21 @@ def fireplace(x, y, z, H, deep, w=42., tall=1., tools=True, power=-5.2e4):      
     S((x-w/2, Y), (x-w/2, y), 0, 19); S((x+w/2, y), (x+w/2, Y), 0, 19); courses(north(x-10, x+10, y-10, z), 0, 16, thick=.5, back=False, h=2.7, wide=(4.6, 7.4), kind=BRICK, spread=.12); G.s[-1][:, 0] *= .3
     for p, q in (((x-8.8, y-1.5), (x-8.8, y-10)), ((x+8.8, y-10), (x+8.8, y-1.5))): courses(Face(P(*p, z), P(*q, z)), 0, 13, thick=.5, back=False, h=2.7, wide=(4., 7.), kind=BRICK, spread=.15); G.s[-1][:, 0] *= .4
     boxes(P(x, y-6, z+16.6), I3, (w/2-.4, 4.6, 2.2), BRICK, .2, .0); [f.box(-1.4+(w+2.8)*i/9+.1, -1.4+(w+2.8)*(i+1)/9-.1, 19.1, 22.3, -deep+1, 2.4, BRICK, .4, R.uniform(.7, 1.)) for i in range(9)]; f.box(-2.4, w+2.4, 22.3, 23.9, -deep+1, 3.3, WOOD, .45, .8)
+    def corner(u, yy, v0, v1, s):                                                                                    # long and short bricks take turns, as a mason lays them
+        n = max(1, round((v1-v0)/2.7)); hh = (v1-v0)/n
+        for i in range(n): L, D = (4.6, 2.6) if i % 2 else (2.6, 4.6); D = min(D, max(deep-(y-yy)-.4, 1.)); boxes(P(u-s*(L/2-.45), yy-D/2+.45, z+v0+(i+.5)*hh), I3, (L/2, D/2, hh/2-.1), BRICK, .32, R.uniform(.45, .85))
     for m, v0, v1, back in ((2.5, 23.9, 32, 5.5), (6.5, 32, 38, 6.2), (10.5, 38, H+4, 7)):
-        q = north(x-w/2+m, x+w/2-m, y-back, z); courses(q, v0, v1, thick=max(deep-back-1, 1.5), back=False, **br); S((x-w/2+m, Y+.5), (x-w/2+m, y-back), v0, v1); S((x+w/2-m, y-back), (x+w/2-m, Y+.5), v0, v1)
-        if v1 < H: L = q.len; [q.box(L*i/6+.08, L*(i+1)/6-.08, v1-1.2, v1+.5, -min(5.6, deep-back), .9, BRICK, .35, R.uniform(.7, .95)) for i in range(6)]
+        q = north(x-w/2+m, x+w/2-m, y-back, z); thick = max(deep-back-1, 1.5); boxes(P(x, y-back-thick/2-.6, z+(v0+v1)/2), I3, (w/2-m-1., thick/2, (v1-v0)/2), BRICK, .1, .05); courses(north(x-w/2+m+1.6, x+w/2-m-1.6, y-back, z), v0, v1, thick=1.4, back=False, **br); S((x-w/2+m, Y+.5), (x-w/2+m, y-back-3), v0, v1, 1.2); S((x+w/2-m, y-back-3), (x+w/2-m, Y+.5), v0, v1, 1.2); [corner(x+s_*(w/2-m), y-back, v0, v1, s_) for s_ in (-1, 1)]
+        if v1 < H: L = q.len; n_ = 5; [q.box(-.7+(L+1.4)*i/n_+.08, -.7+(L+1.4)*(i+1)/n_-.08, v1-1., v1+.9, -min(5.6, deep-back), 1.5, COBBLE, .45, R.uniform(.6, .9)) for i in range(n_)]
+    for s_ in (-1, 1): corner(x+s_*w/2, y, 0, 19, s_); k_ = At(x+s_*(w/2-3.2), y, z); [k_.box(-a_, a_, -b_, 1., c0, c1, WOOD, .35, t_) for a_, b_, c0, c1, t_ in ((1.5, 1.6, 14.6, 16.6, .5), (1.9, 2.6, 16.6, 18.6, .65), (2.3, 3.5, 18.6, 20.4, .8))]      # carved brackets under the shelf
+    f.box(-1.6, w+1.6, 20.5, 22.2, 1.2, 2.9, WOOD, .3, .45)
     for i in range(5): f.box(w/2-16+6.4*i+.1, w/2-9.6+6.4*i-.1, -.4, .5, 1., 5.6+R.uniform(-.3, .3), COBBLE, .3, R.uniform(.2, .6))
     G.name('fire'); c = P(x, y-5, z)
     for v in (-2.2, 2.2): beam(c+(-7, v, 2.2), c+(7, v, 2.2), .8, .8, IRON, tone=.7); [beam(c+(s*6.4, v, 0), c+(s*6.4, v, 5.4 if v < 0 else 2.4), .9, .9, IRON, tone=.7) for s in (-1, 1)]
     for p, q, r in (((-7, 1.6, 3.6), (6.6, .4, 3.8), 1.45), ((-6.2, -1.4, 3.5), (7, -1.1, 3.4), 1.3), ((-5, -.4, 5.7), (5.4, 1.1, 6.1), 1.2)): limb(c+np.array(p), c+np.array(q), r, r*.9, WOOD, 10, .0)
-    boxes(np.array([c+(R.uniform(-6.6, 6.6), R.uniform(-3, 3), R.uniform(.5, 1.6)) for _ in range(60)]), turned(.4), (.75, .7, .55), GLASS, .2); glow(.25, .05, 1.)
-    for u, v, h, r in ((-4.4, .2, 6, 1.5), (-1.9, -.7, 9., 1.8), (.6, .6, 10.8, 2.), (2.9, -.6, 7.6, 1.6), (5., .4, 5, 1.2), (-.6, -1.6, 5.4, 1.3), (1.9, -1.8, 4.6, 1.)): lathe(c+(u, v, 3.4), [(.1, 0), (r*.8, h*.12), (r, h*.28), (r*.72, h*.52), (r*.34, h*.78), (.04, h)], GLASS, 9, squash=.55); glow(1., .05, 1.)
+    boxes(np.array([c+(R.uniform(-6.6, 6.6), R.uniform(-3, 3), R.uniform(.5, 1.6)) for _ in range(60)]), turned(.4), (.75, .7, .55), GLASS, .2); glow(.10, .02, 1.)
+    for u, v, h, r, e in ((-4.6, .3, 5.6, 1.5, .10), (-2.4, -.6, 9.4, 1.9, .13), (.5, .7, 11.2, 2.2, .15), (3., -.5, 8., 1.7, .12), (5., .5, 5, 1.2, .09), (-.9, -1.4, 6., 1.35, .30), (1.7, -1.6, 5.2, 1.1, .32), (-2.9, -1.5, 4., .9, .28), (.5, -1.9, 4.2, 1., .42), (3.3, -1.7, 3.6, .8, .30)):      # tall orange tongues at the back, small bright ones in front
+        k = np.linspace(0, 1, 12); th = np.linspace(0, 2*math.pi, 11); T, K = np.meshgrid(th, k); rr = r*np.sin(np.clip(K*1.25+.10, 0, 1)*math.pi*.92)**.8*(1-K)**.45+.02; sway = .9*np.sin(K*3.4+u)*K; sheet(np.stack([c[0]+u+sway+np.cos(T)*rr, c[1]+v+np.sin(T)*rr*.55, c[2]+3.6+K*h], 2), GLASS, tone=.5); glow(e, .05 if e > .2 else .0, 1.)
     lamps.append((P(x, y+5.5, z+13), power)); return f
 def fire_tools(x, y, z=0.): q = P(x, y, z); lathe(q, [(0, 0), (2.2, 0), (2.2, .6), (.5, 1.), (.5, 14), (1.6, 14.4), (1.6, 15), (0, 15.4)], IRON, 12, tone=.7); [beam(q+(s*1.4, -1., 2.), q+(s*1.4, -.6, 13.6), .5, .5, IRON, tone=.9) for s in (-1, 0, 1)]; boxes(q+(-1.4, -1., 3), I3, (1.1, .25, 1.6), IRON, .2, .9); boxes(q+(1.4, -1., 2.8), I3, (.9, .6, 1.2), WOOD, .3, .8)
 

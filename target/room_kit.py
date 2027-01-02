@@ -8,6 +8,7 @@ def glow(bright, yellow=.5, kind=0.): G.s[-1] = np.column_stack([np.full(len(G.s
 def rekind(kind, tone=None):                                                                                        # what was built last is made of something else
     G.k[-1] = np.full(len(G.k[-1]), kind+16*G.part, np.uint8)
     if tone is not None: G.s[-1][:, 0] = tone
+SEATS, TABLES = [], []                                                                                                          # where somebody can sit, and at what: finish() sees to it that every chair looks at its table
 def cushion(c, rx, ry, h, kind=LINEN, tone=.6, ax=None): pad(c, rx, ry, h, .04, ax); rekind(kind, tone)
 def limb(a, b, r0, r1, kind, seg=12, tone=.55, squash=1.): a, b = np.asarray(a, float), np.asarray(b, float); L = np.linalg.norm(b-a); lathe(a, [(0, 0), (r0, 0), (r1, L), (0, L)], kind, seg, b-a, tone, squash)
 def ball(c, r, kind, tone=.55, flat=1., seg=14): lathe(c, [(math.sin(t)*r, -math.cos(t)*r*flat) for t in np.linspace(0, math.pi, 8)], kind, seg, tone=tone)
@@ -131,7 +132,10 @@ def bed(x0, y0, x1, y1, z, part=0):                                             
     f = Face(P(x0+1.6, y1-1, z), P(x1-1.6, y1-1, z)); f.box(0, L, 2.6, 9.4, -.55, .55, WOOD, .3, .4); f.box(-.2, L+.2, 9.4, 10.9, -.9, .9, WOOD, .35, .85); lathe(f.p(L/2, 6., .55), [(2.6, .1), (3.2, .1), (3.2, .5), (2.6, .7), (2.5, .4)], LINEN, 22, f.n, .8); lathe(f.p(L/2, 6., .55), [(2.55, .56), (0, .56)], GREEN, 22, f.n, .9); [f.bar((L/2-math.cos(t)*1.7, 6-math.sin(t)*1.7), (L/2+math.cos(t)*1.7, 6+math.sin(t)*1.7), .55, 1., 1.3, LINEN) for t in (math.pi/2, math.radians(30), math.radians(150))]
     for s, x in ((-1, x0+1), (1, x1-1)): beam(P(x, y0+1.5, z+4.6), P(x, y1-1.5, z+4.6), 1.1, 3.2, tone=.55)
     boxes(P((x0+x1)/2, (y0+y1)/2, z+6.4), I3, ((x1-x0)/2-1.7, (y1-y0)/2-2.1, 1.5), LINEN, .7, .35); G.part = part; cushion(P((x0+x1)/2, y0+6.3, z+7.7), (x1-x0)/2-3.6, 3.6, 2.7, LINEN, .85)
-    u, v = np.meshgrid(np.linspace(-1, 1, 34), np.linspace(0, 1, 40)); w = (x1-x0)/2-.6; e = np.clip((np.abs(u)-.86)/.14, 0, 1); x = np.sign(u)*(np.minimum(np.abs(u), .86)/.86*(w-.5)+.55*np.sin(e*math.pi/2)); y = y0+10.8+v*(y1-y0-13.4); h = 8.5+1.1*(fbm(u*2.4+5, v*3.2, 33)-.35)*(1-e)+.5*np.sin(v*9+u*2)*(1-e)*(v > .1)-e**1.2*(4.6+.6*np.sin(v*26)); sheet(np.stack([x+(x0+x1)/2-OX, OY-y, z+h], 2)[::-1], LINEN, tone=.55)
+    w = (x1-x0)/2-.6
+    def lay(v0, v1, n, lift, kind, tone):                                                                            # a cloth over the bed that hangs down on both sides
+        u, v = np.meshgrid(np.linspace(-1, 1, 54), np.linspace(v0, v1, n)); e = np.clip((np.abs(u)-.86)/.14, 0, 1); x = np.sign(u)*(np.minimum(np.abs(u), .86)/.86*(w-.5)+(.55+lift*.7)*np.sin(e*math.pi/2)); y = y0+10.8+v*(y1-y0-13.4); h = 8.5+lift+1.1*(fbm(u*2.4+5, v*3.2, 33)-.35)*(1-e)+.5*np.sin(v*9+u*2)*(1-e)*(v > .1)-e**1.2*(4.6+.6*np.sin(v*26)); h[[0, -1]] -= lift; sheet(np.stack([x+(x0+x1)/2-OX, OY-y, z+h], 2)[::-1], kind, tone=tone)
+    lay(0, 1, 48, 0., LINEN, .5); lay(.56, .93, 20, .55, GREEN, .62); [lay(a, b, 5, .75, LINEN, .8) for a, b in ((.60, .635), (.855, .89))]; lay(.655, .665, 3, .72, RED, .8); lay(.825, .835, 3, .72, RED, .8)      # a woollen blanket over the foot of the bed
     boxes(P((x0+x1)/2, y0+12.2, z+9.3), I3, (w-.4, 1.9, .55), LINEN, .45, .95); [boxes(P((x0+x1)/2, y0+y_, z+9.45), I3, (w-.2, .35, .5), GREEN, .2, .8) for y_ in (14.4,)]; G.part = 0
 def tucked(x0, y0, x1, y1, z, part):                                                                                # the same bed with somebody in it: two pillows, one leaning on the other, and the blanket drawn up over a body.  The person is the game's own drawing, laid down by the mod
     G.part = part; cx, w, top, end = (x0+x1)/2, (x1-x0)/2-.6, y0+16.8, y1-2.6; cushion(P(cx, y0+4.9, z+8.4), w-2.6, 3.3, 4.3, LINEN, .9); cushion(P(cx, y0+9.3, z+7.7), w-2.2, 3.9, 2.9, LINEN, .8)
@@ -141,7 +145,7 @@ def tucked(x0, y0, x1, y1, z, part):                                            
     def cloth(v0, v1, n, lift, kind, tone):
         u, v = np.meshgrid(np.linspace(-1, 1, 44), np.linspace(v0, v1, n)); h = high(u, v)+lift; h[0] -= 1.6; h[-1] -= .5+lift; e = np.clip((np.abs(u)-.88)/.12, 0, 1); x = np.sign(u)*(np.minimum(np.abs(u), .88)/.88*(w-.4)+(.6+lift*.5)*np.sin(e*math.pi/2))
         sheet(np.stack([x+cx-OX, OY-(top+v*(end-top)), z+h], 2)[::-1], kind, tone=tone)
-    cloth(0, 1, 44, 0., LINEN, .55); cloth(-.02, .155, 9, .55, LINEN, .95); cloth(.185, .225, 5, .28, GREEN, .8); G.part = 0
+    cloth(0, 1, 44, 0., LINEN, .55); cloth(-.02, .155, 9, .55, LINEN, .95); cloth(.185, .225, 5, .28, GREEN, .8); cloth(.56, .93, 20, .55, GREEN, .62); [cloth(a, b, 5, .75, LINEN, .8) for a, b in ((.60, .635), (.855, .89))]; [cloth(a, b, 3, .72, RED, .8) for a, b in ((.655, .665), (.825, .835))]; G.part = 0
 def drawers(f, u0, u1, h=13., d=9., rows=3):
     f.box(u0, u1, 1.4, h, .3, d-.8, WOOD, .25, .3); f.box(u0-.7, u1+.7, h, h+1.2, .1, d, WOOD, .3, .85); [f.box(a, b, 0, 1.6, .4, d-.8, WOOD, .2, .3) for a, b in ((u0, u0+1.6), (u1-1.6, u1))]; s = (h-2)/rows
     for i in range(rows): f.box(u0+.7, u1-.7, 1.8+i*s+.2, 1.8+(i+1)*s-.2, d-1.2, d-.3, WOOD, .25, R.uniform(.55, .8)); [lathe(f.p(u, 1.8+(i+.5)*s, d-.3), [(0, 0), (.35, 0), (.35, .3), (.65, .6), (.5, 1.), (0, 1.1)], BRASS, 8, f.n, .8) for u in (u0+(u1-u0)*.28, u0+(u1-u0)*.72)]
@@ -196,7 +200,10 @@ def finish(plan, moon, panes, cast):
             if (l > h_).any() or {a, b} in plan.TOGETHER: continue
             q = [t[((t.max(1) > l) & (t.min(1) < h_)).all(1)] for t in (T_[a], T_[b])]; m = bvh(q[0]).overlap(bvh(q[1])) if len(q[0]) and len(q[1]) else []
             if m: c = q[0][sorted({k for k, _ in m})].mean(1); bad += 1; print('  cut:', a, '/', b, len(m), [where_(v) for v in c[::max(1, len(c)//4)]])
-    print('CHECK cutting through each other:', bad or 'none'); k = ~np.isin(own, [idx(n) for n in ('floor', 'rugs') if n in names]) & ~opened; T = bvh(tri[k]); o = own[k]; seen = {}
+    for x, y, t in SEATS:
+        near = min(((math.dist((x, y), q), q) for q in TABLES), default=(99, 0))
+        if near[0] < 24: d = unit(np.array((near[1][0]-x, y-near[1][1], 0.))); ok_ = d @ np.array((math.sin(t), -math.cos(t), 0)) > .5; ok_ or print('  WRONG WAY: the chair at', (x, y), 'turns its back on the table at', near[1])
+    print('CHECK chairs', len(SEATS)); print('CHECK cutting through each other:', bad or 'none'); k = ~np.isin(own, [idx(n) for n in ('floor', 'rugs') if n in names]) & ~opened; T = bvh(tri[k]); o = own[k]; seen = {}
     for c, r in sorted(plan.SET):                                                                                    # 3. who can be seen
         f = plan.lane(c, r)[1](r*16+8); y_ = r*16+8-north_of(plan, c, r)(r*16+8); eye = Vector(P(c*16+8, y_, f)+OFF); g = [T.ray_cast(eye, (p-eye).normalized(), (p-eye).length-.5)[2] for p in [Vector(P(c*16+8+a, y_-z*SLOPE, f+z)) for a in (-8, -4, 0, 4, 8) for z in (1.4, 5, 10, 16, 23)]]; g = [names[o[q]] for q in g if q is not None]
         if g: seen[c, r] = (len(g), max(set(g), key=g.count))

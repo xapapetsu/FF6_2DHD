@@ -2,7 +2,7 @@
 port_write.py prep <work folder>        where people can walk and where grass may grow, for port_scene.py
 port_write.py <work folder> <out folder>        See port_build.sh"""
 import cv2, math, numpy as np, os, struct, sys, time
-here = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [here, here+'/../tools']; import port_levels as L
+here = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [here, here+'/../tools']; import importlib; L = importlib.import_module(os.environ.get('PORT_PLACE', 'port')+'_levels')      # port: the town, ferry: the pier with the ship
 OX = OY = 512; PITCH, FOV, TALL = 42, 24, 240; T = 16; X0, Y0, X1, Y1 = L.AREA; SUN, SUNPOWER, SKYPOWER = (-.58, -.46, .67), .92, .46
 TURF, GLASS, QUAY, WATER, LEAF = 5, 4, 11, 14, 15; unit = lambda v: np.asarray(v, float)/np.linalg.norm(v); smooth = lambda t: (lambda q: q*q*(3-2*q))(np.clip(t, 0, 1))
 def value(x, y, seed):
@@ -25,16 +25,18 @@ def prep(work):
     street &= ~(wet | slab | house | wall | garden); turf = ~(wet | slab | house | wall | garden | street); land = smooth((far-26)/110)*(3+15*fbm(x*.011, y*.011, 21)); np.savez(work+'/walk.npz', at=(X0, Y0), walk=walk, far=far.astype(np.float32), street=street, turf=turf, land=land.astype(np.float32), garden=garden)
     np.savez(work+'/masks.npz', pad=0, mid=(OX, OY), ground=np.zeros((1, 1), np.float32)); np.savez(work+'/fields.npz', none=np.zeros((2, 2))); print('walk', int(ok.sum()), 'tiles, turf', round(float(turf.mean()), 2))
 if sys.argv[1] == 'prep': prep(sys.argv[2]); sys.exit()
-work, dst = sys.argv[1:3]; A = np.load(work+'/walk.npz'); far, street, turfy, land, garden = A['far'], A['street'], A['turf'], A['land'], A['garden']; look = lambda m, x, y: m[np.clip(np.asarray(y-Y0).astype(int), 0, m.shape[0]-1), np.clip(np.asarray(x-X0).astype(int), 0, m.shape[1]-1)]
+work, dst = sys.argv[1:3]; LAND = getattr(L, 'LAND', True); COLS, ROWS, SECTIONS = [getattr(L, k, v) for k, v in (('COLS', 64), ('ROWS', 64), ('SECTIONS', ('ground', 'wall', 'north', 'south', 'green')))]
+if LAND: A = np.load(work+'/walk.npz'); far, street, turfy, land, garden = A['far'], A['street'], A['turf'], A['land'], A['garden']
+look = lambda m, x, y: m[np.clip(np.asarray(y-Y0).astype(int), 0, m.shape[0]-1), np.clip(np.asarray(x-X0).astype(int), 0, m.shape[1]-1)]
 
 # ---- where people stand: columns are tiles, along the way north it is exact to the pixel
 def heights():
-    low, up = [np.zeros((64, 1024)) for _ in 'ab'], [np.zeros((64, 1024)) for _ in 'ab']
-    for c in range(64):
-        for j in range(1024):
+    low, up = [np.zeros((COLS, ROWS*T)) for _ in 'ab'], [np.zeros((COLS, ROWS*T)) for _ in 'ab']
+    for c in range(COLS):
+        for j in range(ROWS*T):
             for k, u in ((0, False), (1, True)): z, s = L.stand(c, j+.5, u); low[k][c, j] = z; up[k][c, j] = -s                             # the second pair of tables counts to the north
     with open(f'{dst}/{L.MAP}.heights', 'wb') as f:
-        f.write(b'F6H2'+struct.pack('<2i', 64, 64))
+        f.write(b'F6H2'+struct.pack('<2i', COLS, ROWS))
         for t in (low, up): f.write(np.round(np.stack(t)*100).astype('<i2').tobytes())
 def parts():
     q = ['# see src/Parts.cs.  swing part, x y of the door, hinge x y z, degrees, seconds, reach']
@@ -57,7 +59,8 @@ def ground():
     hi = [quads(np.linspace(g[1], g[3], 17), np.linspace(g[2], g[4], 29), lambda x, y: x > 0, lambda x, y: np.full(x.shape, L.WALL+.2), lambda x, y: np.full((*x.shape, 3), (.5, 0, .5)), True) for g in L.HIGH_GREENS]; return [np.concatenate(v) for v in zip(a, b, *hi)]
 def sky():                                                                                                            # how much of the sky the water sees when we look at it: 0 under a vault and close below a wall in the north, 1 in the open
     H = np.full((1260//2+180, 1700//2), -99., np.float32); n = np.clip(np.ceil(np.max(np.linalg.norm(tri-np.roll(tri, 1, 1), axis=2), axis=1)/2.5), 1, 30).astype(int)
-    for m in np.unique(n):
+    n[np.isin(own, [i for i, v in enumerate(names) if v in getattr(L, 'THIN', ())])] = 0                                # masts and ropes hide next to nothing
+    for m in np.unique(n[n > 0]):
         i, j = np.meshgrid(np.arange(m+1), np.arange(m+1)); ok = i+j <= m; a, b = i[ok]/m, j[ok]/m; q = tri[n == m]; w = np.stack([1-a-b, a, b], 1)
         for k in range(0, len(q), 200000): v = np.einsum('kc,tcx->tkx', w, q[k:k+200000]).reshape(-1, 3); c, r = ((v[:, 0]+OX+20*T)/2).astype(int), ((OY-v[:, 1]+22*T)/2).astype(int); g = (c >= 0) & (c < H.shape[1]) & (r >= 0) & (r < H.shape[0]); np.maximum.at(H, (r[g], c[g]), v[g, 2])
     return H
@@ -75,7 +78,7 @@ def water():
     for a, b, y, _ in L.MOUTHS: fine[int((y+22*T-30)/2):int((y+22*T)/2), int((a+20*T)/2):int((b+20*T)/2)] = True
     off = away(~fine)*2.; hulls = np.zeros(fine.shape, np.uint8)                                                     # foam also laps around the boats
     for i, v in enumerate(names):
-        if v.startswith('boat'): q = tri[(own == i) & (kind >> 4 == 5)].reshape(-1, 3); q = q[np.abs(q[:, 2]-L.WATER-1) < 2]; cv2.fillConvexPoly(hulls, cv2.convexHull(np.round(np.column_stack([(q[:, 0]+OX+20*T)/2, (OY-q[:, 1]+22*T)/2])).astype(np.int32)), 1)
+        if v.startswith('boat'): q = tri[(own == i) & ((kind >> 4 == 5) | (v == 'boat ship'))].reshape(-1, 3); q = q[np.abs(q[:, 2]-L.WATER-1) < 2]; len(q) and cv2.fillConvexPoly(hulls, cv2.convexHull(np.round(np.column_stack([(q[:, 0]+OX+20*T)/2, (OY-q[:, 1]+22*T)/2])).astype(np.int32)), 1)
     off = np.minimum(off, away(hulls > 0)*2.+3.4); salt = cv2.GaussianBlur(cv2.resize(SALT.astype(np.float32), None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST), (0, 0), 14); sm = lambda m, x, y: cv2.remap(m.astype(np.float32), ((x+20*T)/2-.5).astype(np.float32), ((y+22*T)/2-.5).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     shade = lambda x, y: np.stack([np.clip(sm(off, x, y)/48, 0, 1), np.clip(sm(salt, x, y)*1.1, 0, 1), open_(H, x, y)], 2); xs, ys = np.arange(-20*T, 85*T+1, 4.), np.arange(-22*T, 90*T+1, 4.); dry = lambda x, y: fine[np.clip(((y+22*T)/2).astype(int), 0, fine.shape[0]-1), np.clip(((x+20*T)/2).astype(int), 0, fine.shape[1]-1)]
     near = lambda x, y: sm(off, x, y) < 70; coarse = lambda v: np.floor(v/16)*16+8; lo = quads(xs, ys, lambda x, y: dry(x, y) & near(coarse(x), coarse(y)), lambda x, y: np.full(x.shape, L.WATER), shade, True); hi = quads(np.arange(-20*T, 85*T+1, 16.), np.arange(-22*T, 90*T+1, 16.), lambda x, y: dry(x, y) & ~near(x, y), lambda x, y: np.full(x.shape, L.WATER), shade, True)
@@ -83,7 +86,7 @@ def water():
 
 # ---- all triangles of the town, without those that no camera ever sees.  The camera always looks north, so what faces north is only kept if it lies flat enough, or if it stands towards the sun and throws a shadow
 tri, kind, shade, own, names, lights = [], [], [], [], [], []
-for p in ('ground', 'wall', 'north', 'south', 'green'):
+for p in SECTIONS:
     q = np.load(f'{work}/part_{p}.npz'); tri.append(q['tri']); kind.append(q['kind']); shade.append(q['shade']); own.append(q['own']+len(names)); names += q['names'].tolist(); lights += q['lights'].tolist()
 tri, kind, shade, own = map(np.concatenate, (tri, kind, shade, own)); n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); ok = ln > 1e-6; tri, kind, shade, own, n = tri[ok], kind[ok], shade[ok], own[ok], n[ok]/ln[ok][:, None]; seen = (n@unit(SUN) > .05) | (kind > 15)
 for turn in (-24, -12, 0, 12, 24):
@@ -91,8 +94,8 @@ for turn in (-24, -12, 0, 12, 24):
 paint = ((kind & 15) == 13) & (shade[:, 2] > .90) & ~(np.isin(own, [i for i, v in enumerate(names) if v.startswith('boat')]) & (np.abs(shade[:, 2, None]-(.985, .955, .925)).min(1) < .0008)); shade[paint, 2] *= .86                                            # the highest numbers are for the painted planks of the boats
 was = len(tri); tri, kind, shade, own, n = tri[seen], kind[seen], shade[seen], own[seen], n[seen]; S = np.repeat(shade[:, None], 3, 1); N = np.repeat(n[:, None], 3, 1)
 k = np.nonzero((kind & 15) == LEAF)[0]; grass = np.isin(own[k], [i for i, v in enumerate(names) if v == 'grass']); tip = np.clip(shade[k, 1], 0, 1); firs = shade[k, 2] < .2; s = np.column_stack([tip*np.where(grass, 0, np.where(firs, .8, .72))]*2+[tip]); S[k, :, 1] = np.where((shade[k, 2] > .66)[:, None], tip[:, None], s); m = np.where(grass[:, None], n[k]*.35+(0, 0, 1.), n[k]*.8+(0, 0, .45)); N[k] = (m/np.linalg.norm(m, axis=1)[:, None])[:, None]
-started = time.time(); turf, (sea, bed) = ground(), water(); print('ground and water', round(time.time()-started, 1), 's'); more = [(turf, TURF), (bed, QUAY), (sea, WATER)]; P = np.concatenate([tri]+[v[0] for v, _ in more]); N = np.concatenate([N]+[v[1] for v, _ in more]); S = np.concatenate([S]+[v[2] for v, _ in more]); K = np.concatenate([kind]+[np.full(len(v[0]), c, np.uint8) for v, c in more])
+started = time.time(); turf, (sea, bed) = ground() if LAND else [np.zeros((0, 3, 3))]*3, water(); print('ground and water', round(time.time()-started, 1), 's'); more = [(turf, TURF), (bed, QUAY), (sea, WATER)]; P = np.concatenate([tri]+[v[0] for v, _ in more]); N = np.concatenate([N]+[v[1] for v, _ in more]); S = np.concatenate([S]+[v[2] for v, _ in more]); K = np.concatenate([kind]+[np.full(len(v[0]), c, np.uint8) for v, c in more])
 r = np.empty(len(P)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); r['p'] = P.reshape(-1, 3); r['n'][:, :3] = np.round(N.reshape(-1, 3)*127); r['n'][:, 3] = np.repeat(K, 3).view('i1'); r['s'][:, :3] = np.round(np.clip(S.reshape(-1, 3), 0, 1)*255); r['s'][:, 3] = 255; assert len(lights) <= 24, len(lights); body = r.tobytes()
 with open(f'{dst}/{L.MAP}.world', 'wb') as f:
-    f.write(b'F6W2'+struct.pack('<4i', len(r), len(lights), 1024, 1024)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, -(2+(L.WATER+100)/1000), 1, 0)); [f.write(struct.pack('<4f', *q)) for q in lights]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<5f', *unit(SUN), SUNPOWER, SKYPOWER)+body)
+    f.write(b'F6W2'+struct.pack('<4i', len(r), len(lights), COLS*T, ROWS*T)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, -(2+(L.WATER+100)/1000), 1, 0)); [f.write(struct.pack('<4f', *q)) for q in lights]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<5f', *unit(SUN), SUNPOWER, SKYPOWER)+body)
 heights(), parts(); big = sorted(((int((own == i).sum()), v) for i, v in enumerate(names)), reverse=True)[:12]; print('EXPORT triangles', len(P), 'built', len(tri), 'of', was, 'turf', len(turf[0]), 'water', len(sea[0]), 'lamps', len(lights), 'MB', round(len(body)/1e6, 1), big)
