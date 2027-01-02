@@ -1,0 +1,6 @@
+"""The way down through Mount Kolts (Map_30041_7, map 341), see kolts_ground.py.  From the bowl one comes in at the top on the left; wooden steps with a landing between them lead down on the right, and out to the meadow."""
+from kolts_ground import *
+TOP, LAND = 48., 22.
+globals().update(room('Map_30041_7', 3, 45, 18, 16, [TOP, LAND, 0.], where=[(1, 14, 52, 20, 54), (2, 14, 54, 20, 61)], stairs=[(16, 48.95, 52.05, TOP, LAND), (16, 52.95, 55.1, LAND, 0.)], days={'bowl': (7.5, 48., 27, 41, 42)}, outs={'meadow': (17, 58.94, 0., .60, 0.)}, hidden=[(17, 59)], chests=[(8, 52)],
+    nook=[(7., 47.9, 10., 49., 0), (15., 47.5, 18.2, 48.3, 0), (14.3, 52.1, 15.1, 53.9, 1)], lights=[('post', 14.75, 52.6, 1, 3.0e4, 33)], deep=[[(11., 51.3), (14.2, 51.2), (14.1, 56.), (13., 59.), (10., 59.), (9.6, 55.6), (10.6, 53.8)]], bottom=-60, lighter=[(5, 45, 12, 48, 78), (13, 45, 20, 48, 84), (14, 49, 20, 52, 54), (14, 53, 20, 55, 34)],
+    spikes=[(9.9, 48.6, 2, 18), (12.9, 48.7, 3, 24), (18.7, 49.2, 2, 20), (5.6, 52.3, 3, 22), (18.9, 52.6, 2, 16), (19., 55.6, 3, 22), (14.6, 55.7, 2, 15), (12.3, 54.6, 1, 46, -60)], cast=[('terra_front', 8, 49), ('locke_front', 12, 49), ('terra_up', 16, 51), ('locke_front', 17, 52), ('terra_front', 16, 54), ('locke_up', 17, 57)]))

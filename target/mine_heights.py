@@ -14,7 +14,7 @@ for (c, r), (z, n) in globals().get('BELOW', {}).items():                       
 assert np.abs(out).max() < 300
 with open(dst+'.heights', 'wb') as f: f.write((b'F6H2' if north.any() else b'F6H1')+struct.pack('<2i', COLS, ROWS)); [f.write(np.round(q*100).astype('<i2').tobytes()) for q in (out, north)[:1+bool(north.any())]]
 with open(dst+'.parts', 'w', newline='\n') as f:
-    f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); [f.write(q+'\n') for q in part_lines()]
+    f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); 'FROM' in globals() and f.write('from %d %d      # the first tile of the sheet that the game uses\n' % FROM); [f.write(q+'\n') for q in part_lines()]
 if 'SMOKE' in globals():                                                    # which of the game's own flames and smoke are not shown, see src/Smoke.cs
     with open(dst+'.smoke', 'w', newline='\n') as f: [f.write(q+'\n') for q in SMOKE]
 print('heights', os.path.getsize(dst+'.heights'), 'bytes, from %.1f to %.1f' % (out.min(), out.max())); print(open(dst+'.parts').read())

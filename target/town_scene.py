@@ -607,7 +607,7 @@ def join(what):                                                                 
         for k, v in seen.items(): by_.setdefault(names[max(set(v), key=v.count)], []).append((k[0], k[1], 'u' if k[2] else 'g', len(v)))
         [print('    behind', n, sorted(v, key=lambda q: -q[3])[:14], len(v)) for n, v in by_.items()]
     if what != 'write': return
-    if 'BELOW' in globals(): n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); far = (tri[:, :, 2].max(1) < BELOW) & (own != idx('ground')); ok = ~(far & ((ln < .1) | (n@np.array([0, -.743, .669]) < -.3*ln))); tri, kind, shade, own = tri[ok], kind[ok], shade[ok], own[ok]
+    if 'BELOW' in globals(): n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); far = (tri[:, :, 2].max(1) < BELOW) & (own != idx('ground')) & ~((kind == SNOW) & ('MEADOW' in globals())); ok = ~(far & ((ln < .1) | (n@np.array([0, -.743, .669]) < -.3*ln))); tri, kind, shade, own = tri[ok], kind[ok], shade[ok], own[ok]
     if 'FACING' in globals(): n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); c = tri.mean(1); far = (c[:, 1] > OY+20) & ~np.isin(own, [names.index(n_) for n_ in ('ground', 'snow', 'rock wall', 'far mountains') if n_ in names]); thin = np.linalg.norm(n, axis=1)/np.maximum(np.max([np.linalg.norm(tri[:, i]-tri[:, i-1], axis=1) for i in range(3)], 0), 1e-6); ok = ~far | (thin > THIN) & np.any([((np.array(P(*q))-c)*n).sum(1) > 0 for q in FACING], 0); tri, kind, shade, own = tri[ok], kind[ok], shade[ok], own[ok]
     day = globals().get('EVENING', 0); lit = [(p, 0.) for p, _ in lamps[:1]] if day and 'MEADOW' not in globals() else list(lamps)                                               # nobody burns oil by day: the lanterns hang there unlit, with dark glass (the renderer wants at least one lamp)
     if day and 'MEADOW' not in globals(): shade = shade.copy(); shade[kind == GLASS] = (.45, .5, .3)
@@ -616,12 +616,12 @@ def join(what):                                                                 
     if 'MEADOW' in globals(): own_parts.finish(rec, tri, kind, shade, own, names)
     EVE = globals().get('EVENING', 0); MOON, MOONPOWER, SKYPOWER = (unit(SUNLIGHT[:3]), *SUNLIGHT[3:]) if 'SUNLIGHT' in globals() else (unit((-.74, -.42, .46)), .27, .20) if EVE else (unit(globals().get('MOONLIGHT', (-.46, -.64, .62))), .098, .072); assert len(lamps) <= 24
     with open(out+'/town.world', 'wb') as f:
-        f.write(b'F6W2'+struct.pack('<4i', len(rec), len(lit), 1024, 1024)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, globals().get('ICY', 0), EVE, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lit]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<5f', *MOON, MOONPOWER, SKYPOWER)); f.write(rec.tobytes())
+        f.write(b'F6W2'+struct.pack('<4i', len(rec), len(lit), 1024, 1024)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, globals().get('ICY', 0), EVE, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lit]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, globals().get('MIST', 0), .01)+struct.pack('<5f', *MOON, MOONPOWER, SKYPOWER)); f.write(rec.tobytes())
     assert all((x, y, bool(u)) in SET for _, x, y, _, u in CAST), [q for q in CAST if (q[1], q[2], bool(q[4])) not in SET]; json.dump([(n, x, y, fl, round(float(lane(x, y, u)[1](y*16+8)), 2)) for n, x, y, fl, u in CAST], open(out+'/cast.json', 'w'))
     print('EXPORT triangles', len(tri), 'lamps', sum(w != 0 for _, w in lit), 'of', len(lamps), 'lit, MB', round(len(rec)*20/1e6, 1), {k: int((own == i).sum()) for i, k in enumerate(names)})
 
 WESTERN = lambda q: q['x1'] < 600; order = ['gate', 'west', 'east', 'things', 'ground', 'rocks', 'faces']
-if PLACE != 'town': import importlib; own_parts = importlib.import_module(PLACE+'_parts'); own_parts.know(globals()); gate, things = own_parts.gate, own_parts.things
+if PLACE != 'town': import importlib; own_parts = importlib.import_module(globals().get('BUILT_BY', PLACE)+'_parts'); own_parts.know(globals()); gate, things = own_parts.gate, own_parts.things
 if part in ('write', 'ways', 'cuts0', 'cuts1', 'cuts2', 'sight'): join(part)
 else:
     if part != 'gate': reseed(100+order.index(part))

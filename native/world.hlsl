@@ -28,6 +28,7 @@
 #define MURK 0.
 #define BURIED 0.
 #define EARTH false
+#define MOUNT false
 #define MEADOW false
 #define WATER -999.
 #define EVE 0.
@@ -52,6 +53,7 @@
 #define FORGE false
 #define HALL false
 #define EARTH false
+#define MOUNT false
 #define MEADOW true
 #define WATER Live[3].w
 #define WOODS (abs(WATER + 99) < .5)                            // the same country, but a clearing in the woods without any water, see lodge_scene.py: roofs of clay, and ShaftB says where a chimney smokes
@@ -77,6 +79,7 @@
 #define FORGE (OUT && !FIGHT && Pane[1].z < 0)                  // a city of iron at sunset, see vector_scene.py: burning sky, smog between the towers, metal that shines, sparks instead of snow.  Dust then holds the chimneys: where their smoke begins, and how wide it is
 #define HALL (Count.w < .5 && !FIGHT && Live[1].w < 0)     // under a roof, but made of iron: a machine hall, see hall_scene.py
 #define EARTH (Count.w < .5 && !FIGHT && Live[2].w > 1.5)    // a cave in warm brown rock where a spring rises, see south_kit.py.  What is ice elsewhere is water there
+#define MOUNT (Count.w < .5 && !FIGHT && Live[2].w > 2.5)    // the caves of Mount Kolts: the same brown rock as outside, and trodden earth underfoot, see koltscave_parts.py
 #define MEADOW (OUT && !FIGHT && Live[2].w > 1.5)         // a green hollow between brown cliffs instead of snow, see hollow_levels.py: material 5 is turf there, 15 is grass and leaves that move in the wind
 #define WATER Live[3].w                                        // how high that water stands, far below everything where there is none
 #define FIRES (FIGHT && Mov[0].w > 0)                        // a battlefield that burns.  Nothing moves there on its own, so Mov holds up to 24 fires, the furthest first, two rows each: the middle of the foot + half width, height + a number of its own
@@ -158,6 +161,10 @@ static const float3 EARTHEN[18] = {
     float3(.024,.017,.030), float3(.050,.032,.046), float3(.088,.054,.058), float3(.142,.087,.070), float3(.215,.134,.086), float3(.330,.205,.112),                           // 0 rock
     float3(.022,.025,.029), float3(.042,.048,.052), float3(.068,.077,.080), float3(.100,.111,.113), float3(.140,.153,.153), float3(.195,.208,.203),                           // 1 floor stones
     float3(.062,.038,.020), float3(.118,.076,.037), float3(.186,.122,.058), float3(.258,.174,.084), float3(.334,.232,.116), float3(.425,.306,.162) };                         // 9 cut sandstone
+// Inside Mount Kolts: the rock of its cliffs, but it has never seen the sun, and the floor of earth
+static const float3 CAVERN[12] = {
+    float3(.026,.021,.017), float3(.054,.043,.031), float3(.098,.077,.051), float3(.158,.123,.078), float3(.238,.187,.117), float3(.350,.282,.180),                           // 0 rock
+    float3(.034,.026,.017), float3(.060,.046,.028), float3(.092,.071,.042), float3(.128,.100,.059), float3(.170,.134,.080), float3(.226,.181,.110) };                         // 1 earth
 // A green hollow by day
 static const float3 MEAD[18] = {
     float3(.050,.034,.025), float3(.096,.064,.041), float3(.162,.110,.067), float3(.246,.172,.104), float3(.340,.250,.152), float3(.455,.350,.222),                           // 0 cliffs
@@ -377,6 +384,7 @@ float3 skin(float3 p, float3 n, float4 st, int kind)
     }
     [branch] if (EARTH && (kind < 2 || kind == 9))
     {
+        [branch] if (MOUNT && kind < 2) { c = CAVERN[kind * 6 + k]; if (kind == 0) { if (fbm(q * .9 + 11, 0) * fbm(q * .12 + 5, 1) > .50) c = lerp(c, float3(.205, .185, .100), .5); c *= lerp(1, .15, smoothstep(0, 1, saturate((p.z - ground - 26) / 62))); } return c * sunk; }
         c = EARTHEN[(kind == 9 ? 12 : kind * 6) + k]; if (kind == 0) { float o = fbm(q * .9 + 11, 0) * fbm(q * .12 + 5, 1); if (o > .44 - .10 * st.y) c = lerp(c, float3(.47, .245, .098), .80); c *= lerp(1, .15, smoothstep(0, 1, saturate((p.z - ground - 22) / 58))); }
         return c * sunk;
     }
@@ -530,7 +538,7 @@ float panes(float3 p)
     return s;
 }
 // what falls in from above is cold, but where the light all around has a colour of its own (a cave where things grow) it is daylight
-float3 sun(float3 c) { return HALL ? float3(1, .86, .66) : FIGHT && !OUT && Moon.w > 0 ? float3(.80, .92, .66) : c; }
+float3 sun(float3 c) { return HALL ? float3(1, .86, .66) : FIGHT && !OUT && Moon.w > 0 ? float3(.80, .92, .66) : MOUNT ? float3(.95, .90, .80) : c; }
 #define PALE float3(.40, .70, 1)
 /// A save point throws a faint light on whatever stands around it.
 float3 circle(float3 p, float3 n)
@@ -565,12 +573,16 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
         float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap)); [branch] if (c > 0) { float s = panes(p + n * .3); [branch] if (s > .01) sum += Moon.w * lerp(lerp(float3(.42, .62, 1), float3(3.1, 2.3, 1.5), SUNNY), float3(.62, .64, .66), MURK) * c * s * body(p, p + Moon.xyz * 160, me); }
     }
     else if (HALL) sum = float3(.034, .030, .032) * (.7 + .3 * n.z) + .032 * saturate(dot(n, normalize(float3(-.35, -.55, .75))));
-    else if (EARTH) sum = float3(.20, .17, .30) * .22 * (.75 + .25 * n.z) + .40 / PI * float3(.52, .48, .92) * saturate(dot(n, normalize(float3(-.45, .55, .70))));
+    else if (EARTH) sum = (MOUNT ? float3(.25, .215, .21) : float3(.20, .17, .30)) * .22 * (.75 + .25 * n.z) + .40 / PI * float3(.52, .48, .92) * saturate(dot(n, normalize(float3(-.45, .55, .70))));
     else if (!OUT) sum = float3(.16, .17, .34) * .22 * (.75 + .25 * n.z) + .42 / PI * float3(.40, .50, 1) * saturate(dot(n, normalize(float3(-.45, .55, .70))));
     else
     {
         float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap));
-        [branch] if (c > 0) { float3 q = mul(MoonVP, float4((EVEN ? AT0 : p) + n * .5, 1)).xyz, q1 = EVEN ? mul(MoonVP, float4(AT1 + n * .5, 1)).xyz : q; float s = 0; [unroll] for (int k = 0; k < 8; k++) { float3 g = k % 2 ? q1 : q; s += MoonS.SampleCmpLevelZero(Cmp, g.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, g.z); } if (RIDE) s = lerp(s, 8, smoothstep(.84, .97, max(abs(q.x), abs(q.y)))) * BARE; else if ((FORGE || DESERT) && any(abs(q.xy) > .998)) s = 8; s = lerp(s, 8, GLADE); if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : RIDE ? float3(1, .80, .56) : DESERT ? lerp(float3(1, .775, .50), float3(1, .80, .68), RUIN) : FORGE ? float3(1, .44, .155) : lerp(lerp(float3(.50, .66, 1), PORT ? float3(1, .87, .68) : float3(1, .78, .58), EVE), float3(1, .94, .86), GLOOM)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
+        [branch] if (c > 0) { float3 q = mul(MoonVP, float4((EVEN ? AT0 : p) + n * .5, 1)).xyz, q1 = EVEN ? mul(MoonVP, float4(AT1 + n * .5, 1)).xyz : q; float s = 0; [unroll] for (int k = 0; k < 8; k++) { float3 g = k % 2 ? q1 : q; s += MoonS.SampleCmpLevelZero(Cmp, g.xy * float2(.5, -.5) + .5 + disk(k, turn) * (wrap > 0 ? 9 : 2.2) / 4096, g.z); } if (RIDE) s = lerp(s, 8, smoothstep(.84, .97, max(abs(q.x), abs(q.y)))) * BARE; else if ((FORGE || DESERT) && any(abs(q.xy) > .998)) s = 8; s = lerp(s, 8, GLADE);
+#ifndef HARBOUR
+            [branch] if (MEADOW) s *= lerp(.34, 1, smoothstep(.36, .53, fbm(float3(p.xy * .0044 + Eye.w * float2(-.021, .012), 7), 2)));      // among the brown cliffs the shadows of clouds drift over the grass, as they do in the game's own picture
+#endif
+            if (s > .01) sum += Moon.w * (FIGHT && Pane[0].x > 0 ? Pane[0].xyz : RIDE ? float3(1, .80, .56) : DESERT ? lerp(float3(1, .775, .50), float3(1, .80, .68), RUIN) : FORGE ? float3(1, .44, .155) : lerp(lerp(float3(.50, .66, 1), PORT ? float3(1, .87, .68) : float3(1, .78, .58), EVE), float3(1, .94, .86), GLOOM)) * c * s / 8 * body(p, p + Moon.xyz * 160, me); }
         [loop] for (int j = 0; j < SKY; j++)
         {
             float e = saturate((dot(n, Sky[j].xyz) + wrap) / (1 + wrap)); if (e <= 0) continue; if (RIDE) { sum += Sky[j].w * lerp(float3(.46, .58, .92), float3(.80, .72, .66), saturate(1.15 - 1.5 * Sky[j].z)) * e * WIDTH; continue; } float3 q = mul(SkyVP[j], float4((EVEN ? AT0 : p) + n * 1.2, 1)).xyz, q1 = EVEN ? mul(SkyVP[j], float4(AT1 + n * 1.2, 1)).xyz : q;
@@ -583,7 +595,7 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     [loop] for (int i = 0; i < (int)Count.x; i++)
     {
         float3 d = Lamp[i].xyz - p; float r2 = dot(d, d), far = FIGHT ? 315 : 190; if (r2 > far * far) continue; float3 l = d / sqrt(r2); float c = saturate((dot(n, l) + wrap) / (1 + wrap)); if (c <= 0) continue;
-        float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; if (OUT && !FIGHT && !FORGE && !DESERT) e /= 1 + e * .85; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? FORGE || HALL ? float3(1, .06, .025) : EARTH ? float3(.56, .78, 1) : float3(.34, .66, 1) : HALL && Live[i].y < .5 ? float3(1, .70, .40) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
+        float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; if (OUT && !FIGHT && !FORGE && !DESERT) e /= 1 + e * .85; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? FORGE || HALL ? float3(1, .06, .025) : MOUNT ? float3(.98, .92, .80) : EARTH ? float3(.56, .78, 1) : float3(.34, .66, 1) : HALL && Live[i].y < .5 ? float3(1, .70, .40) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
     }
     [branch] if (!FIGHT && Save[0].w > 0) sum += circle(p, n);
     [branch] if (!FIGHT && Lens.x > .5) { [loop] for (int g = 0; g < (int)Count.y; g++) if (Look[g].w < -2.5) { float3 to, e = star(g, p, to); if (me >= 0 && Look[g].z < -8.5) { float3 v = Who[g].xyz - p; e *= max(dot(v, v), 90) / max(dot(v, v), 560); } /* whoever stands in a lit doorway does not burn out */ float c = saturate((dot(n, to) + wrap) / (1 + wrap)); if (c * e.b > .002) sum += e * c * body(p, p + to * 40, me); } }
@@ -979,6 +991,13 @@ float4 joined(float4 sp, float2 uv)
         }
     }
 #endif
+#ifndef HARBOUR
+    [branch] if (MEADOW && ShaftB.z > 1) [unroll] for (int m = 0; m < 3; m++)                                                              // near the summit one stands in the clouds: thin banks of them drift past, each at a height of its own
+    {
+        float k = (ShaftB.z - 30 + 42 * m - Eye.z) / min(dir.z, -1e-3); if (k <= 0 || k > t) continue; float2 q = Eye.xy + dir.xy * k; float n = fbm(float3(q.x * .0050 - Eye.w * (.020 + .006 * m) + m * 13.7, q.y * .0105 + Eye.w * .007, m * 5 + Eye.w * .016), 4);
+        c = lerp(c, float3(.50, .545, .64), .40 * smoothstep(.50, .80, n) * smoothstep(0, 46, t - k) * smoothstep(150, 330, k));
+    }
+#endif
     if (OUT) { float k = max(t - Count.z - 20, 0); k *= lerp(1, k * k / (k * k + 108900), EVE); return float4(lerp(lerp(float3(.020, .030, .058), lerp(float3(.150, .195, .300), float3(.34, .27, .29), saturate(.36 - dir.x * 1.5)), EVE), c, exp(-k / lerp(330, 420, EVE))), t); }      // the haze in the valleys; towards the evening sun it is golden.  By day it begins softly, or a gateway close by would look as if it were filled with fog
     c = lerp(HALL ? float3(.0100, .0072, .0062) : float3(.003, .004, .008), c, exp(-max(t - Count.z - (HOME ? 60 : HALL ? 40 : 10), 0) / (HALL ? 330 : 210)));
 #ifndef HARBOUR
@@ -994,8 +1013,8 @@ float4 joined(float4 sp, float2 uv)
     }
 #endif
     [branch] if (HOME) { float beam = beamed(dir, t * .80, t, frac(52.9829189 * frac(dot(sp.xy, float2(.06711056, .00583715))))); return float4(c + lerp(lerp(float3(.42, .64, 1), float3(1.1, .86, .60), SUNNY), float3(.40, .41, .42), MURK) * beam * Moon.w * .00115, t); }
-    float beam = 0, far = min(t, 700); [unroll] for (int j = 0; j < 14; j++) { float3 q = Eye.xyz + dir * (far * .45 + far * .55 * (j + hash(float3(sp.xy, j))) / 14); float3 l; float r2; float k = shaftAt(q, l, r2); [branch] if (k > .001) beam += k * saturate(1 - q.z / 230) * (.7 + .5 * fbm(q * .05 + float3(0, 0, -Eye.w * .12), 1)); }
-    return float4(c + (HALL ? float3(1, .80, .56) : float3(.50, .76, 1)) * beam * far * .55 / 14 * .00075 * (1 - Live[0].w), t);      // where there is nothing to see, t is endless
+    float beam = 0, far = min(t, 700); [unroll] for (int j = 0; j < 14; j++) { float3 q = Eye.xyz + dir * (far * .45 + far * .55 * (j + hash(float3(sp.xy, j))) / 14); float3 l; float r2; float k = shaftAt(q, l, r2); if (MOUNT) k *= saturate((q.z - ShaftB.z + 6) / 12); [branch] if (k > .001) beam += k * saturate(1 - q.z / 230) * (.7 + .5 * fbm(q * .05 + float3(0, 0, -Eye.w * .12), 1)); }
+    return float4(c + (HALL ? float3(1, .80, .56) : MOUNT ? float3(.95, .88, .74) : float3(.50, .76, 1)) * beam * far * .55 / 14 * .00075 * (1 - Live[0].w), t);      // where there is nothing to see, t is endless
 }
 float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {

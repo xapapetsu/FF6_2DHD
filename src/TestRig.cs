@@ -41,7 +41,7 @@ namespace FF6TwoDHD
         float lift, liftNorth, liftTime; int liftFrame = -1; bool liftSet; Vector2 liftAt;   // how high the camera is, following the ground under the player
         int mapId = -1; bool painted, sheetBroken; Transform sheet; UnityEngine.Rendering.CommandBuffer sheetDraw; const int SheetLayer = 23;       // painted: a story scene with one painted picture instead of a map; sheet: what the game colours the whole picture with
         float nextSprites, nextLook, veil, askedAt; Material black; FieldMap fieldMap;       // veil: while a 3D map is being read the scene stays black instead of showing the flat original, then it opens up
-        readonly Crowd crowd = new Crowd(); int lookFrame, setups; (int, Vector3, float, string) setup; (float up, float north) heldHeight; Transform leadRoot; Vector3 leadAt; float leadUp; Vector2 heldAt; float heldTime = -9f; bool leadMine, leadHeld, dark; Vector2 calmAt, fellAt; float calmFocus, fellMiddle, fellTime = -9f; bool calm; readonly Dictionary<int, (float x, float middle)> fallers = new Dictionary<int, (float, float)>();
+        readonly Crowd crowd = new Crowd(); readonly Sheets clouds = new Sheets(); int lookFrame, setups; (int, Vector3, float, string) setup; (float up, float north) heldHeight; Transform leadRoot; Vector3 leadAt; float leadUp; Vector2 heldAt; float heldTime = -9f; bool leadMine, leadHeld, dark; Vector2 calmAt, fellAt; float calmFocus, fellMiddle, fellTime = -9f; bool calm; readonly Dictionary<int, (float x, float middle)> fallers = new Dictionary<int, (float, float)>();
         readonly List<Pose> posed = new List<Pose>();
         readonly List<(Transform t, Vector3 p, bool shadow, Transform root, SpriteRenderer r)> placing = new List<(Transform, Vector3, bool, Transform, SpriteRenderer)>();
         readonly HashSet<int> ids = new HashSet<int>();
@@ -266,7 +266,7 @@ namespace FF6TwoDHD
             if (world != null) { world.Castle?.Leave(); try { world.Loading.Wait(); } catch { } fx?.DropWorld(); world = null; }
             if (stage != null) { stage.Drop(fx); stage = null; }
             if (march != null) { march.Drop(fx); march = null; marched = false; }
-            fallers.Clear(); fellTime = -9f; calm = false; crowd.Forget(); Steps.Forget();
+            fallers.Clear(); fellTime = -9f; calm = false; crowd.Forget(); Steps.Forget(); clouds.Forget();
         }
 
         /// <summary>The game draws each kind of smoke with a small camera of its own, one point to a map pixel. More points make it soft instead of blocky.</summary>
@@ -439,7 +439,7 @@ namespace FF6TwoDHD
                 cam.transparencySortAxis = land ? fwd : new Vector3(0, 0, 1);
                 if (land)
                 {
-                    cam.cullingMask &= ~((1 << GameMapLayer) | (1 << UpperMapLayer) | (1 << CeilingLayer));     // all flat layers, or see-through ones would float in the air
+                    if (own) clouds.Hide(); cam.cullingMask &= ~((1 << GameMapLayer) | (1 << UpperMapLayer) | (1 << CeilingLayer));     // all flat layers, or see-through ones would float in the air
                     if (main)
                     {
                         fxNear = dist * 0.2f; fxFar = depth; fxFocus = dist;
@@ -632,7 +632,7 @@ namespace FF6TwoDHD
             if (staged && cam.name == "CameraTileMap") { staged = false; stage?.After(cam); Veil(cam); }
             int id = cam.GetInstanceID(); bool far = cam.name == March.Eye;
             if (!saved.TryGetValue(id, out var s)) { if (far) { overworld.Lift(); if (overworld.On) Veil(cam); } return; }
-            saved.Remove(id);
+            saved.Remove(id); clouds.Show();
             cam.ResetWorldToCameraMatrix(); cam.ResetProjectionMatrix();
             cam.transparencySortMode = s.sort; cam.transparencySortAxis = s.axis; cam.cullingMask = s.mask;
             if (!far && cam.name != "CameraTileMap") return; if (!s.terrain) { Veil(cam); return; }

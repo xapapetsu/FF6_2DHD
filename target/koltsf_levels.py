@@ -1,0 +1,4 @@
+"""The last shelter inside Mount Kolts (Map_30041_6, map 340), see kolts_ground.py.  Two ways into the open, a crack far above through which day falls onto the place where one can rest, and what is left of somebody's fire."""
+from kolts_ground import *
+globals().update(room('Map_30041_6', 50, 7, 14, 12, [0.], days={'bridge': (53.5, 13., 27, 41, 42), 'bowl': (60.5, 13., 27, 41, 42)}, ledges=[(56, 12.9, 56, 14, 5., 9.), (56, 14, 57.1, 14, 4., 8.), (58.1, 14, 59, 14, 4., 8.), (59, 12.9, 59, 14, 5., 9.)], nook=[(53.1, 15.7, 56.2, 17.5, 0), (55.2, 11.4, 59., 13.2, 0)], seen=[], lighter=[(51, 8, 56, 13, 48), (55, 7, 59, 11, 54), (58, 8, 63, 13, 48)], beam=(56.4, 6.5, 330, 57.5, 12.6, 0., 7.5), smoke=[(57, 12)],
+    lights=[('camp', 54.75, 16.55, -1.9e4)], spikes=[(55.6, 11.7, 3, 26), (59., 11.9, 2, 20), (52.6, 15.6, 2, 16), (61.6, 15.3, 3, 20), (60.2, 17.2, 2, 14)], cast=[('terra_front', 57, 14), ('locke_up', 54, 14), ('terra_up', 59, 15), ('locke_front', 57, 16)]))

@@ -4,12 +4,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from mine_kit im
 part = sys.argv[sys.argv.index('--')+2]
 
 # ---- timber
-def stairs(c, a, b, zt, zb):                                                                                       # worn treads between two side boards, a hand rail where nobody can step off
+def stairs(c, a, b, zt, zb, foot=COBBLE):                                                                                       # worn treads between two side boards, a hand rail where nobody can step off
     x = X(c)+8; n = round((zt-zb)/3.2); d = (b-a)/n; zz = lambda y: ramp(y, a, zt, b, zb); rise = (zt-zb)/n
     for j in range(n):
         y = b-(j+.5)*d; z = zz(y); q = R.uniform(-.25, .25); y0, y1 = max(y-d/2-.1, a+.6), y+d/2-.6; boxes(P(x+q, (y0+y1)/2, z-.62), I3, (7.3, (y1-y0)/2, .6), WOOD, .18, R.uniform(.55, .8)); boxes(P(x+q*.5, y+d/2-.25, z-.66+R.uniform(-.06, .04)), I3, (7.35, .78, .70), WOOD, .3, R.uniform(.82, .96)); boxes(P(x+R.uniform(-.5, .5), y+d/2+.42, z-.42), I3, (R.uniform(4.6, 6.2), .2, .34), PLASTER, .12, R.uniform(.1, .5)); boxes(P(x, y+d/2-.75, z-rise/2-1.05), I3, (7.2, .3, rise/2+.1), WOOD, .08, .02)
     for sx in (-1, 1): beam(P(x+sx*7.9, b-1.2, zz(b-1.2)-1.8), P(x+sx*7.9, a+1.4, zz(a+1.4)-1.8), 1.1, 5.2, tone=.3)
-    boxes(P(x, b+.9, zb-.35), I3, (8, 1.8, .95), COBBLE, .35, .7); boxes(P(x, a-.6, zt-.5), I3, (8, 1.5, .8), WOOD, .3, .6)
+    boxes(P(x, b+.9, zb-.35), I3, (8, 1.8, .95), foot, .35, .7); boxes(P(x, a-.6, zt-.5), I3, (8, 1.5, .8), WOOD, .3, .6)
     for sx in (-1, 1):                                                                                             # not beside a tile somebody can stand on
         y0, y1 = a+5, b-3
         for r in range(int(a//16)-1, int(b//16)+2):
@@ -37,7 +37,7 @@ def bridge(x0, y0, x1, y1, how, za, zb, gaps=()):                               
         G.name(was)
     n = max(2, round(L/20)); ts = np.linspace(2.6, L-2.6, n+1)
     for s in (-1, 1):
-        ok = [not any(a < t < b and s == g for a, b, g in gaps) for t in ts]; pts = sorted([t for t, o in zip(ts, ok) if o]+[e for a, b, g in gaps if g == s for e in (a, b)])
+        ok = [not any(a < t < b and s == g for a, b, g in gaps) for t in ts]; pts = sorted([t for t, o in zip(ts, ok) if o]+[e for a, b, g in gaps if g == s for e in (a, b) if -50 < e < L+50])
         for t in pts: beam(Q(t, s*10.2, -4.6), Q(t, s*10.6, 14.8), 1.7, 1.7, up=d, tone=.5); [boxes(Q(t, s*10.6, h), np.stack([w, d, up]), (1.1, 1.1, .5), PLASTER, .2, .35) for h in (13.2, 7.2)]
         for a, b in zip(pts, pts[1:]):
             if any(g == s and a <= u+.01 and b >= v-.01 for u, v, g in gaps): continue
@@ -54,15 +54,27 @@ def way_out(c, r, z, lamp=0.):                                                  
     if lamp: hang(P(x-19.5, y+8.6, z+26.4), lamp, 4.6); beam(P(x-19.5, y+2, z+34.8), P(x-19.5, y+10.2, z+34.6), 1.6, 1.6, tone=.5)
 # ---- broken stones: the same tall blocks as in the moogles' cave, and flat ones for the floor
 def spread(step):
-    gx, gy = np.meshgrid(np.arange(-90, COLS*16+90, step), np.arange(-90, ROWS*16+90, step*.88)); gx = gx+(np.arange(gx.shape[0]) % 2)[:, None]*step/2; return (gx+R.uniform(-.3, .3, gx.shape)*step).ravel(), (gy+R.uniform(-.3, .3, gy.shape)*step).ravel()
+    gx, gy = np.meshgrid(np.arange(-90, COLS*16+90, step), np.arange(-90, ROWS*16+90+globals().get('FRONT', 0), step*.88)); gx = gx+(np.arange(gx.shape[0]) % 2)[:, None]*step/2; return (gx+R.uniform(-.3, .3, gx.shape)*step).ravel(), (gy+R.uniform(-.3, .3, gy.shape)*step).ravel()
+def over_ways(u, v): return np.any([(np.abs(u-X(c)-8) < 27) & (v > y) & (v < y+218) for c, y, *_ in OUTS.values()]+[np.zeros(u.shape, bool)], axis=0)      # over a way out towards us the rock is built with it
+def steep(u, v, z, keep):                                                                                            # no curtain of earth hanging down beside the steps, where the ground jumps from one height to the other
+    w = np.stack([z[:-1, :-1], z[1:, :-1], z[:-1, 1:], z[1:, 1:]]); w = np.ptp(w, axis=0) > 5
+    for c, a, b, zt, zb in STAIRS:
+        o, y = np.abs(u[:-1, :-1]+1-X(c)-8), v[:-1, :-1]; keep = keep & ~(w & (o < 11) & (y > a-3) & (y < b+5)) & ~((o < 10.5) & (y > a+1) & (y < b+5) & (np.maximum.reduce([z[:-1, :-1], z[1:, :-1], z[:-1, 1:], z[1:, 1:]]) > np.interp(y, [a, b], [zt, zb])+2.5))
+    return keep
+def earth(u, v, z, keep):                                                                                           # trodden earth instead of slabs: uneven, darker and lighter in patches
+    keep = steep(u, v, z, keep); z = z-.15+1.1*(fbm(u*.07, v*.07, 400)-.5)+.5*(fbm(u*.3, v*.3, 404)-.5); q = np.stack([u-OX, OY-v, z], 2); a, b, c, d = q[:-1, :-1], q[:-1, 1:], q[1:, 1:], q[1:, :-1]; t = np.concatenate([np.stack([a, c, b], 2)[keep], np.stack([a, d, c], 2)[keep]]); m = t.mean(1); G.add(t, COBBLE, np.column_stack([np.clip(.5+1.5*(fbm(m[:, 0]*.05+50, m[:, 1]*.05+50, 410)-.5), 0, 1), np.zeros(len(t)), np.full(len(t), .5)]))
 def floor():
     G.name('floor'); FLAT = [slab(q) for q in (.35, .45, .6) for _ in range(12)]; p = Pile(); x, y = spread(4.7); ok = at('land', x, y).astype(bool) | (at('inrock', x, y) < 4) & ~at('under', x, y).astype(bool) & (at('offdeep', x, y) > 6); x, y = x[ok], y[ok]
+    EARTHY_ = globals().get('EARTHY')
+    if EARTHY_:                                                                                                      # rock behind the rock, so that no gap between two stones opens into nothing
+        u, v = np.meshgrid(np.arange(-88, COLS*16+88, 4), np.arange(-88, ROWS*16+88+globals().get('FRONT', 0), 4)); k = at('inrock', u, v) > 5; k = k[:-1, :-1] & k[1:, :-1] & k[:-1, 1:] & k[1:, 1:] & (at('far', u, v)[1:, 1:] < 130) & ~over_ways(u, v)[1:, 1:]; q = np.stack([u-OX, OY-v, at('low', u, v)-4.], 2); G.name('bottom'); sheet(q[:, ::-1], STONE, k[:, ::-1], .2); G.name('floor')
     for a, b, z, u in zip(x, y, at('ground', x, y), at('offunder', x, y)):
+        if EARTHY_ and R.random() > .07: continue                                                                    # only here and there a flat stone
         r = min(R.uniform(2.7, 3.8), u/1.12)
         if r < 1.1: continue
         t, k, s = FLAT[R.integers(0, len(FLAT))]; p.put((t, k, s), P(a, b, z+R.uniform(-.35, .22)-r*.42), r, .05, COBBLE); q = p.t[-1]; q[..., 2] = np.minimum(q[..., 2], z+.42); p.s[-1][:, 0] = R.random()
     for t, k, s in zip(p.t, p.k, p.s): c = t.mean((0, 1)); G.part = 5*int(in_hole(c[0]+OX, OY-c[1])); G.add(t, k, s); G.part = 0
-    xs, ys = np.arange(-80, COLS*16+80, 4), np.arange(-80, ROWS*16+80, 4); u, v = np.meshgrid(xs, ys); k = at('land', u, v).astype(bool) | (at('inrock', u, v) < SKIRT) & ~at('under', u, v).astype(bool) & (at('offdeep', u, v) > 6); k = k[:-1, :-1] & k[1:, :-1] & k[:-1, 1:] & k[1:, 1:]; h_ = in_hole(u, v); h_ = h_[:-1, :-1] | h_[1:, :-1] | h_[:-1, 1:] | h_[1:, 1:]; q = np.stack([u-OX, OY-v, at('ground', u, v)-1.15], 2); sheet(q, COBBLE, k & ~h_, .1); G.part = 5; sheet(q, COBBLE, k & h_, .1); G.part = 0; pit(FLAT); k = at('offdeep', u, v) < 20; k = k[:-1, :-1] & k[1:, :-1] & k[:-1, 1:] & k[1:, 1:]; G.name('bottom'); sheet(np.stack([u-OX, OY-v, 0*u+BOTTOM], 2), STONE, k, .1); print('floor stones', len(p.t))
+    xs, ys = [np.arange(-80, n*16+80, 2 if EARTHY_ else 4) for n in (COLS, ROWS)]; u, v = np.meshgrid(xs, ys); k = at('land', u, v).astype(bool) | (at('inrock', u, v) < SKIRT) & ~at('under', u, v).astype(bool) & (at('offdeep', u, v) > 6); k = k[:-1, :-1] & k[1:, :-1] & k[:-1, 1:] & k[1:, 1:]; h_ = in_hole(u, v); h_ = h_[:-1, :-1] | h_[1:, :-1] | h_[:-1, 1:] | h_[1:, 1:]; q = np.stack([u-OX, OY-v, at('ground', u, v)-1.15], 2); earth(u, v, at('ground', u, v)-.16*np.clip(at('inrock', u, v), 0, 9)**1.6*(at('offdeep', u, v) < 9), k | (lambda w: w[:-1, :-1] & w[1:, :-1] & w[:-1, 1:] & w[1:, 1:])((at('inrock', u, v) < 6.5) & ~at('under', u, v).astype(bool))) if EARTHY_ else sheet(q, COBBLE, k & ~h_, .1); G.part = 5; sheet(q, COBBLE, k & h_, .1); G.part = 0; pit(FLAT); k = at('offdeep', u, v) < 20; k = k[:-1, :-1] & k[1:, :-1] & k[:-1, 1:] & k[1:, 1:]; G.name('bottom'); sheet(np.stack([u-OX, OY-v, 0*u+BOTTOM], 2), STONE, k, .1); print('floor stones', len(p.t))
 
 # ---- who stands where, as boxes on the right height
 SET = {(c, r) for c, r, *_ in json.load(open(out+'/lanes.json'))}; KIND = {q: lane(*q) for q in SET}; LOW, TOP_, SLOPE = 1.15, 28.5, math.tan(math.radians(16)); BOX = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (1, 5, 7, 3), (0, 2, 6, 4)]
@@ -168,6 +180,8 @@ def rocks():
         print('REVEAL lowered', len(low), 'still hiding', len(n))
         clock('round'); 
         if not low and not left: break
+    if globals().get('EARTHY'):                                                                                      # what has sunk into a passage there would stand in its light
+        for t in BIG.t: v = t.reshape(-1, 3); t[..., 2] -= 900*bool(v[:, 2].max() > -300 and blocked(v[:, 0]+OX, OY-v[:, 1], v[:, 2]).any())
     G.name('rocks')
     for t, k, s in zip(BIG.t, BIG.k, BIG.s):
         if t[..., 2].max() > -300: G.add(t, k, s)
@@ -212,7 +226,7 @@ def join(what):
         f.write(b'F6W1'+struct.pack('<4i', len(rec), len(lamps), COLS*16, ROWS*16)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, COLD, CLEAR, 1-getattr(parts, 'RIME', 1))); [f.write(struct.pack('<4f', *p, w)) for p, w in lamps]; f.write(struct.pack('<8f', *SHAFT)); f.write(rec.tobytes())
     json.dump([(q, c-COL, r, fl, round(float(lane(c, r)[1](r*16+8)), 2)) for q, c, r, fl in CAST], open(out+'/cast.json', 'w')); print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {k: int((own == i).sum()) for i, k in enumerate(names)})
 
-parts = importlib.import_module(MINE+'_parts'); parts.know(globals()); things, pit, blocked, door_stones, SOLID, TRACK, MATES, MOVES, CAST, SHAFT, COLD, CLEAR = [getattr(parts, n) for n in ('things', 'pit', 'blocked', 'door_stones', 'SOLID', 'TRACK', 'MATES', 'MOVES', 'CAST', 'SHAFT', 'COLD', 'CLEAR')]      # what is different in every mine
+parts = importlib.import_module(globals().get('BUILT_BY', MINE)+'_parts'); parts.know(globals()); things, pit, blocked, door_stones, SOLID, TRACK, MATES, MOVES, CAST, SHAFT, COLD, CLEAR = [getattr(parts, n) for n in ('things', 'pit', 'blocked', 'door_stones', 'SOLID', 'TRACK', 'MATES', 'MOVES', 'CAST', 'SHAFT', 'COLD', 'CLEAR')]      # what is different in every mine
 SMOOTH, EASY = getattr(parts, 'SMOOTH', set()), getattr(parts, 'EASY', set())       # only where there is ice
 reseed({'things': 1, 'floor': 2, 'rocks': 3}.get(part, 0))
 if part in ('write', 'ways', 'cuts', 'sight'): join(part)

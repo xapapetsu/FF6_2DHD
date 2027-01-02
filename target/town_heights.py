@@ -10,11 +10,12 @@ for u in (False, True):
             at = [y*16+j+.5 for j in range(16)]
             if (x, y, u) in S: z = own(x, y, u, at)
             elif (x, y, not u) in S: z = own(x, y, not u, at)                 # only the other level exists here
+            elif (x, y) in getattr(L, 'LEAPS', ()): z = [L.LEAPS[x, y]]*16      # nobody walks here, but in a scene somebody jumps across it
             else:                                                             # nobody walks here: go by the nearest tile somebody can walk on, and rather on the same level
                 a, b, c = P[np.argmin((P[:, 0]-x)**2+(P[:, 1]-y)**2+.5*(P[:, 2] != u))]; z = own(int(a), int(b), bool(c), [min(max(v, b*16+.5), b*16+15.5) for v in at])
             out[int(u), x, y*16:y*16+16] = z if not hasattr(L, 'people') else [L.people(x, v, h) for v, h in zip(at, z)]      # a place may let people sink where the ground is hidden from the camera
 assert np.abs(out).max() < 300
 with open(dst, 'wb') as f: f.write(b'F6H1'+struct.pack('<2i', W, H)); f.write(np.round(out*100).astype('<i2').tobytes())
 if hasattr(L, 'SWAPS'):                                                       # which of the game's own drawings give way to a 3D piece, see src/Parts.cs
-    with open(os.path.splitext(dst)[0]+'.parts', 'w', newline='\n') as f: f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); [f.write(q+'\n') for q in (L.SWAPS() if callable(L.SWAPS) else L.SWAPS)]
+    with open(os.path.splitext(dst)[0]+'.parts', 'w', newline='\n') as f: f.write('# what  x y (place on the original map)  part shown before  part shown after\n'); hasattr(L, 'FROM') and f.write('from %d %d      # the first tile of the sheet that the game uses\n' % L.FROM); [f.write(q+'\n') for q in (L.SWAPS() if callable(L.SWAPS) else L.SWAPS)]
 print('heights', dst, os.path.getsize(dst), 'bytes, from %.1f to %.1f'%(out.min(), out.max()))

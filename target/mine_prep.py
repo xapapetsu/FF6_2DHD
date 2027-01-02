@@ -2,8 +2,9 @@
 import cv2, glob, json, numpy as np, os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))+'/../tools'); import mapdata
 from mine_place import *
-src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); PAD = 100; W, H = COLS*16, ROWS*16; m = mapdata.Map(MAP); ROW = globals().get('ROW', 0); col = np.array(m.col['GroundCollision']).reshape(m.h, m.w)[ROW:]      # ROW: the first row the game shows
+src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); FRONT = globals().get('FRONT', 0); PAD = 100+FRONT; W, H = COLS*16, ROWS*16; m = mapdata.Map(MAP); ROW = globals().get('ROW', 0); col = np.array(m.col['GroundCollision']).reshape(m.h, m.w)[ROW:]      # ROW: the first row the game shows
 if 'BELOW' in globals(): col = np.where(np.array(m.col['UpperCollision']).reshape(m.h, m.w)[ROW:] != 1, 0, col)      # a cave with two storeys
+col = np.pad(col, ((0, max(ROWS-len(col), 0)), (0, 0)), constant_values=1)                                       # beyond the map there is rock
 walk = sorted((x, y) for y in range(ROWS) for x in range(COL, COL+COLS) if col[y, x] != 1 and (x, y) not in SHUT); kinds = {q: lane(*q) for q in walk}; shape = (H+2*PAD, W+2*PAD); yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(np.float32)-PAD
 box = lambda a, x0, y0, x1, y1: a[max(int(round(y0))+PAD, 0):int(round(y1))+PAD, max(int(round(x0))+PAD, 0):int(round(x1))+PAD]
 dist = lambda q: cv2.distanceTransform((~q).astype(np.uint8), cv2.DIST_L2, 5) if q.any() else np.full(q.shape, 1e4, np.float32)
@@ -13,24 +14,25 @@ def value(x, y, seed):
 X64, Y64 = xx.astype(np.float64), yy.astype(np.float64); fbm = lambda k, s, n=3: (sum(value(X64*k*2**i, Y64*k*2**i, s+i)*.5**i for i in range(n))/sum(.5**i for i in range(n))).astype(np.float32)
 
 # ---- the floor: every place the game lets somebody walk, the floor of the original picture beside it, and an uneven edge that never comes closer than half a person
-pic = np.array([np.frombuffer(bytes(r), np.uint8).reshape(-1, 4) for r in m.draw(['BottomLayer', 'GroundLayer'])])[ROW*16:ROW*16+H, COL*16:COL*16+W, :3].astype(np.float32); soft = cv2.GaussianBlur(pic, (0, 0), 2.2); r, g, b = [soft[..., k] for k in range(3)]
+pic = np.array([np.frombuffer(bytes(r), np.uint8).reshape(-1, 4) for r in m.draw(['BottomLayer', 'GroundLayer'])])[ROW*16:ROW*16+H, COL*16:COL*16+W, :3].astype(np.float32); pic = np.pad(pic, ((0, H-len(pic)), (0, 0), (0, 0))); soft = cv2.GaussianBlur(pic, (0, 0), 2.2); r, g, b = [soft[..., k] for k in range(3)]
 blue = floor_like(r, g, b) if 'floor_like' in globals() else (b > 46) & (b-r > 16) & (g-r > 2); n, lab, st, _ = cv2.connectedComponentsWithStats(blue.astype(np.uint8), connectivity=4); tiles = np.zeros((H, W), bool)
 for c, r_ in walk:
     if isinstance(kinds[c, r_][0], int): tiles[r_*16:r_*16+16, int(X(c)):int(X(c))+16] = True
 floor = np.isin(lab, [i for i in np.unique(lab[tiles]) if i]) & blue; near_ = dist(tiles) < 20; floor = np.pad((floor & near_) | tiles, PAD)
 for *q, k in NOOK: box(floor, *q)[:] = True
-S_ = set(walk); way = np.ones(shape, np.uint8)
+S_ = set(walk); way = np.ones(shape, np.uint8); solid_ = way.copy()                    # solid_: the same lines, but only where one walks on the ground
 for c, r_ in walk:
     for a, b_ in ((0, 0), (1, 0), (0, 1)):
         o = (c+a, r_+b_)
         if o in S_ and abs(kinds[c, r_][1](Y(r_)+(16 if b_ else 8))-kinds[o][1](Y(r_)+(16 if b_ else 8))) < 6: cv2.line(way, (int(X(c))+8+PAD, r_*16+8+PAD), (int(X(o[0]))+8+PAD, o[1]*16+8+PAD), 0, 1)
-way = cv2.distanceTransform(way, cv2.DIST_L2, 5); sd = cv2.GaussianBlur((dist(~floor)-dist(floor)).astype(np.float32), (0, 0), 4.5); land = (sd > -1.5+5*(fbm(.07, 5)-.5)) | (way < 11.2)
+        if o in S_ and isinstance(kinds[c, r_][0], int) and isinstance(kinds[o][0], int): cv2.line(solid_, (int(X(c))+8+PAD, r_*16+8+PAD), (int(X(o[0]))+8+PAD, o[1]*16+8+PAD), 0, 1)
+way = cv2.distanceTransform(way, cv2.DIST_L2, 5); sd = cv2.GaussianBlur((dist(~floor)-dist(floor)).astype(np.float32), (0, 0), 4.5); land = (sd > -1.5+5*(fbm(.07, 5)-.5)) | ((cv2.distanceTransform(solid_, cv2.DIST_L2, 5) if 'EARTHY' in globals() else way) < 11.2)
 
 # ---- stairs, bridges and the steps out are built, there is no ground
 under, cap, need = np.zeros(shape, bool), np.full(shape, 999, np.float32), np.full(shape, 999, np.float32)
 for c, a, b, zt, zb in STAIRS:
     for y in range(int(a), int(b)): q = box(cap, X(c)-2.5, y, X(c)+18.5, y+1); q[:] = np.minimum(q, ramp(y, a, zt, b, zb)-6.5)
-    box(under, X(c)-2.5, a+.6, X(c)+18.5, b-.6)[:] = True
+    w = .8 if 'EARTHY' in globals() else 2.5; box(under, X(c)-w, a+.6, X(c)+16+w, b-.6)[:] = True
 for x0, y0, x1, y1, how, za, zb in BRIDGES:
     e = 3; u = (x0, y0-e, x1, y1+e) if how == 'x' else (x0-e, y0, x1+e, y1)
     for y in range(int(u[1]), int(u[3])): q = box(cap, u[0], y, u[2], y+1); q[:] = np.minimum(q, (za if how == 'x' else ramp(y, y0, za, y1, zb))-9)
@@ -55,7 +57,7 @@ for c, r_ in CHESTS: q = box(need, X(c)-2, Y(r_)+4, X(c)+18, Y(r_)+16); q[:] = n
 for x0, y0, x1, y1, k in SEEN: q = box(need, x0, y0, x1, y1); q[:] = np.minimum(q, box(zs[k], x0, y0, x1, y1))
 room = need.copy()
 for y in range(1, shape[0]): room[y] = np.minimum(room[y], room[y-1]+np.float32(.74))
-seen = need < 900; far = dist(seen)
+seen = need < 900; far = dist(seen) if not FRONT else np.minimum(dist(seen), dist(np.roll(seen, FRONT, 0)))      # FRONT: so much farther the rock reaches towards us, because its end would be in the picture
 
 # ---- the rock: walls in broken courses, low in front of people, falling away into the deep
 deep = np.zeros(shape, np.uint8); [cv2.fillPoly(deep, [np.array([(X(a)+PAD, Y(b_)+PAD) for a, b_ in q], np.int32)], 1) for q in DEEP]; deep = cv2.GaussianBlur(deep.astype(np.float32), (0, 0), 5)+.7*(fbm(.05, 40)-.5) > .5
