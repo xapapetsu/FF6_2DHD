@@ -19,7 +19,7 @@ def wainscot(f, spans, v=3.2, h=9.6):                                           
         if b-a < 3: continue
         n = max(1, round((b-a)/4.4)); f.box(a, b, v, v+1.5, -.6, 1.5, WOOD, .25, .3); f.box(a, b, v+h-3.2, v+h-.9, -.6, 1.6, WOOD, .25, .5); f.box(a-.1, b+.1, v+h-.9, v+h, -.6, 2., WOOD, .25, .85)
         for i in range(n): p, q = a+(b-a)*i/n, a+(b-a)*(i+1)/n; f.box(p+.07, q-.07, v+1.3, v+h-3., -.6, 1.1, WOOD, .18, R.uniform(.1, .5)); f.box((p+q)/2-.45, (p+q)/2+.45, v+h-2.5, v+h-1.6, 1.4, 1.95, STEEL, .2, .5)
-def framed_wall(f, H=TOP, holes=(), foot=12.8, step=17., rail=.50, braces=(1, 1), posts=True, top=True):      # holes: (from, to, bottom, top) of doors and windows
+def framed_wall(f, H=TOP, holes=(), foot=12.8, step=17., rail=.50, braces=(1, 1), posts=True, top=True, field=None):      # holes: (from, to, bottom, top) of doors and windows
     L = f.len; cut = [q for q in holes if q[2] < foot+3]; lo, hi = foot, H-6.; mid = lo+(hi-lo)*rail
     clear = [(0., L)]
     for a, b, _, _ in cut: clear = [p for s in clear for p in ((s[0], min(s[1], a)), (max(s[0], b), s[1])) if p[1]-p[0] > .6]
@@ -36,7 +36,7 @@ def framed_wall(f, H=TOP, holes=(), foot=12.8, step=17., rail=.50, braces=(1, 1)
         for h in q:
             spans = [p for s in spans for p in ((s[0], min(s[1], h[2])), (max(s[0], h[3]), s[1])) if p[1]-p[0] > .6]; f.box(a+1, b-1, h[3], h[3]+2.6, -3, 1.9, WOOD, .3, .5)
             if h[2] > foot+3: f.box(a+1, b-1, h[2]-2.4, h[2], -3, 1.5, WOOD, .3, .4)
-        for s0, s1 in spans: boxes(f.p((a+b)/2, (s0+s1)/2, -1.2), f.ax, ((b-a)/2-.9, (s1-s0)/2+.3, 1.2), LIME, .1, R.uniform(.3, .75))
+        for s0, s1 in spans: boxes(f.p((a+b)/2, (s0+s1)/2, -1.2), f.ax, ((b-a)/2-.9, (s1-s0)/2+.3, 1.2), LIME, .1, R.uniform(.3, .75)) if field is None else courses(f, s0-.2, s1+.2, span=lambda v: (a+.6, b-.6), thick=2.4, w=.6, kind=field, h=4.3, wide=(5.5, 9.5), bevel=.4, spread=.5)      # field: stones between the timber instead of plaster
         if q or b-a < 6: continue
         if rail: f.box(a+1.3, b-1.3, mid-1.2, mid+1.2, -.8, 1.3, WOOD, .28, R.uniform(.2, .6))
         end = -1 if i <= 1 and braces[0] and us and a < step else 1 if i >= n-2 and braces[1] and us and b > L-step else 0
@@ -90,7 +90,7 @@ def planks(x0, y0, x1, y1, z, wide=4.8, tone=(.35, .85)):                       
             N += [P(u, y, z) for u in (x+1.3, e-1.3) for y in (j*wide+1.2, j*wide+wide-1.2) if x0+.5 < u < x1-.5 and y0+.5 < y < y1-.5]; x = e
     boxes(np.array(C), I3, np.array(H), WOOD, .2, np.array(T)); q = [P(x0, y0, z-.5), P(x1, y0, z-.5), P(x1, y1, z-.5), P(x0, y1, z-.5)]; G.add(np.array([[q[0], q[2], q[1]], [q[0], q[3], q[2]]]), IRON, (0, 0, .5))
     if N: boxes(np.array(N), I3, (.26, .26, .05), IRON, .02, .5)
-STONES = {'slab': ((SLAB, .72), (SAND, .18), (STONE, .10)), 'cellar': ((SLAB, .62), (STONE, .30), (SAND, .08)), 'prison': ((STONE, .66), (SLAB, .34)), 'yard': ((SAND, .55), (SLAB, .45))}
+STONES = {'slab': ((SLAB, .72), (SAND, .18), (STONE, .10)), 'dark': ((SLAB, .84), (STONE, .16)), 'cellar': ((SLAB, .62), (STONE, .30), (SAND, .08)), 'prison': ((STONE, .66), (SLAB, .34)), 'yard': ((SAND, .55), (SLAB, .45))}
 def paved(rects, z, kind='oak'): G.name('floor'); [planks(*q, z) if kind == 'oak' else flags(*q, z, STONES[kind]) for q in rects]
 def front(pts, z, low=3.2, deep=5., plank=True): (sill(pts, z, low, deep) if plank else [band(Face(P(*b, z), P(*a, z)), -2.4, low, -deep, 0, STONE, 12) for a, b in zip(pts, pts[1:])])
 def floors(rects, z=0., gaps=(), kind='oak', low=3.2, deep=5., plank=True, skip=()):                                 # gaps: from x to x, for ways out and stairs.  skip: (from x, to x) whose front edge is left open
@@ -225,11 +225,6 @@ def bale(x, y, z=0., w=13., d=9., h=8., turn=0.):                               
 def wattle(x0, x1, y, z=0., h=11., deep=0.):                                                                               # a low woven fence of willow
     n = max(2, round((x1-x0)/5.5)); xs = np.linspace(x0+.8, x1-.8, n+1); [limb(P(x, y, z), P(x+R.uniform(-.3, .3), y, z+h+R.uniform(.4, 2.2)), .75, .6, WOOD, 8, R.uniform(.3, .6)) for x in xs]; k = round(h/1.25)
     for j in range(k): t = np.linspace(x0, x1, (n+1)*5); q = [P(x, y+1.05*math.cos((x-xs[0])/(xs[1]-xs[0])*math.pi+(math.pi if j % 2 else 0)), z+.8+j*1.25) for x in t]; tone = R.uniform(.35, .9); [beam(a, b, .62, 1.05, WOOD, tone=tone, bevel=.15) for a, b in zip(q, q[1:])]
-def still(x, y, z=0., back=10., warm=-7e3, side_=1):                                                                        # a copper still: a round kettle on a brick hearth, its swan's neck runs over to a cask
-    G.name('still'); q = lambda u, v, h: P(x, y, z)+np.array((u, v, h)); courses(north(x-6.6, x+6.6, y+5.6, z), 0, 6.4, holes=[(4.4, 8.8, 0, 4.4)], thick=10.5, h=2.1, wide=(3.6, 5.4), kind=BRICK, bevel=.2, back=False); boxes(q(0, 0, 3.1), I3, (6., 4.6, 3.), IRON, .1, 0); boxes(q(0, 0, 6.6), I3, (6.9, 5.8, .6), SAND, .3, .6)
-    boxes(np.array([q(R.uniform(-1.8, 1.8), -5.2+R.uniform(-.2, .4), R.uniform(.4, 1.4)) for _ in range(12)]), turned(.4), (.6, .5, .5), GLASS, .15); glow(.30, .05, 1.)
-    lathe(q(0, 0, 7.2), [(0, 0), (4.6, 0), (5.3, 1.2), (5.5, 4.), (5., 6.6), (3.6, 8.4), (2., 9.4), (1.7, 11.), (2.3, 11.6), (2.5, 13.), (1.9, 14.4), (0, 14.8)], BRASS, 24, tone=.62); [lathe(q(0, 0, 7.2+h), [(r, 0), (r+.35, .1), (r+.35, .8), (r, .9)], BRASS, 24, tone=.95) for h, r in ((2.6, 5.35), (9.4, 1.9))]
-    s = side_; G.name('pipes'); tube([q(0, 0, 21.4), q(s*.8, 0, 24.2), q(s*3.4, .4, 25.2), q(s*6.4, 1.2, 23.6), q(s*8.6, 2., 18.6), q(s*9.4, 2.4, 12.6)], .8, BRASS, .7, 10, (.3, .8)); warm and lamps.append((q(0, -9.5, 5.5), warm))
 def workclock(x, y, z=0., s=.62):                                                                                            # a table clock with its works laid open
     a = At(x, y, z); a.box(-4.2*s, 4.2*s, -2.6*s, 2.6*s, 0, 1.8*s, WOOD, .3, .6); a.box(-3.4*s, 3.4*s, -1.9*s, 1.9*s, 1.8*s, 11*s, WOOD, .3, .45); lathe(a.p(0, -1.9*s, 7.4*s), [(2.6*s, 0), (3.2*s, 0), (3.2*s, .7*s), (2.6*s, .8*s)], BRASS, 20, (0, -1, 0), .8); lathe(a.p(0, -1.9*s, 7.4*s), [(2.6*s, .4*s), (0, .4*s)], LINEN, 20, (0, -1, 0), .8); a.bar((0, -2.5*s, 7.4*s), (0, -2.5*s, 9.5*s), .3, .2, IRON); a.bar((0, -2.5*s, 7.4*s), (1.4*s, -2.5*s, 6.6*s), .3, .2, IRON); [a.bar((-3.6*s+i*.9*s, 0, 11*s+(3-abs(i-4))*.6*s), (-3.6*s+(i+1)*.9*s, 0, 11*s+(3-abs(i-3))*.6*s), 4.2*s, .8*s, WOOD, .7) for i in range(8)]
 def musicbox(x, y, z=0.):                                                                                                     # the golden one: a drum with pins behind glass, a crank, a horn
@@ -244,6 +239,37 @@ def sea_chart(f, u, v, w=30., h=20., cell=.42):                                 
     e = np.minimum(np.minimum(X_, 1-X_)*w, np.minimum(Y_, 1-Y_)*h); S(e < 1.7, LINEN, .35); S((e > .9) & (e < 1.3), WOOD, .2)
     U, V = np.meshgrid(np.linspace(-w/2, w/2, nx+1), np.linspace(-h/2, h/2, ny+1)); q = f.o+(u+U)[..., None]*f.u+(v+V)[..., None]*f.z+np.full(U.shape, .9)[..., None]*f.n; A, B, C_, D_ = (r.reshape(-1, 3) for r in (q[:-1, :-1], q[:-1, 1:], q[1:, 1:], q[1:, :-1])); kk = k.ravel(); sh = np.column_stack([np.clip(t, 0, 1).ravel(), np.zeros(kk.size), np.full(kk.size, .5)]); G.add(np.concatenate([np.stack([A, B, C_], 1), np.stack([A, C_, D_], 1)]), np.r_[kk, kk], np.r_[sh, sh])
     [f.box(*q, .3, 1.9, WOOD, .3, .75) for q in ((u-w/2-1.4, u+w/2+1.4, v+h/2, v+h/2+1.5), (u-w/2-1.4, u+w/2+1.4, v-h/2-1.5, v-h/2), (u-w/2-1.5, u-w/2, v-h/2, v+h/2), (u+w/2, u+w/2+1.5, v-h/2, v+h/2))]
+# ---- what Sabin loved: his tea, his dishes, his flowers
+def teacup(c, kind=LINEN, tone=.85): lathe(c, [(0, 0), (1.9, 0), (2.1, .3), (1.2, .35), (.7, .5), (1.2, 1.2), (1.35, 2.2), (1.15, 2.2), (.9, 1.3), (0, 1.1)], kind, 16, tone=tone)
+def woodtub(x, y, z=0., r=5.2, h=8.2):                                                                                        # firewood in a tub with hoops of steel, beside the stove
+    pail(x, y, z, r, h, False); c = P(x, y, z); [lathe(c+(0, 0, v), [(r*(.8+.2*v/h)+.1, 0), (r*(.8+.2*v/h)+.5, .1), (r*(.8+.2*v/h)+.5, 1.), (r*(.8+.2*v/h)+.1, 1.1)], STEEL, 20, tone=.6) for v in (1.6, h-1.2)]
+    for i in range(9): t = i*2.4; d = np.array((math.cos(t), math.sin(t), 0))*r*(.16+.16*(i % 3)); n = unit(np.array((d[0]*.10+R.uniform(-.05, .05), d[1]*.10, 1.))); L = R.uniform(7.5, 11.); u = unit(np.cross(n, (math.cos(t*3), math.sin(t*3), 0))); boxes(c+d+(0, 0, 1.4)+n*L/2, np.stack([u, np.cross(n, u), n]), (R.uniform(.7, 1.1), R.uniform(.6, .9), L/2), WOOD, .2, R.uniform(.35, 1.))
+def tins(f, u0, u1, v, w=2.5):                                                                                               # tea in tins and little jars
+    u = u0+1.6; i = 0
+    while u < u1-1.2: k = (RED, GREEN, BRASS, PAINT, GREEN)[i % 5]; r = R.uniform(1.15, 1.5); h = R.uniform(2.8, 4.2); lathe(f.p(u, v, w), [(0, 0), (r, 0), (r, h), (r*.9, h+.1), (r*.9, h+.7), (0, h+.8)], k, 14, tone=.7); lathe(f.p(u, v+h*.25, w), [(r+.03, 0), (r+.06, .05), (r+.06, h*.4), (r+.03, h*.45)], LINEN, 14, tone=.5); u += 2*r+R.uniform(.5, 1.1); i += 1
+def cups_on_hooks(f, u0, u1, v, w=2.6): [(f.box(u-.14, u+.14, v-.9, v, w-.15, w+.15, BRASS, .05, .8), lathe(f.p(u, v-3.1, w), [(0, 0), (.8, 0), (1.15, .8), (1.2, 2.1), (1., 2.1), (.8, .7), (0, .5)], (LINEN, PAINT)[i % 2], 14, tone=.85)) for i, u in enumerate(np.linspace(u0, u1, max(2, round((u1-u0)/3.6)+1)))]
+BLUE = MUD                                                                                                                   # in the cabin nothing is made of brick: that number has the blue of its flowers there, see BLOOM in world.hlsl
+def daisies(c, rx, ry, h, n, s=1., high=5.):                                                                                 # blue ones with a yellow eye, so many of them that one hardly sees the leaves; c: the earth they grow in
+    c = np.asarray(c, float); k = np.arange(n)+.5; r = np.sqrt(k/n); t = k*2.39996; X_, Y_ = np.cos(t)*r, np.sin(t)*r
+    for x, y, q in zip(X_, Y_, r):
+        e = unit(np.array((x*.9, y*.75-.38, 1.15-.35*q))); d = c+(x*rx, y*ry, h+high*(1-q*q)**.5+R.uniform(-.5, .5)); beam(c+(x*rx*.45, y*ry*.45, 0), d, .28, .28, GREEN, tone=.5); u = unit(np.cross(e, (.2, 1., .1))); v = np.cross(e, u); a0 = R.uniform(0, 1.); w = s*R.uniform(.9, 1.12); m = 7; tone = R.uniform(.35, 1.); T, K = [], []
+        for i in range(m):
+            a = a0+i*2*math.pi/m; g, o = u*math.cos(a)+v*math.sin(a), -u*math.sin(a)+v*math.cos(a); p = [d+g*.35*w, d+g*1.25*w+o*.62*w+e*.14*w, d+g*1.95*w+o*.34*w-e*.05*w, d+g*1.95*w-o*.34*w-e*.05*w, d+g*1.25*w-o*.62*w+e*.14*w]; T += [(p[0], p[4], p[1]), (p[1], p[4], p[3]), (p[1], p[3], p[2])]; K += [R.uniform(-.25, .25)]*3
+        q_ = np.array(T); n_ = np.cross(q_[:, 1]-q_[:, 0], q_[:, 2]-q_[:, 0])@e < 0; q_[n_] = q_[n_][:, ::-1]; G.add(np.concatenate([q_, q_[:, ::-1]]), BLUE, np.column_stack([np.clip(np.r_[K, K]+tone, 0, 1), np.r_[np.ones(len(K)), np.zeros(len(K))], np.full(2*len(K), tone)])); lathe(d, [(.72*w, 0), (.6*w, .34*w), (0, .5*w)], BRASS, 8, e, .95)
+    for i in range(int(n*1.5)):                                                                                              # leaves around the rim and between them
+        t = i*2.39996; r = math.sqrt(R.uniform(.25, 1.1)); e = np.array((math.cos(t), math.sin(t))); b = c+(e[0]*rx*r*.6, e[1]*ry*r*.6, h*.35); L = R.uniform(2.2, 3.8)*s; d = unit(np.array((e[0], e[1], R.uniform(-.1, .8)))); o = np.array((-e[1], e[0], 0))*.8*s; g = np.array([(b, b+d*L*.5-o, b+d*L), (b, b+d*L, b+d*L*.5+o)]); G.add(np.concatenate([g, g[:, ::-1]]), GREEN, (R.uniform(.3, 1.), 0, R.random()))
+def open_crate(x, y, z=0., w=14., d=11., h=8.4, turn=0., full=None):                                                         # boards with gaps between them, strips of tin on the corners
+    a = At(x, y, z, turn); a.box(-w/2+.3, w/2-.3, -d/2+.3, d/2-.3, .2, .9, WOOD, .15, .3); k = 3
+    for i in range(k): p, q = .3+i*h/k+.15, .3+(i+1)*h/k-.15; [a.box(-w/2, w/2, s*d/2-.45, s*d/2+.45, p, q, WOOD, .2, R.uniform(.35, .85)) for s in (-1, 1)]; [a.box(s*w/2-.45, s*w/2+.45, -d/2+.45, d/2-.45, p, q, WOOD, .2, R.uniform(.35, .85)) for s in (-1, 1)]
+    [a.box(s*w/2-.9 if s > 0 else -w/2-.6, w/2+.6 if s > 0 else -w/2+.9, t*d/2-.9 if t > 0 else -d/2-.6, d/2+.6 if t > 0 else -d/2+.9, 0, h+.7, STEEL, .2, .3) for s in (-1, 1) for t in (-1, 1)]
+    if full is None: return
+    a.box(-w/2+.5, w/2-.5, -d/2+.5, d/2-.5, h-3.4, h-2.6, WOOD, .1, .1); nx, ny = int((w-2)/3.4), int((d-2)/3.2)
+    for i in range(nx):
+        for j in range(ny):
+            c = a.p((i+.5-nx/2)*3.5+R.uniform(-.25, .25), (j+.5-ny/2)*3.2+R.uniform(-.25, .25), h-1.3+R.uniform(-.2, .5))
+            if full == 'greens': lathe(c, [(0, -1.5), (1.3, -1.1), (1.8, 0), (1.4, 1.), (.5, 1.5), (0, 1.4)], GREEN, 11, tone=R.uniform(.7, 1.)); [G.add(np.array([(c+o*1.5, c+o*2.3+p*.9+(0, 0, .6), c+o*2.2-p*.9+(0, 0, .7))]*1), GREEN, (R.uniform(.5, .9), 1, .5)) for o, p in ((np.array((math.cos(t), math.sin(t), 0)), np.array((-math.sin(t), math.cos(t), 0))) for t in np.arange(5)*1.26+R.random())]
+            else: ball(c, 1.45, (RED, RED, GREEN)[(i+j) % 3], R.uniform(.75, 1.), .9, 10)
+def straw_mat(u, v, W, H): e = np.minimum(W/2-np.abs(u), H/2-np.abs(v)); k = np.full(u.shape, PAINT); t = .10+.20*((np.floor(u/1.6)+np.floor(v/1.6)) % 2)+.25*fbm(u*.12+9, v*.12, 5)-.16*np.exp(-((u/9)**2+(v/7)**2)); k[e < 2.2] = GREEN; t[e < 2.2] = .3; return k, t      # worn in the middle, where his feet stood
 # ---- passages and the prison
 def grille(f, a, b, h, v0=0., step=3.7):                                                                                  # iron bars between u = a and b
     G.name('bars'); [f.box(a, b, q0, q1, -1., 1., IRON, .25, .6) for q0, q1 in ((v0+.4, v0+2.), (v0+(h-v0)*.52-.8, v0+(h-v0)*.52+.8), (h-1.8, h))]; n = max(1, round((b-a)/step)); [lathe(f.p(u, v0, 0), [(0, 0), (.68, 0), (.68, h-v0-1), (0, h-v0-1)], IRON, 9, tone=R.uniform(.4, .7)) for u in np.linspace(a+.9, b-.9, n+1)]

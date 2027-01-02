@@ -1,17 +1,17 @@
-"""Checks South Figaro against the game's own map: port_check.py <folder with Map_20070.world>
+"""Checks South Figaro (or with PORT_PLACE=lodge the cabin in the woods) against the game's own map: port_check.py <folder with the .world file>
 Is there ground under every tile that can be reached, does anything stand where people walk, are the doors where the game has them, and where does a roof hide somebody?"""
 import math, numpy as np, os, struct, sys, time
-here = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [here, here+'/../tools']; import mapdata, port_levels as L
+here = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [here, here+'/../tools']; import importlib, mapdata; L = importlib.import_module(os.environ.get('PORT_PLACE', 'port')+'_levels'); HIGH, WIDE = L.ROWS, L.COLS
 T, t0 = 16, time.time(); raw = open(f'{sys.argv[1]}/{L.MAP}.world', 'rb').read(); n, lamps = struct.unpack('<2i', raw[4:12]); v = np.frombuffer(raw[len(raw)-20*n:], [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); p = v['p'].reshape(-1, 3, 3); kind = v['n'][::3, 3].view(np.uint8)
-m = mapdata.Map(L.MAP); picture = lambda q: np.array([np.frombuffer(bytes(v), np.uint8) for v in m.draw(q)]).reshape(1024, 1024, 4)[..., :3].astype(int); over = [np.abs(picture(q)-(16, 8, 8)).sum(2) > 6 for q in (['UpperLayer', 'CeilLayer'], ['CeilLayer'])]; col = [np.array(m.col[k]).reshape(64, 64) for k in ('GroundCollision', 'UpperCollision')]
+m = mapdata.Map(L.MAP); picture = lambda q: np.array([np.frombuffer(bytes(v), np.uint8) for v in m.draw(q)]).reshape(HIGH*16, WIDE*16, 4)[..., :3].astype(int); over = [np.abs(picture(q)-(16, 8, 8)).sum(2) > 6 for q in (['UpperLayer', 'CeilLayer'], ['CeilLayer'])]; col = [np.array(m.col.get(k, [1]*(HIGH*WIDE))).reshape(HIGH, WIDE) for k in ('GroundCollision', 'UpperCollision')]; over = [np.zeros(over[0].shape, bool)]*2 if not m.col.get('GroundCollision') else over
 def reach(g, todo):
-    ok = np.zeros((64, 64), bool)
+    ok = np.zeros((HIGH, WIDE), bool)
     while todo:
         a, b = todo.pop()
-        if not (0 <= a < 64 and 0 <= b < 64) or ok[b, a] or g[b, a] in (1, 8, 10): continue
-        ok[b, a] = True; todo += [(a+1, b), (a-1, b), (a, b+1), (a, b-1)]+([(a-1, b+1)] if a and g[b, a-1] == 10 else [])+([(a+1, b-1)] if a < 63 and g[b, a+1] == 8 else [])      # stairs are taken slantwise
+        if not (0 <= a < WIDE and 0 <= b < HIGH) or ok[b, a] or g[b, a] in (1, 8, 10): continue
+        ok[b, a] = True; todo += [(a+1, b), (a-1, b), (a, b+1), (a, b-1)]+([(a-1, b+1)] if a and g[b, a-1] == 10 else [])+([(a+1, b-1)] if a < WIDE-1 and g[b, a+1] == 8 else [])      # stairs are taken slantwise
     return ok
-free = [reach(col[0], [(1, 28), (23, 2), (47, 2), (55, 33), (9, 47), (40, 47), (47, 46)]), reach(col[1], [(42, 26), (25, 7)])]; print('reachable: ground', free[0].sum(), 'upper', free[1].sum())
+free = [reach(col[0], [(1, 28), (23, 2), (47, 2), (55, 33), (9, 47), (40, 47), (47, 46)]), reach(col[1], [(42, 26), (25, 7)])] if WIDE == 64 else [reach(c, list(L.START)) for c in col]; print('reachable: ground', free[0].sum(), 'upper', free[1].sum())
 # every triangle as points, one or two units apart
 solid = ((kind & 15) != 15) & ((kind & 15) != 14) & ((kind >> 4) == 0); q = p[solid]; k_ = kind[solid]; e = np.clip(np.ceil(np.linalg.norm(q-np.roll(q, 1, 1), axis=2).max(1)/1.2), 1, 60).astype(int); P_, I_ = [], []
 for s in np.unique(e):
@@ -38,5 +38,5 @@ for (n_, a, b, h), (c, r) in zip(L.DOORS, L.GAME_DOORS):
 def mark(up, c, r): a, b = hid[(up, c, r)], over[up][max(0, r*T-8):r*T+14, c*T+2:c*T+14].mean(); return 'o' if a > .9 and b > .6 else '#' if a > .9 else '+' if a > .5 and b < .5 else 'v' if b > .9 and a < .3 else '.'
 for up in (0, 1):
     print('hidden tiles,', 'upper' if up else 'ground', '(o hidden here and in the original, # only here, + more than half and only here, v only in the original, . seen)'); rows = np.nonzero(free[up].any(1))[0]
-    for r in rows: print(f'{r:3d} '+''.join(' ' if not free[up][r, c] else mark(up, c, r) for c in range(64)))
+    for r in rows: print(f'{r:3d} '+''.join(' ' if not free[up][r, c] else mark(up, c, r) for c in range(WIDE)))
 print('took', round(time.time()-t0), 's')

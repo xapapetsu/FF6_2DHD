@@ -84,7 +84,7 @@ def vintner():
     floors([(61, 280, 195, 400), (80, 400, 176, 416)], 0, kind='cellar'); stairs(120, 162, 296, 0, 34, 15.4, under=0, posts=(1, 0)); landing(162, 181, 288, 303.4, 34); G.name('newels'); railing([P(162, 302.4, 34), P(180, 302.4, 34)], h=12.5); G.name('under'); courses(north(162, 181, 302.6), 0, 30, thick=3, kind=MUD, **BOND[MUD]); G.name('stairs'); beam(P(181, 289, 32), P(181, 303, 32), 2, 3.6, WOOD)
     G.name('casks')
     for x in (126, 139, 152): cask(x, 312.6, 0, 'water' if x == 139 else None)
-    still(176.6, 350, 0, warm=-9e3, side_=1); put('jug 2', jug, 72, 328, 0, 1.1, BRICK, .5); crates((88, 360, 0, 13, 11, 10, .05), (136, 392, 0, 13, 11, 10, -.06), (187, 337, 0, 11, 11, 10, .04))
+    G.name('walls'); laid([(163, 338), (197, 338)], 0, 48, MUD, posts=False); courses(Face(P(163, 304, 0), P(163, 338, 0)), 0, 47, thick=2.5, kind=MUD, **BOND[MUD]); fill(164, 196, 303, 338, 0, 47); G.name('stove'); stove(176.6, 350, 0, 12, 1, -9e3); put('jug 2', jug, 72, 328, 0, 1.1, BRICK, .5); crates((88, 360, 0, 13, 11, 10, .05), (136, 392, 0, 13, 11, 10, -.06))
     G.name('bench'); top = workbench(114, 158, 347); G.name('wares'); [bottle(P(x, y, top), g, k) for x, y, g, k in ((127, 345, 1.1, GREEN), (131, 348, 1., GREEN), (134.4, 344.6, 1.1, GREEN), (151, 346, .9, RED))]; lathe(P(141, 346, top), [(0, 0), (1.8, 0), (2.6, 1.6), (2.6, 4.4), (2.2, 4.4), (2.1, 1.8), (0, .9)], BRASS, 16, tone=.7); G.name('lamp'); oil_lamp(P(146, 349, top), 3.2e4, .9, 6.)
     end([('terra_front', 7, 11, 0), ('locke_up', 9, 23, 0), ('locke_front', 9, 16, 0), ('terra_front', 6, 21, 0)], [pane(w, 72, 45, 8, 8)], .5)
 
@@ -156,17 +156,17 @@ def kitchenstairs(): way_down(11, 136.6); end([('terra_front', 8, 9, 0), ('locke
 
 # ---- where the children live
 def parlour():
-    H = 62; pts = [(59, 154), (74, 154), (78, 130), (114, 130), (118, 154), (197, 154)]; back(pts, 0, H, 255, 255, {4: [pane_hole(20, 46, 10, 9)]}); w = north(118, 197, 154); G.name('windows'); day_window(w, 20, 46, 10, 9, RED)
-    floors([(61, 126, 195, 256)], 0, [gap(6)]); way_out(6, 16); G.name('cabinet'); hutch(proud(north(78, 114, 130), 1.8), 2, 34, 38, 9.6); G.name('bookcase'); bookcase(north(118, 197, 155.6), 43, 75, 42, 8.4, 5); put('pot', pot, 72, 168); still(138, 167.4, 0, warm=-1.6e4)
+    H = 62; pts = [(59, 154), (74, 154), (78, 130), (114, 130), (118, 154), (197, 154)]; back(pts, 0, H, 255, 255, {4: [pane_hole(12.6, 46, 6.4, 9)]}); w = north(118, 197, 154); G.name('windows'); day_window(w, 12.6, 46, 6.4, 9, RED)
+    floors([(61, 126, 195, 256)], 0, [gap(6)]); way_out(6, 16); G.name('cabinet'); hutch(proud(north(78, 114, 130), 1.8), 2, 34, 38, 9.6); G.name('bookcase'); bookcase(north(118, 197, 155.6), 43, 75, 42, 8.4, 5); put('pot', pot, 72, 168); G.name('stove'); stove(138, 167.4, 0, 11.8, 1, -1.6e4)
     put('table', table, 136, 215, 0, 6.4, laid=2); put('chair', chair, 119.6, 215, 0, math.pi/2); put('chair 2', chair, 152.4, 215, 0, -math.pi/2); crates((168, 232, 0, 13, 11, 10, .08)); G.name('ontop'); ball(P(166, 231, 11.8), 1.9, RED, .9); boxes(P(171, 233, 11.2), turned(.5), (1.1, 1.1, 1.1), GREEN, .15, .9)      # a ball and a brick: somebody plays here
-    rugs((96, 188, 176, 240, 0, ochre, .8, 1.8)); end([('terra_front', 6, 12, 0), ('locke_front', 10, 12, 0), ('locke_up', 5, 15, 0)], [pane(w, 20, 46, 10, 9)])
+    rugs((96, 188, 176, 240, 0, ochre, .8, 1.8)); end([('terra_front', 6, 12, 0), ('locke_front', 10, 12, 0), ('locke_up', 5, 15, 0)], [pane(w, 12.6, 46, 6.4, 9)])
 
 # ---- the storeroom under a back door: everything the town would like to keep
 def storeroom():
     H = 80; Z = 34; w = north(59, 181, 154.4); G.name('walls'); laid([(59, 154.4), (181, 154.4)], 0, H, MUD, {0: [(84.8, 101.2, 30, 67.3)]}); flank((59, 271), (59, 154.4), 0, H, kind=MUD, full=.1, end=.7); flank((181, 154.4), (181, 239), 0, H, kind=MUD, full=.2)
     door_at(0, 154.4, L=20., wall=MUD); floors([(61, 152, 179, 240), (61, 240, 163, 272), (93, 272, 147, 288)], 0, [(108, 132)], 'cellar'); stairs(88, 130, 167.6, 0, Z, 15.4, under=0, posts=(1, 1)); landing(130, 179, 156.4, 175.4, Z, [([(130, 174.2), (178, 174.2)], (0, 0))])
     G.name('under'); courses(north(146, 181, 174.6), 0, 30, thick=3, kind=MUD, **BOND[MUD]); courses(north(130, 146, 166), 0, 30, thick=2, kind=MUD, **BOND[MUD]); courses(Face(P(146, 166, 0), P(146, 174.6, 0)), 0, 30, thick=2, kind=MUD, **BOND[MUD]); crates((138, 171, 0, 12, 7.6, 9.4, 0)); G.name('ontop'); workclock(138, 170.6, 9.4, 1.); G.name('bookcase'); bookcase(north(146, 181, 176), 1.5, 33, 30, 8.4, 3)
-    put('pot', pot, 104, 200); put('pot 2', pot, 88, 216, 0, .9); still(128, 232, 0, warm=-2.0e4); put('pail', pail, 152, 263); crates((88, 184, 0, 13, 12, 11, .04), (103, 184, 0, 13, 12, 11, -.05), (118.6, 185, 0, 12, 12, 10, .1), (96, 184, 11.1, 12, 11, 10, .12), (119, 214, 0, 11, 11, 10, .1), (152, 233, 0, 13, 12, 11, 0), (104, 264, 0, 13, 11, 10, .05), (136, 264, 0, 13, 11, 10, -.07), (71, 222, 0, 13, 12, 11, .05), (71, 238, 0, 13, 12, 11, -.04)); G.name('sacks'); sack(70, 252.6, 0, 4.8); sack(73, 262, 0, 4.2)
+    put('pot', pot, 104, 200); put('pot 2', pot, 88, 216, 0, .9); G.name('stove'); stove(128, 232, 0, 65, 1, -2.0e4, up=25.4); put('pail', pail, 152, 263); crates((88, 184, 0, 13, 12, 11, .04), (103, 184, 0, 13, 12, 11, -.05), (118.6, 185, 0, 12, 12, 10, .1), (96, 184, 11.1, 12, 11, 10, .12), (119, 214, 0, 11, 11, 10, .1), (152, 233, 0, 13, 12, 11, 0), (104, 264, 0, 13, 11, 10, .05), (136, 264, 0, 13, 11, 10, -.07), (71, 222, 0, 13, 12, 11, .05), (71, 238, 0, 13, 12, 11, -.04)); G.name('sacks'); sack(70, 252.6, 0, 4.8); sack(73, 262, 0, 4.2)
     G.name('lights'); sconce(w, 50, 60, 3.0e4); end([('terra_front', 5, 11, 0), ('locke_front', 9, 7, 0), ('locke_up', 7, 15, 0), ('terra_front', 7, 8, 0)])
 
 # ---- weapons on the left, armour on the right, one fire for both
@@ -208,11 +208,30 @@ def items():
     put('clock', grandfather_clock, 104, 132, 0); G.name('signs'); sign(w, 29, 50, 'potion'); G.name('counter'); top = counter([(120, 126), (120, 168), (163.6, 168)]); G.name('roses'); roses(P(120, 134, top)); G.name('wares'); till(138, 168, top); potions(north(146, 160, 168, top), 0, 14, 0, 0., 1.); G.name('lamp'); oil_lamp(P(120, 156, top), 3.0e4, .9, 6.)
     G.name('shelves'); shelf(w, 54, 86, 29.4); potions(w, 55, 85, 29.4, 2.6, .9); shelf(w, 54, 86, 19.6); potions(w, 55, 85, 19.6, 2.6, .85); rugs((92, 184, 158, 236, 0, ochre, .8, 1.8)); end([('terra_front', 6, 12, 0), ('locke_front', 8, 9, 0), ('locke_up', 9, 13, 0)], [pane(w, 68, 48, 11, 8)])
 
+# ---- the cabin in the woods: here Sabin lived.  Three lights, and each one lies on something of his: the stove on the tea, the window on the dishes, the lamp on the flowers
+def cabin():
+    H = 60; pts = [(1150, 466), (1186, 424), (1246, 424), (1252, 440), (1378, 440)]; d, a, w = north(0, 1, 0), north(1186, 1246, 424), north(1252, 1378, 440); d = Face(P(*pts[0], 0), P(*pts[1], 0))
+    back(pts, 0, H, 0, 0, {3: [pane_hole(76, 44, 12, 10)]}, field=SAND); flank((1150, 592), pts[0], 0, H, kind=SAND, full=.16); flank(pts[-1], (1378, 592), 0, H, kind=SAND, full=.16); G.name('windows'); day_window(w, 76, 44, 12, 10, GREEN)
+    floors([(1152, 420, 1376, 592), (1184, 592, 1248, 608)], 0, [gap(80)], 'dark'); way_out(80, 37, kind='dark')
+    # the tea
+    G.name('stove'); stove(1206.5, 437, 0, 13, 1, -2.6e4); G.name('tub'); woodtub(1190.6, 438.5); put('stool', stool, 1236, 436); G.name('shelves'); shelf(a, 3, 17, 40); tins(a, 3, 17, 40); cups_on_hooks(a, 4.6, 15.4, 38.9)
+    # the dishes
+    G.name('cabinet'); hutch(proud(w, 1.8), 2, 26.5, 38, 9.6)
+    # the beds of the master, of his son and of the one who came from the castle
+    for i, (c, r) in enumerate(((73, 31), (81, 29), (84, 29))): put('bed %d' % i, bed, c*16-1.2, r*16-20.2, c*16+17.2, r*16+15.6, 0)
+    G.name('boards'); peg_rail(d, 12, 38, 42, [(4, LINEN), (11, RED), (20, LINEN)]); picture(w, 115, 45, 12, 10)
+    put('table', table, 1240, 506, 0, 6.4, laid=0); G.name('ontop'); [teacup(P(1240+u, 506+v, 12.1), k) for u, v, k in ((-3.6, .6, LINEN), (3.5, -.4, PAINT), (.4, 3.6, LINEN))]; put('chair', chair, 1224.6, 506, 0, math.pi/2); put('chair 2', chair, 1255.4, 506, 0, -math.pi/2); put('chair 3', chair, 1240, 492.8)
+    # the flowers, on the corner of the kitchen table
+    G.name('counter'); top = counter([(1375, 537), (1319, 537), (1319, 589)]); G.name('bloom'); lathe(P(1319, 571, top), [(0, 0), (3.4, 0), (4.4, 1.2), (5.2, 3.4), (5.6, 4.6), (4.9, 4.6), (4.6, 3.8), (0, 3.6)], BRICK, 24, tone=.7); daisies(P(1319, 571, top+3.6), 6.4, 5.8, 3.2, 30, 1.18, 5.2); lathe(w.p(76, 32.2, 2.6), [(0, 0), (1.2, 0), (1.7, 1.2), (1.5, 2.4), (1.1, 3.), (0, 2.8)], PAINT, 14, tone=.6); daisies(w.p(76, 35.2, 2.6), 1.9, 1.5, 1.4, 6, .62, 1.6)
+    G.name('lamp'); oil_lamp(P(1322.6, 584.6, top), 2.4e4, .9, 6.); G.name('wares'); jug(1362, 537, top, .62, PAVING, .7); teacup(P(1351, 536, top)); teacup(P(1345.6, 538.6, top), PAINT); plate(P(1336, 537, top)); G.name('cask'); cask(1338.5, 556, 0, 'apples'); G.name('sacks'); sack(1366, 557, 0, 4.8); sack(1363, 568, 0, 4.2, .4); G.name('crates'); open_crate(1224.6, 583, 0, 13.4, 11, full='greens'); open_crate(1239.4, 583, 0, 13.4, 11, full='apples'); open_crate(1342, 579, 0, 15, 11, turn=.08, full='greens')
+    rugs((1154, 466, 1214, 528, 0, russet, .8, 1.8), (1280, 448, 1375, 496, 0, ochre, .8, 1.8), (1266, 520, 1309, 590, 0, russet, .8, 1.8)); G.name('rugs'); rug(1160, 540, 1206, 572, 0, straw_mat, .8)
+    end([('terra_up', 75, 28, 0), ('locke_front', 78, 32, 0), ('terra_front', 80, 35, 0), ('locke_up', 74, 33, 0)], [pane(w, 76, 44, 12, 10)])
+
 # ---- the house of the master who teaches with his fists; his wife waits at the table
 def quayhouse():
     H = 62; pts = [(59, 154), (135, 154), (139, 130), (213, 130), (213, 170), (277, 170)]; back(pts, 0, H, 223, 255, {0: [pane_hole(40, 43, 13, 10)], 4: [pane_hole(20, 45, 10, 9)]}); l, m, r = north(59, 135, 154), north(139, 213, 130), north(213, 277, 170); G.name('windows'); day_window(l, 40, 43, 13, 10, GREEN); day_window(r, 20, 45, 10, 9, GREEN)
     paved([(61, 126, 275, 224), (254, 224, 275, 256)], 0); G.name('sills'); [front(q, 0) for q in ([(59, 224), (76, 224)], [(100, 224), (205, 224)], [(256, 226), (256, 256)], [(254, 256), (277, 256)])]; way_out(5, 14)
-    G.name('cabinet'); hutch(proud(m, 1.8), 4, 35, 38, 9.6); G.name('bookcase'); bookcase(north(139, 213, 131.6), 39.6, 72, 42, 8.4, 5); put('armchair', armchair, 200, 152); put('table', table, 168, 184, 0, 6.4, laid=2); put('chair', stool, 168, 193.4); still(256, 183, 0, warm=-1.6e4)
+    G.name('cabinet'); hutch(proud(m, 1.8), 4, 35, 38, 9.6); G.name('bookcase'); bookcase(north(139, 213, 131.6), 39.6, 72, 42, 8.4, 5); put('armchair', armchair, 200, 152); put('table', table, 168, 184, 0, 6.4, laid=2); put('chair', stool, 168, 193.4); G.name('stove'); stove(256, 183, 0, 13, 1, -1.6e4)
     well(205, 254, 222.4, 0, -39, 233, -1, covered=False); down(254, 250, 224, 208, 233, 0, -24, -39); G.name('newels'); railing([P(205, 222, 0), P(250, 222, 0)]); G.name('boards'); peg_rail(l, 4, 22, 33, [(6, RED), (12, None), (18, GREEN)])
     rugs((138, 160, 198, 214, 0, ochre, .8, 1.8)); end([('terra_front', 7, 11, 0), ('locke_front', 10, 10, 0), ('locke_up', 13, 12, 0), ('terra_front', 14, 15, 0)], [pane(l, 40, 43, 13, 10), pane(r, 20, 45, 10, 9)])
 def quaycellar():

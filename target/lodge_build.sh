@@ -1,0 +1,6 @@
+# builds the cabin in the woods (map 36): lodge_build.sh [house|yard|green|none]     Without a word all its sections are built, at the same time; with some of them only those, and with "none" the sections that are there are only joined again.
+# FF6_MAPS, FF6_GAME, FF6_PYTHON, FF6_BLENDER: see port_build.sh; they can also stand in local/env.sh.
+cd "$(dirname "$0")"; [ -f ../local/env.sh ] && . ../local/env.sh; export FF6_MAPS FF6_GAME PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 PORT_PLACE=lodge; PY=${FF6_PYTHON:-python}; B=${FF6_BLENDER:-blender}; O=${FF6_MAPS:?set FF6_MAPS first}/lodge; T=$SECONDS; mkdir -p "$O"; ALL="house yard green"; W=${*:-$ALL}
+"$PY" lodge_prep.py "$O" || exit 1
+for p in $W; do [ "$p" = none ] && continue; rm -f "$O/part_$p.npz"; ("$B" -b --factory-startup --python lodge_scene.py -- "$O" "$p" < /dev/null 2>&1 | grep -vE '^(Blender|Read|$)' | tail -14 | cut -c1-1100) & done; wait
+for p in $ALL; do [ -f "$O/part_$p.npz" ] || { echo "the section $p is missing"; exit 1; }; done; "$PY" port_write.py "$O" "${PORT_OUT:-../worlds}" && "$PY" polish.py "${PORT_OUT:-../worlds}/Map_20060.world" || exit 1; "$PY" port_check.py "${PORT_OUT:-../worlds}"; echo "took $((SECONDS-T))s"

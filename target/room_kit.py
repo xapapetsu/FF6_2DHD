@@ -168,6 +168,7 @@ def cloak(f, u, v, kind, h=20., w=4.4):                                         
 
 # ---- checks and export.  A plan says: SET (tiles somebody can stand on), lane(c, r) -> kind, height at any y and, if the place lies further to the north than in the original, how far; floor(x, y) -> height of the floor
 SLOPE = math.tan(math.radians(16)); BOX = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (1, 5, 7, 3), (0, 2, 6, 4)]; Dc = TALL/2/math.tan(math.radians(FOV/2)); rp = math.radians(PITCH); OFF = np.array((0, -Dc*math.cos(rp), Dc*math.sin(rp)))
+STEAMS = []                                                                                                          # where a kettle steams; the renderer shows one in a room
 def bvh(t): return BVHTree.FromPolygons(t.reshape(-1, 3).tolist(), np.arange(len(t)*3).reshape(-1, 3).tolist())
 def north_of(plan, c, r): return (plan.lane(c, r)+(lambda y: 0.,))[2]
 def spaces(plan, wide=9., slim=6.):                                                                                          # where people walk, as leaning boxes from their ankles to their hats
@@ -213,5 +214,5 @@ def finish(plan, moon, panes, cast):
     rec = np.empty(len(tri)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); rec['p'] = tri.reshape(-1, 3); rec['n'] = np.repeat(np.column_stack([n*127, kind.astype(np.int8)]).round().astype('i1'), 3, 0); rec['s'] = np.repeat(np.column_stack([np.clip(shade, 0, 1)*255, level]).round().astype('u1'), 3, 0); assert 0 < len(lamps) <= 24
     with open(out+'/'+plan.MAP+'.world', 'wb') as f:
         f.write(b'F6W3'+struct.pack('<4i', len(rec), len(lamps), plan.COLS*16, plan.ROWS*16)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, 0, 0, 0)); [f.write(struct.pack('<4f', *p, w)) for p, w in lamps]
-        f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<4f', *unit(moon[0]), moon[1])); q = [(*P(x, y, z), w, h) for x, y, z, w, h in panes]+[(0, 0, 0, 0, 0)]*(2-len(panes)); f.write(struct.pack('<12f', *q[0][:4], *q[1][:4], q[0][4], q[1][4], getattr(plan, 'DAY', 0), getattr(plan, 'STYLE', 0))); f.write(rec.tobytes())
+        f.write(struct.pack('<8f', 0, 0, 900, 0, *(STEAMS[0] if STEAMS else (0, 0, 0)), .01)+struct.pack('<4f', *unit(moon[0]), moon[1])); q = [(*P(x, y, z), w, h) for x, y, z, w, h in panes]+[(0, 0, 0, 0, 0)]*(2-len(panes)); f.write(struct.pack('<12f', *q[0][:4], *q[1][:4], q[0][4], q[1][4], getattr(plan, 'DAY', 0), getattr(plan, 'STYLE', 0))); f.write(rec.tobytes())
     json.dump([(n_, c_, r_-north_of(plan, c_, r_)(r_*16+8)/16, fl, round(float(plan.lane(c_, r_)[1](r_*16+8)), 2)) for n_, c_, r_, fl in cast], open(out+'/cast.json', 'w')); print('EXPORT triangles', len(tri), 'lamps', len(lamps), 'MB', round(len(rec)*20/1e6, 1), {q: int((own == i).sum()) for i, q in enumerate(names)})

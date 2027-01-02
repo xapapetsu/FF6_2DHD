@@ -44,7 +44,9 @@ def parts():
     q.append('# the machines that lift water out of the canal: chain part, x y z, way x y z, units a second, reach.  spin part, x y z, axis x y z, degrees a second, reach')
     for (x, y), s in zip(L.PUMPS, (1, 1)): z = L.PUMP_FOOT+15; q += [f'chain 2 {x-12.8:g} {y+.5:g} -8 0 0 16 14 46', f'chain 3 {x+12.8:g} {y+.5:g} -8 0 0 -16 14 46', f'spin 4 {x:g} {y+1:g} {z:g} 0 1 0 64 16']
     q.append('# the boats rock on the water: sway part, x y z, axis x y z, degrees, seconds, reach'); q += [f'sway 5 {b[1]:g} {b[2]:g} {L.WATER+2:g} {math.cos(b[3]):.3f} {-math.sin(b[3]):.3f} 0 {1.1 if b[0] == "sail" else 2.4} {(5.2, 4.1, 4.6, 6.3)[i]} {95 if b[0] == "sail" else 44}' for i, b in enumerate(L.BOATS)]
+    q += getattr(L, 'MORE_PARTS', [])
     open(f'{dst}/{L.MAP}.parts', 'w', newline='\n').write('\n'.join(q)+'\n')
+    if hasattr(L, 'SMOKE'): open(f'{dst}/{L.MAP}.smoke', 'w', newline='\n').write(''.join(f'{x:g} {y:g} {to}   # {why}\n' for x, y, to, why in L.SMOKE))
 
 # ---- lawns and earth; the water and its bed.  Every corner has its own shades, so that they change softly
 def quads(xs, ys, keep, z, shade, flat=False):
@@ -53,8 +55,8 @@ def quads(xs, ys, keep, z, shade, flat=False):
     q = lambda a: np.concatenate([np.stack([a[:-1, :-1], a[1:, :-1], a[1:, 1:]], 2), np.stack([a[:-1, :-1], a[1:, 1:], a[:-1, 1:]], 2)], 0).reshape(-1, 3, a.shape[-1]); mx, my = (x[:-1, :-1]+x[1:, 1:])/2, (y[:-1, :-1]+y[1:, 1:])/2; k = np.concatenate([keep(mx, my)]*2, 0).ravel(); return q(p)[k], q(n)[k], q(s)[k]
 tiles = lambda f: np.array([[f(c, r) for c in range(-20, 85)] for r in range(-22, 90)]); WET, SALT = tiles(L.wet).astype(bool), tiles(L.salt).astype(bool); at_ = lambda m, x, y: m[np.clip(np.floor(y/T).astype(int)+22, 0, 111), np.clip(np.floor(x/T).astype(int)+20, 0, 104)]
 def ground():
-    paved = cv2.GaussianBlur((street | ~(turfy | garden)).astype(np.float32), (0, 0), 2.6); z = lambda x, y: look(land, x, y)*1.-.75*smooth((look(paved, x, y)-.35)/.4); wear = lambda x, y: np.stack([np.full(x.shape, .5), np.clip(look(paved, x, y)*1.25, 0, 1), np.full(x.shape, .5)], 2); roof = lambda x, y: np.any([(x > a+9) & (x < c-9) & (y > b+9) & (y < d-9) for a, b, c, d in L.TOP+list(L.HOUSES.values())[:0]], 0)
-    near = (-80, -100, 1104, 800); inner = lambda x, y: (x > near[0]) & (x < near[2]) & (y > near[1]) & (y < near[3]); a = quads(np.arange(near[0], near[2]+1, 4.), np.arange(near[1], near[3]+1, 4.), lambda x, y: ~at_(WET, x, y) & ~roof(x, y), z, wear)
+    paved = cv2.GaussianBlur((street | ~(turfy | garden)).astype(np.float32), (0, 0), 2.6); z = lambda x, y: look(land, x, y)*1.-.75*smooth((look(paved, x, y)-.35)/.4); wear = lambda x, y: np.stack([np.full(x.shape, .5), np.clip(look(paved, x, y)*1.25, 0, 1), np.full(x.shape, .5)], 2); roof = lambda x, y: np.any([(x > a+9) & (x < c-9) & (y > b+9) & (y < d-9) for a, b, c, d in L.TOP], 0)
+    near = getattr(L, 'NEAR', (-80, -100, 1104, 800)); inner = lambda x, y: (x > near[0]) & (x < near[2]) & (y > near[1]) & (y < near[3]); a = quads(np.arange(near[0], near[2]+1, 4.), np.arange(near[1], near[3]+1, 4.), lambda x, y: ~at_(WET, x, y) & ~roof(x, y), z, wear)
     xs, ys = np.unique(np.r_[np.arange(X0+12, X1-8, 16), near[0], near[2]]), np.unique(np.r_[np.arange(Y0+10, Y1-8, 16), near[1], near[3]]); b = quads(xs.astype(float), ys.astype(float), lambda x, y: ~at_(WET, x, y) & ~inner(x, y) & (y < 1000), z, wear)
     hi = [quads(np.linspace(g[1], g[3], 17), np.linspace(g[2], g[4], 29), lambda x, y: x > 0, lambda x, y: np.full(x.shape, L.WALL+.2), lambda x, y: np.full((*x.shape, 3), (.5, 0, .5)), True) for g in L.HIGH_GREENS]; return [np.concatenate(v) for v in zip(a, b, *hi)]
 def sky():                                                                                                            # how much of the sky the water sees when we look at it: 0 under a vault and close below a wall in the north, 1 in the open
@@ -73,6 +75,7 @@ def open_(H, x, y):
             out_ += ~hid
     return cv2.GaussianBlur(out_/6, (0, 0), 1.1)
 def water():
+    if not WET.any(): return [np.zeros((0, 3, 3))]*3, [np.zeros((0, 3, 3))]*3
     H = sky()
     fine = cv2.resize(WET.astype(np.uint8), None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST).astype(bool)                                     # two units to a cell
     for a, b, y, _ in L.MOUTHS: fine[int((y+22*T-30)/2):int((y+22*T)/2), int((a+20*T)/2):int((b+20*T)/2)] = True
@@ -91,11 +94,12 @@ for p in SECTIONS:
 tri, kind, shade, own = map(np.concatenate, (tri, kind, shade, own)); n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0]); ln = np.linalg.norm(n, axis=1); ok = ln > 1e-6; tri, kind, shade, own, n = tri[ok], kind[ok], shade[ok], own[ok], n[ok]/ln[ok][:, None]; seen = (n@unit(SUN) > .05) | (kind > 15)
 for turn in (-24, -12, 0, 12, 24):
     for pitch in (16, 30, 42, 56, 70): p, t = math.radians(pitch), math.radians(turn); seen |= n@np.array((math.sin(t)*math.cos(p), -math.cos(t)*math.cos(p), math.sin(p))) > 0
-paint = ((kind & 15) == 13) & (shade[:, 2] > .90) & ~(np.isin(own, [i for i, v in enumerate(names) if v.startswith('boat')]) & (np.abs(shade[:, 2, None]-(.985, .955, .925)).min(1) < .0008)); shade[paint, 2] *= .86                                            # the highest numbers are for the painted planks of the boats
+paint = ((kind & 15) == 13) & (shade[:, 2] > .90) & ~(np.isin(own, [i for i, v in enumerate(names) if v.startswith(('boat', 'painted'))]) & (np.abs(shade[:, 2, None]-(.985, .955, .925)).min(1) < .0008)); shade[paint, 2] *= .86                                            # the highest numbers are for the painted planks of the boats and for painted timber
 was = len(tri); tri, kind, shade, own, n = tri[seen], kind[seen], shade[seen], own[seen], n[seen]; S = np.repeat(shade[:, None], 3, 1); N = np.repeat(n[:, None], 3, 1)
 k = np.nonzero((kind & 15) == LEAF)[0]; grass = np.isin(own[k], [i for i, v in enumerate(names) if v == 'grass']); tip = np.clip(shade[k, 1], 0, 1); firs = shade[k, 2] < .2; s = np.column_stack([tip*np.where(grass, 0, np.where(firs, .8, .72))]*2+[tip]); S[k, :, 1] = np.where((shade[k, 2] > .66)[:, None], tip[:, None], s); m = np.where(grass[:, None], n[k]*.35+(0, 0, 1.), n[k]*.8+(0, 0, .45)); N[k] = (m/np.linalg.norm(m, axis=1)[:, None])[:, None]
 started = time.time(); turf, (sea, bed) = ground() if LAND else [np.zeros((0, 3, 3))]*3, water(); print('ground and water', round(time.time()-started, 1), 's'); more = [(turf, TURF), (bed, QUAY), (sea, WATER)]; P = np.concatenate([tri]+[v[0] for v, _ in more]); N = np.concatenate([N]+[v[1] for v, _ in more]); S = np.concatenate([S]+[v[2] for v, _ in more]); K = np.concatenate([kind]+[np.full(len(v[0]), c, np.uint8) for v, c in more])
 r = np.empty(len(P)*3, [('p', '<f4', 3), ('n', 'i1', 4), ('s', 'u1', 4)]); r['p'] = P.reshape(-1, 3); r['n'][:, :3] = np.round(N.reshape(-1, 3)*127); r['n'][:, 3] = np.repeat(K, 3).view('i1'); r['s'][:, :3] = np.round(np.clip(S.reshape(-1, 3), 0, 1)*255); r['s'][:, 3] = 255; assert len(lights) <= 24, len(lights); body = r.tobytes()
+SMOKES = (L.CHIMNEY[0]-OX, OY-L.CHIMNEY[1], L.CHIMNEY[2]) if hasattr(L, 'CHIMNEY') else (0, 0, 0)                       # a fire burns below this chimney
 with open(f'{dst}/{L.MAP}.world', 'wb') as f:
-    f.write(b'F6W2'+struct.pack('<4i', len(r), len(lights), COLS*T, ROWS*T)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, -(2+(L.WATER+100)/1000), 1, 0)); [f.write(struct.pack('<4f', *q)) for q in lights]; f.write(struct.pack('<8f', 0, 0, 900, 0, 0, 0, 0, .01)+struct.pack('<5f', *unit(SUN), SUNPOWER, SKYPOWER)+body)
+    f.write(b'F6W2'+struct.pack('<4i', len(r), len(lights), COLS*T, ROWS*T)+struct.pack('<8f', OX, OY, PITCH, FOV, TALL, -(2+(L.WATER+100)/1000), 1, 0)); [f.write(struct.pack('<4f', *q)) for q in lights]; f.write(struct.pack('<8f', 0, 0, 900, 0, *SMOKES, .01)+struct.pack('<5f', *unit(SUN), SUNPOWER, SKYPOWER)+body)
 heights(), parts(); big = sorted(((int((own == i).sum()), v) for i, v in enumerate(names)), reverse=True)[:12]; print('EXPORT triangles', len(P), 'built', len(tri), 'of', was, 'turf', len(turf[0]), 'water', len(sea[0]), 'lamps', len(lights), 'MB', round(len(body)/1e6, 1), big)

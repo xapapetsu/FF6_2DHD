@@ -34,6 +34,7 @@
 #define GLOOM 0.
 #define REGAL false
 #define COSY false
+#define CABIN false
 #define PORT false
 #elif defined(HARBOUR)
 #define PORT true                                              // a harbour town by day, see port_scene.py: a place under the open sky like the others, but with colours of its own, and material 14 is the water of its canals and of the sea
@@ -45,6 +46,7 @@
 #define HOME false
 #define REGAL false
 #define COSY false
+#define CABIN false
 #define FIGHT false
 #define WIDE 0.
 #define FORGE false
@@ -52,6 +54,7 @@
 #define EARTH false
 #define MEADOW true
 #define WATER Live[3].w
+#define WOODS (abs(WATER + 99) < .5)                            // the same country, but a clearing in the woods without any water, see lodge_scene.py: roofs of clay, and ShaftB says where a chimney smokes
 #define FIRES false
 #define SUNNY 0.
 #define MURK 0.
@@ -67,6 +70,7 @@
 #define OUT (Count.w > .5 && Count.w < 1.5)                  // open sky instead of a cave
 #define HOME (Count.w > 1.5)                                 // a room in a house
 #define REGAL (HOME && PaneH.w > .5)                         // in the castle, see palace_kit.py
+#define CABIN (COSY && PaneH.w > -2.5 && PaneH.w < -1.9)     // the cabin in the woods: stones of ochre, blue flowers
 #define COSY (HOME && PaneH.w < -.5)                         // in a harbour town, see haven_kit.py: cream plaster, sandstone, brown bricks below.  How far below -1 says how much daylight fills the room, -3 is the old prison
 #define FIGHT (More.y > .5)                                  // a battlefield: seen from low down and up close, brighter, with a lens of its own
 #define WIDE (OUT && !FIGHT ? Pane[1].z : 0)                     // above 0: a wide plain in a snowstorm, and how deep the air is there
@@ -189,6 +193,7 @@ static const float3 TOWN[72] = {
     float3(.060,.068,.078), float3(.094,.105,.117), float3(.132,.146,.159), float3(.174,.190,.202), float3(.220,.238,.248), float3(.278,.297,.304),                           // 9 slabs of the quays and of the wall
     float3(.034,.029,.031), float3(.058,.049,.050), float3(.086,.072,.070), float3(.118,.098,.092), float3(.155,.129,.117), float3(.202,.170,.151),                           // 10 cobbles
     float3(.040,.040,.038), float3(.068,.067,.062), float3(.102,.099,.090), float3(.140,.136,.122), float3(.184,.179,.160), float3(.240,.233,.208) };                         // 11 rough stone down to the water
+static const float3 CLAY[6] = { float3(.090,.032,.016), float3(.150,.054,.022), float3(.225,.084,.031), float3(.310,.122,.043), float3(.405,.172,.062), float3(.520,.250,.100) };      // and roof tiles of burnt clay
 float3 turf(float3 q, float worn);
 float4 harbour(float3 p, float3 n, float4 st, int kind)      // w = how much it shines
 {
@@ -196,13 +201,13 @@ float4 harbour(float3 p, float3 n, float4 st, int kind)      // w = how much it 
     [branch] if (kind == 15)
     {
         if (st.z > .66) return float4((st.z > .85 ? float3(.80, .74, .66) : st.z > .75 ? float3(.72, .17, .20) : float3(.78, .40, .44)) * (.55 + .45 * st.y), 0);      // petals
-        float t = saturate(st.x * .60 + fbm(q * .021 + 40, 2) * .55 - .14); if (st.z < .2) return float4(lerp(lerp(float3(.010, .028, .016), float3(.022, .050, .024), t), lerp(float3(.040, .088, .040), float3(.088, .150, .060), t), st.y), 0);      // firs
+        float t = saturate(st.x * .60 + fbm(q * .021 + 40, 2) * .55 - .14); if (st.z < .2) return float4(lerp(lerp(float3(.010, .028, .016), float3(.022, .050, .024), t), lerp(float3(.040, .088, .040), float3(.088, .150, .060), t), WOODS ? saturate(st.y + .9 * (hash(q) - .5) * (.25 + st.y)) : st.y), 0);      // firs; close by one sees their needles
         return float4(lerp(lerp(float3(.034, .072, .020), float3(.074, .132, .030), t), lerp(float3(.125, .215, .046), float3(.275, .360, .088), t), st.y) * lerp(.60, 1.15, st.y), 0);
     }
     if (kind == 5) return float4(turf(q, st.y), 0);
     float wide = fbm(q * .055 + 31, 2), v; float3 tint = 1; [branch] if (kind == 2 || kind == 13) { v = .315 + .09 * grain(p, n, st, tint); st.y = st.y > .5; } else v = fbm(q * .42, 3) * .58 + wide * .30 + (st.x - .5) * .40 + .10 + st.y * .11 + (st.z - .5) * .10;
     if (kind == 7) v = .44 + (fbm(q * .16 + st.z * 9, 3) - .5) * .62 + (st.x - .5) * .22 + (hash(q) - .5) * .06 - .26 * smoothstep(.56, .74, fbm(float3((q.x + q.y) * .22, 5, q.z * .035), 2));      // limewash, with the marks the rain has left
-    int k = v < .36 ? 0 : min(1 + (int)((v - .36) / .09), 5), row = kind == 12 ? 4 : kind == 13 ? 5 : kind; float3 c = TOWN[row * 6 + k] * tint; float shine = kind == 8 ? .8 : kind == 3 ? .3 : kind == 6 ? .16 : kind == 9 ? .05 : 0;
+    int k = v < .36 ? 0 : min(1 + (int)((v - .36) / .09), 5), row = kind == 12 ? 4 : kind == 13 ? 5 : kind; float3 c = TOWN[row * 6 + k] * tint; [branch] if (WOODS) { if (kind == 6) c = CLAY[k] * lerp(.80, 1.18, st.x); else if (kind == 1) c *= float3(.98, .84, .60); } float shine = kind == 8 ? .8 : kind == 3 ? .3 : kind == 6 ? .16 : kind == 9 ? .05 : 0;
     if (kind == 10) { if (st.z > .93) c = float3(.190, .140, .070) * (.50 + .15 * k); else c *= lerp(float3(.94, .97, 1.08), float3(1.10, 1.01, .90), st.z); }                                                                    // one cobble in fifteen is of ochre
     int coat = kind == 13 ? ((int)round(paintOf * 255) >> 5) & 3 : 0; if (coat > 0) { float3 paint = coat == 3 ? float3(.060, .125, .215) : coat == 2 ? float3(.560, .520, .430) : float3(.300, .085, .050); c = lerp(paint * (.66 + .11 * k), c * .8, smoothstep(.60, .68, fbm(float3(q.xy * .20, q.z * .5) + 7, 3) + .10 * st.y)); }      // painted planks of the boats, worn through here and there
     if (kind == 6) { c *= lerp(float3(.86, .92, 1.0), float3(1.10, 1.06, 1.02), st.z); float m = smoothstep(.60, .74, fbm(q * .075 + 12, 2) + .10 * (fbm(q * .6, 1) - .5)); c = lerp(c, float3(.095, .120, .060) * (.6 + .2 * k), m * .40); }      // a little lichen
@@ -284,6 +289,7 @@ static const float3 HAVEN[72] = {
     float3(.042,.022,.013), float3(.072,.039,.022), float3(.105,.059,.034), float3(.142,.083,.048), float3(.185,.112,.067), float3(.240,.152,.095),
     float3(.120,.096,.070), float3(.158,.128,.094), float3(.198,.162,.120), float3(.240,.198,.148), float3(.284,.236,.179), float3(.332,.280,.216),
     float3(.050,.036,.034), float3(.078,.058,.054), float3(.110,.084,.077), float3(.146,.114,.104), float3(.186,.149,.136), float3(.235,.193,.178) };
+static const float3 BLOOM[6] = { float3(.006,.070,.260), float3(.010,.140,.460), float3(.018,.250,.680), float3(.035,.400,.880), float3(.090,.580,1.02), float3(.260,.760,1.10) };      // blue petals
 // every triangle says what it is made of (0-15) and to which movable part it belongs (1-15, 0 = always there).  Both share one signed byte, so the parts from 8 up arrive as negative numbers
 int code(float4 n) { int v = (int)round(n.w * 127); return v < 0 ? v + 256 : v; }
 int what(float4 n) { return FIGHT ? code(n) : code(n) & 15; }
@@ -325,8 +331,8 @@ float3 skin(float3 p, float3 n, float4 st, int kind)
             if (abs(fbm(q * .055 + 60, 2) - .5) < .0055 && fbm(q * .021 + 80, 1) > .50) t -= 2;
         }
         else t = (fbm(q * .42, 3) * .62 + fbm(q * .07 + 31, 2) * .34 + st.x * .20 + st.y * .07 + st.z * .13 - .44) / .085 + 1;      // the same pixels as on every stone of Narshe
-        t = max(floor(t), 0); int b = kind < 2 ? kind : kind > 4 && kind < 8 ? kind - 3 : kind == 9 ? 5 : -1; if (!COSY || kind == 2) b = -1;
-        return (b < 0 ? SHADE(RAMP, kind, t) * tint : SHADE(HAVEN, b + (PaneH.w < -2.5 ? 6 : 0), t)) * (COSY ? lerp(1, .12, saturate((up - 30) / 44)) : REGAL ? lerp(1, .20, saturate((up - 62) / 34)) : lerp(1, .22, saturate((up - 44) / 24)));      // between the rooms it is black, and high up the walls it gets dark
+        t = max(floor(t), 0); int b = kind < 2 ? kind : kind > 4 && kind < 8 ? kind - 3 : kind == 9 ? 5 : -1; if (!COSY || kind == 2) b = -1; [branch] if (CABIN) { if (kind == 6) return BLOOM[clamp((int)(st.x * 4 + st.y * 1.4 + hash(q) * 1.2), 0, 5)]; if (kind == 1) tint = float3(1.27, .98, .56); }
+        return (b < 0 ? SHADE(RAMP, kind, t) : SHADE(HAVEN, b + (PaneH.w < -2.5 ? 6 : 0), t)) * tint * (COSY ? lerp(1, .12, saturate((up - 30) / 44)) : REGAL ? lerp(1, .20, saturate((up - 62) / 34)) : lerp(1, .22, saturate((up - 44) / 24)));      // between the rooms it is black, and high up the walls it gets dark
     }
     v = fbm(q * .42, 3) * .62 + fbm(q * .07 + 31, 2) * .34 + st.x * .20 + st.y * .07 + st.z * .13;
     [branch] if (REGAL) { int a = v < .44 ? 0 : min(1 + (int)((v - .44) / .085), 5), b = kind < 2 ? kind : kind == 5 ? 2 : kind == 6 ? 3 : kind == 9 ? 4 : kind == 12 ? 5 : -1; return (b < 0 ? RAMP[kind * 6 + a] : ROYAL[b * 6 + a]) * lerp(1, .20, saturate((p.z - ground - 62) / 34)); }      // higher halls: the dark begins further up
@@ -530,7 +536,7 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     if (FIGHT && !OUT) sum = More.w * (Moon.w > 0 ? Moon.xyz * (.62 + .38 * n.z + saturate(dot(n, normalize(float3(-.50, -.62, .60))))) : float3(.15, .165, .27) * (.62 + .38 * n.z) + float3(.15, .18, .29) * saturate(dot(n, normalize(float3(-.50, -.62, .60)))));
     else if (HOME)
     {
-        sum = float3(.175, .150, .185) * .30 * (.72 + .28 * n.z) + .20 / PI * float3(.62, .60, 1) * saturate(dot(n, normalize(float3(-.35, -.55, .75)))); sum *= 1 + .7 * SUNNY - .35 * MURK; if (COSY && PaneH.w > -2.5) sum += saturate(-PaneH.w - 1) * SUNNY * lerp(float3(.15, .15, .23), float3(.13, .14, .17), MURK) * (.62 + .22 * n.z - .16 * n.y);      // the day outside fills the whole room
+        sum = float3(.175, .150, .185) * .30 * (.72 + .28 * n.z) + .20 / PI * float3(.62, .60, 1) * saturate(dot(n, normalize(float3(-.35, -.55, .75)))); sum *= 1 + .7 * SUNNY - .35 * MURK; if (COSY && PaneH.w > -2.5) sum += frac(-PaneH.w) * SUNNY * lerp(float3(.15, .15, .23), float3(.13, .14, .17), MURK) * (.62 + .22 * n.z - .16 * n.y);      // the day outside fills the whole room
         float c = saturate((dot(n, Moon.xyz) + wrap) / (1 + wrap)); [branch] if (c > 0) { float s = panes(p + n * .3); [branch] if (s > .01) sum += Moon.w * lerp(lerp(float3(.42, .62, 1), float3(3.1, 2.3, 1.5), SUNNY), float3(.62, .64, .66), MURK) * c * s * body(p, p + Moon.xyz * 160, me); }
     }
     else if (HALL) sum = float3(.034, .030, .032) * (.7 + .3 * n.z) + .032 * saturate(dot(n, normalize(float3(-.35, -.55, .75))));
@@ -917,8 +923,33 @@ float4 psJoin(float4 sp : SV_Position, float2 uv : TEXCOORD0) : SV_Target
         }
         return float4(c, d > 0 ? t : 9000);
     }
+#ifdef HARBOUR
+    [branch] if (WOODS && ShaftB.z > 1)                                                                                                     // smoke from the chimney of the cabin: it stands upright in the picture, leans with the wind and wears thin
+    {
+        float3 o = ShaftB.xyz; float k = (o.y - Eye.y) / dir.y; float3 q = Eye.xyz + dir * k; float up = q.z - o.z; [branch] if (k > 0 && k < t && up > 0 && up < 190)
+        {
+            float w = 2.2 + up * .115, u = (q.x - o.x - up * (.16 + up * .0016) - min(up * .08, 5) * sin(up * .045 - Eye.w * .55)) / w; [branch] if (abs(u) < 1.8)
+            {
+                float3 g = float3(floor((q.x - up * .2) * 2) * .5, 3, floor(q.z * 2) * .5 - Eye.w * 9) * .13; float n = fbm(g, 3), n2 = fbm(g + float3(-.16, 0, .16), 3), full = smoothstep(1.05, .25, abs(u) + (.5 - n) * 1.7) * smoothstep(0, 5, up) * exp(-up / 62) * .62;
+                c = lerp(c, lerp(float3(.19, .20, .22), float3(.62, .60, .56), saturate(.46 - u * .30 + (n - n2) * 2.6)) * lerp(.35, lerp(1, .55, GLOOM), EVE), full);
+            }
+        }
+    }
+#endif
     if (OUT) { float k = max(t - Count.z - 20, 0); k *= lerp(1, k * k / (k * k + 108900), EVE); return float4(lerp(lerp(float3(.020, .030, .058), lerp(float3(.150, .195, .300), float3(.34, .27, .29), saturate(.36 - dir.x * 1.5)), EVE), c, exp(-k / lerp(330, 420, EVE))), t); }      // the haze in the valleys; towards the evening sun it is golden.  By day it begins softly, or a gateway close by would look as if it were filled with fog
     c = lerp(HALL ? float3(.0100, .0072, .0062) : float3(.003, .004, .008), c, exp(-max(t - Count.z - (HOME ? 60 : HALL ? 40 : 10), 0) / (HALL ? 330 : 210)));
+#ifndef HARBOUR
+    [branch] if (HOME && ShaftB.z > 1)                                                                                                     // the steam of the kettle on the stove
+    {
+        float3 o = ShaftB.xyz; float k = (o.y - Eye.y) / dir.y; float3 q = Eye.xyz + dir * k; float up = q.z - o.z; [branch] if (k > 0 && k < t && up > 0 && up < 34)
+        {
+            float w = .7 + up * .10, u = (q.x - o.x + up * .10 - min(up * .09, 1.6) * sin(up * .22 - Eye.w * 1.3)) / w; [branch] if (abs(u) < 1.8)
+            {
+                float3 g = float3(floor(q.x * 3) / 3, 3, floor(q.z * 3) / 3 - Eye.w * 5) * .34; float n = fbm(g, 3); c += float3(.30, .27, .24) * smoothstep(1.05, .2, abs(u) + (.5 - n) * 1.8) * smoothstep(0, 2, up) * exp(-up / 11) * .55;
+            }
+        }
+    }
+#endif
     [branch] if (HOME) { float beam = beamed(dir, t * .80, t, frac(52.9829189 * frac(dot(sp.xy, float2(.06711056, .00583715))))); return float4(c + lerp(lerp(float3(.42, .64, 1), float3(1.1, .86, .60), SUNNY), float3(.40, .41, .42), MURK) * beam * Moon.w * .00115, t); }
     float beam = 0, far = min(t, 700); [unroll] for (int j = 0; j < 14; j++) { float3 q = Eye.xyz + dir * (far * .45 + far * .55 * (j + hash(float3(sp.xy, j))) / 14); float3 l; float r2; float k = shaftAt(q, l, r2); [branch] if (k > .001) beam += k * saturate(1 - q.z / 230) * (.7 + .5 * fbm(q * .05 + float3(0, 0, -Eye.w * .12), 1)); }
     return float4(c + (HALL ? float3(1, .80, .56) : float3(.50, .76, 1)) * beam * far * .55 / 14 * .00075 * (1 - Live[0].w), t);      // where there is nothing to see, t is endless

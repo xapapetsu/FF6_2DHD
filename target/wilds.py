@@ -8,11 +8,11 @@ class Many:                                                                     
     def done(s, kind): s.t and G.add(np.concatenate(s.t), kind, np.concatenate(s.s)); s.t, s.s = [], []
 GREEN, WHITE = Many(), Many()
 def flat_strip(l, r): a, b, c, d = l[:-1], r[:-1], r[1:], l[1:]; return np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
-def fir(p, h, snow=.6):                                                                                              # tiers of boughs that hang under their load of snow; p its foot, h its height
-    p = np.asarray(p, float); lean = R.normal(0, .012, 2); up = np.array((*lean, 1.)); wide = h*R.uniform(.19, .235); n = max(7, int(h/7.2)); turn = R.uniform(0, 6.3); side_ = R.uniform(0, 6.3)
+def fir(p, h, snow=.6, skirt=.10, fine=1.):                                                                                              # tiers of boughs that hang under their load of snow; p its foot, h its height
+    p = np.asarray(p, float); lean = R.normal(0, .012, 2); up = np.array((*lean, 1.)); wide = h*R.uniform(.19, .235); n = max(7, int(h*fine**.5/7.2)); turn = R.uniform(0, 6.3); side_ = R.uniform(0, 6.3)
     lathe(p-up*3, [(h*.020+.5, 0), (h*.016+.3, h*.4), (.2, h*.97)], WOOD, 8, up, .25)
     for k in range(n):
-        u = k/(n-1); z = h*(.10+.80*u**.92); r0 = wide*(1-u)**.82*R.uniform(.92, 1.08)+h*.018; m = max(5, int(6+r0*.42)); turn += 2.4
+        u = k/(n-1); z = h*(skirt+(.90-skirt)*u**.92); r0 = wide*(1-u)**.82*R.uniform(.92, 1.08)+h*.018; m = max(5, int((6+r0*.42)*fine)); turn += 2.4
         for j in range(m):
             a = turn+j*2*math.pi/m+R.uniform(-.16, .16); d, s = np.array((math.cos(a), math.sin(a), 0)), np.array((-math.sin(a), math.cos(a), 0)); L = r0*R.uniform(.80, 1.16); drop = L*R.uniform(.42, .62); w = 2*math.pi*r0/m*R.uniform(.50, .64)+.5; g = R.uniform(.05, .75); c = 5 if L > 9 else 4; t = np.linspace(0, 1, c+1)
             mid = p+up*z+d*(L*t)[:, None]+np.array((0, 0, 1.))*(h*.035*(1-t)-drop*t**1.5)[:, None]; mid[:, 2] += R.normal(0, .15, c+1); ww = w*np.array([.35]+[(1.-.62*(q-.25)**2*1.9)*(1.12 if i % 2 else .74) for i, q in enumerate(t[1:-1])]+[.10]); low = np.array((0, 0, -1.))

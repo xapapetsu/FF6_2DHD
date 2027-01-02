@@ -59,14 +59,28 @@ def counter(pts, z=0., h=14.6, w=10.6, top=12.2, trimmed=STEEL):                
     return z+h+.7
 
 # ---- warmth and light
-def stove(x, y, z=0., back=10., side_=1, power=-1.3e4):                                                             # a brass stove with a pot belly, a red enamelled dome and a pipe that swings up and into the wall `back` behind it
-    c = P(x, y, z); q = lambda u, v, h: c+(u, v, h)
-    for t in (-.7, .7, 2.4, 3.9): a = q(math.sin(t)*4.2, -math.cos(t)*4.2, 0); lathe(a, [(0, 0), (1.3, 0), (1.35, .7), (.8, 1.5), (.7, 3.4), (0, 3.4)], BRASS, 10, tone=.45)
-    lathe(q(0, 0, 2.6), [(0, 0), (4.6, 0), (5., .6), (4.7, 1.2), (5.9, 2.8), (7., 5.6), (7.1, 8.2), (6.3, 11), (4.7, 13.2), (3.7, 14.2), (3.6, 15.2), (4.4, 15.5), (4.4, 16.4), (0, 16.4)], BRASS, 26, tone=.55); [lathe(q(0, 0, 2.6+h), [(r, 0), (r+.45, .1), (r+.45, .9), (r, 1.)], BRASS, 26, tone=.9) for h, r in ((4.4, 6.65), (10.2, 6.5))]
-    lathe(q(0, 0, 19.), [(4.1, 0), (4.15, 1.), (3.6, 2.6), (2.3, 3.8), (.9, 4.3), (.75, 4.9), (1.1, 5.4), (.7, 6.1), (0, 6.3)], RED, 22, tone=.85); f = Face(q(-2.7, -7., 0), q(2.7, -7., 0))
-    f.box(-.5, 5.9, 5., 12., -1.4, .5, IRON, .3, .7); f.box(.4, 5., 5.8, 11.2, .2, .62, GLASS, .1, .2); glow(.34, .05, 1.); [f.box(u-.24, u+.24, 5.6, 11.4, .5, 1.05, IRON, .1, .5) for u in (1.3, 2.25, 3.15, 4.1)]; f.box(-1.1, 6.5, 3.9, 5., -1., 1.7, IRON, .2, .6); lathe(f.p(5.5, 8.5, .5), [(0, 0), (.6, 0), (.6, .9), (0, 1.1)], BRASS, 8, f.n, .9)
-    s = side_; tube([q(s*4.4, .6, 13.4), q(s*7.6, 1., 14.4), q(s*9., 1.6, 18), q(s*8., 2.2, 22.6), q(s*7.6, 2.8, 27.4), q(s*8.6, 4, 32), q(s*8.8, 6., 34.6), q(s*8.8, back, 35.2)], 1.55, BRASS, .6, 12, (.04, .34, .62, .86)); lathe(q(s*8.8, back-.4, 35.2), [(1.5, 0), (3., 0), (3., .7), (1.5, 1.1)], BRASS, 16, (0, -1, 0), .8)
-    if power: lamps.append((q(-.4, -12.5, 9.5), power))
+def flue(pts, rs, kind=BRASS, tone=.6, seg=16):                                                                      # a pipe that swells at its joints; rs: how thick it is at each of the points
+    q = np.array(pts, float); m = np.linspace(0, len(q)-1, (len(q)-1)*7+1); c = np.array([np.asarray(catmull(q, t)) for t in m]); rr = np.interp(m, range(len(rs)), rs); d = np.gradient(c, axis=0); d /= np.linalg.norm(d, axis=1)[:, None]; n = unit(np.cross(d[0], (.3, .9, .2))); R_ = []; an = np.linspace(0, 2*math.pi, seg+1)
+    for o, t, r in zip(c, d, rr): n = unit(n-t*(n @ t)); R_.append(o+(np.cos(an)[:, None]*n+np.sin(an)[:, None]*np.cross(t, n))*r)
+    sheet(np.array(R_), kind, tone=tone); return c, d, rr
+def teakettle(c, s=1., side_=1):                                                                                     # of red enamel: a round belly, a beak on the left, a handle on the right, a black knob on its lid
+    c = np.asarray(c, float); k = side_; q = lambda u, v, h: c+np.array((k*u, v, h))*s; lathe(c, [(r*s, h*s) for r, h in ((0, 0), (3.5, 0), (4.5, .7), (5., 2.4), (4.7, 4.5), (3.7, 6.3), (2.9, 7.), (0, 7.))], RED, 26, tone=.72); lathe(c, [(r*s, h*s) for r, h in ((3.55, .02), (4.1, .05), (4.15, .5), (3.6, .6))], IRON, 24, tone=.5)
+    lathe(q(0, 0, 6.9), [(r*s, h*s) for r, h in ((3.2, 0), (3.25, .35), (2.5, 1.1), (1., 1.6), (0, 1.7))], RED, 22, tone=.95); lathe(q(0, 0, 8.4), [(r*s, h*s) for r, h in ((.5, 0), (.45, .5), (1., 1.), (1.05, 1.5), (.6, 2.), (0, 2.1))], IRON, 14, tone=.7)
+    flue([q(-3.6, 0, 1.9), q(-5.4, 0, 3.2), q(-6.2, 0, 5.2), q(-7.4, 0, 6.9)], [1.5*s, 1.15*s, .85*s, .75*s], RED, .8, 12); lathe(q(-7.3, 0, 6.8), [(0, 0), (.95*s, 0), (.95*s, .45*s), (0, .46*s)], IRON, 12, (-.55*k, 0, .84), .2)
+    flue([q(3.2, 0, 6.5), q(5.4, 0, 7.1), q(6.9, 0, 5.7), q(6.5, 0, 3.6), q(4.5, 0, 2.2)], [.6*s, .7*s, .75*s, .7*s, .6*s], RED, .55, 10); return q(-8., 0, 7.8)
+def stove(x, y, z=0., back=10., side_=1, power=-1.3e4, kettle=True, up=0.):                                                # a brass stove as it stands in so many houses: a round belly on a broad foot, a square door with the embers behind it, a red kettle on top, and a pipe that leaves it at the side, climbs in a curve and goes into the wall `back` behind it.  up: no wall is near, so the pipe climbs that high, above everybody's head, and runs back to the wall
+    c = P(x, y, z); q = lambda u, v, h: c+(u, v, h); a = At(x, y, z); s = side_
+    for u in (-1, 1):
+        for v in (-5.2, 4.8): lathe(q(u*6.6, v, 0), [(0, 0), (1.25, 0), (1.45, .6), (.95, 1.5), (1.1, 2.2), (0, 2.2)], BRASS, 12, tone=.5)
+    a.box(-7.9, 7.9, -6.5, 6., 2., 3.3, BRASS, .45, .85); a.box(-7., 7., -5.6, 5.2, 3.3, 4.3, BRASS, .35, .45); [a.bar((u*7.2, -5.7, 3.2), (u*5.4, -4.6, 7.4), 1.3, 1.1, BRASS, .9) for u in (-1, 1)]      # its foot, with a brace at each corner
+    lathe(q(0, -.3, 4.2), [(0, 0), (4.9, 0), (6.3, 1.1), (7.5, 3.), (8.1, 5.6), (7.9, 8.), (6.9, 10.3), (5.3, 12.1), (4., 13.), (3.9, 13.6), (4.8, 13.9), (5., 14.1), (5., 15.), (0, 15.)], BRASS, 36, tone=.6); lathe(q(0, -.3, 16.9), [(4.2, 0), (4.7, .15), (4.7, .9), (4.1, 1.)], BRASS, 30, tone=.95)
+    f = Face(q(-3.8, -7.9, 4.6), q(3.8, -7.9, 4.6)); [f.box(*w, -2.2, .9, BRASS, .3, t) for w, t in (((-.2, 7.8, 7., 8.2), 1.), ((-.2, 7.8, 0, 1.1), .7), ((-.2, 1., 1.1, 7.), .95), ((6.6, 7.8, 1.1, 7.), .6))]; f.box(.9, 6.7, 1., 7.1, -1.9, -.7, GLASS, .1, .2); glow(.30, .05, 1.); [f.box(*w, -.8, .3, IRON, .15, .4) for w in ((1., 6.6, 5.7, 7.), (1., 6.6, 1.1, 2.1), (1., 2., 2.1, 5.7), (5.6, 6.6, 2.1, 5.7))]; [f.box(u-.27, u+.27, 2., 5.8, -.6, .1, IRON, .1, .4) for u in (3.2, 4.4)]; f.box(-.8, 8., -1., -.1, -1.4, 2.1, BRASS, .25, .75); lathe(f.p(6.55, 3.8, .9), [(0, 0), (.4, 0), (.4, .6), (.8, .9), (.6, 1.6), (0, 1.7)], IRON, 10, f.n, .9)
+    if up: p, d, r = flue([q(s*5., .6, 11.8), q(s*8.2, .9, 12.8), q(s*10.4, 1.2, 15.), q(s*10.6, 1.4, 19.), q(s*10.7, 2., up-4.), q(s*10.9, 5., up-.4), q(s*11.4, 10., up), *[q(s*(11.4+3.2*t), 10+(back-10)*t, up+.4*t) for t in (.25, .5, .75, 1.)]], [1.6, 1.55, 2.15, 1.75, 1.75, 2.2, 1.8, 1.7, 1.7, 1.7, 1.7], BRASS, .62)
+    else: p, d, r = flue([q(s*5., .6, 11.8), q(s*8.2, .9, 12.8), q(s*10.6, 1.3, 14.8), q(s*10.9, 1.9, 19.), q(s*9.7, 2.6, 24.5), q(s*8.4, 3.4, 30.), q(s*8., 4.4, 34.5), q(s*8.9, 6.6, 38.2), q(s*9.8, min(9.4, back-.6), 39.8), q(s*10., back, 40.)], [1.6, 1.55, 2.15, 1.85, 1.5, 1.45, 2.15, 1.9, 1.75, 1.75], BRASS, .62)
+    for i in (5, 20, 31, 46) if not up else (5, 20, 34, 48, 62): lathe(p[i]-d[i]*.6, [(r[i]-.1, 0), (r[i]+.5, .1), (r[i]+.5, 1.1), (r[i]-.1, 1.2)], BRASS, 16, d[i], .95)      # the rings where its pieces meet
+    lathe(q(s*(14.6 if up else 10.), back-.2, up+.4 if up else 40.), [(1.6, 0), (2.9, 0), (2.9, .5), (2.1, 1.), (1.6, 1.1)], BRASS, 20, (0, -1, 0), .25)
+    if kettle: STEAMS.append(teakettle(q(-.4, -.3, 19.2), .92, s))
+    if power: lamps.append((q(-.2, -15.5, 8.), power))
 def lamps_on(f, u, v, power, two=False): [sconce(f, u+s, v, power/(2 if two else 1)) for s in ((-4.4, 4.4) if two else (0,))]
 
 # ---- cabinets, tables, chairs

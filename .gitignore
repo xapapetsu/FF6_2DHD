@@ -16,5 +16,7 @@ captures/
 !docs/vector_*.jpg
 !docs/figaro_*.jpg
 !docs/south_*.jpg
+!docs/port_*.jpg
+!docs/lodge_*.jpg
 # notes and folders of one PC
 local/
