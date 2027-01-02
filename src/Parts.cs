@@ -25,6 +25,7 @@ namespace FF6TwoDHD
     /// "fall x, from y, to y, height, speed (units a second), pose": the flat game shows a fall as a slide down the map from one y to the other; in 3D whoever does that in this pose drops from the height onto the second place.
     /// "from column row": the game cuts this map out of a larger sheet and this is the first tile it uses, such as for the rooms of Figaro Castle.
     /// The line in maps.txt can say it too ("| from 73 4"), for a second map that is cut out in another way.
+    /// "sink part x y depth pictures name" goes together with a gate: when the game shows the pictures of its drawing in which it goes down (name_00, name_01 ...), the 3D part goes down with them, to this depth at the last one. Figaro Castle on the world map.
     /// "rest marks": all machinery stands still as long as these marks of the story are set, and those with a ! in front are not. With several such lines one is enough. It comes to a stop and starts again slowly.
     /// "glow x y size" names a drawing that glows from inside, such as the frozen esper. "light name colour" names drawings that wander about and shine on everything near them: colour 1 is pale, 2 is golden.
     /// </summary>
@@ -33,7 +34,7 @@ namespace FF6TwoDHD
         sealed class Part { public bool Chest, Door, Gate; public string Name; public float X, Y; public int Before, After; public Box Box; public Moving Moving; public bool Done; }
         readonly List<Part> parts = new List<Part>(); float next; int sent = -1, sorted = -1; bool gates; readonly List<(float X, float Y, string Size)> glows = new List<(float, float, string)>(); readonly List<(string Name, int Colour)> lights = new List<(string, int)>();
 
-        sealed class Mover { public int Part; public bool Pull, Swing, Spin, Chain, Pump, Sway, Met, On; public Vector2 At; public Vector3 Pivot, Axis, Shift; public float Angle, Seconds, T, Reach, Until, Far, Phase; public string Pose; public Moving Moving; public Person Who; }
+        sealed class Mover { public int Part; public bool Sink, Pull, Swing, Spin, Chain, Pump, Sway, Met, On; public Vector2 At; public Vector3 Pivot, Axis, Shift; public float Angle, Seconds, T, Reach, From, Until, Far, Phase; public string Pose; public Moving Moving; public Person Who; }
         sealed class Fall { public float X, From, To, Height, Speed, Y, T; public string Pose; public int Frame = -9; }
         /// <summary>Where the part of the sheet begins that the game uses as this map, in its own pixels.</summary>
         public Vector2 From;
@@ -57,6 +58,7 @@ namespace FF6TwoDHD
                 if (a[0] == "bed" && a.Length == 8) { s.beds.Add(new Bed { At = new Vector2(float.Parse(a[1], c), float.Parse(a[2], c)), Empty = int.Parse(a[3], c), Full = int.Parse(a[4], c), Feet = new Vector3(float.Parse(a[1], c), float.Parse(a[5], c), float.Parse(a[6], c)), Back = float.Parse(a[7], c) }); continue; }
                 if (a[0] == "slide" && a.Length == 8) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), 0f), Shift = new Vector3(float.Parse(a[4], c), -float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.right, Seconds = Mathf.Max(0.05f, float.Parse(a[7], c)) }); continue; }
                 if (a[0] == "pull" && a.Length == 15) { var f = new float[13]; for (int i = 1; i < 14; i++) f[i - 1] = float.Parse(a[i], c); s.movers.Add(new Mover { Part = (int)f[0], Pull = true, Pivot = new Vector3(f[1], f[2], f[3]), Axis = new Vector3(f[4], f[5], f[6]).normalized, Angle = f[7] * Mathf.Deg2Rad, Shift = new Vector3(f[8], -f[9], f[10]), At = new Vector2(f[11], f[12]), Pose = a[14], Seconds = 0.52f }); continue; }
+                if (a[0] == "sink" && a.Length == 7) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Sink = true, At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), 0f), Axis = Vector3.right, Shift = new Vector3(0f, 0f, -float.Parse(a[4], c)), Seconds = Mathf.Max(1f, float.Parse(a[5], c) - 1f), Pose = a[6] + "_" }); continue; }
                 if (a[0] == "rest" && a.Length > 1) { s.rests.Add(a); continue; }
                 if (a[0] == "swing" && a.Length == 10) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Swing = true, At = new Vector2(float.Parse(a[2], c), float.Parse(a[3], c)), Pivot = new Vector3(float.Parse(a[4], c), float.Parse(a[5], c), float.Parse(a[6], c)), Axis = Vector3.forward, Angle = float.Parse(a[7], c) * Mathf.Deg2Rad, Seconds = Mathf.Max(0.05f, float.Parse(a[8], c)), Reach = float.Parse(a[9], c) }); continue; }
                 if (a[0] == "spin" && a.Length == 10) { s.movers.Add(new Mover { Part = int.Parse(a[1], c), Spin = true, Pivot = new Vector3(float.Parse(a[2], c), float.Parse(a[3], c), float.Parse(a[4], c)), Axis = new Vector3(float.Parse(a[5], c), float.Parse(a[6], c), float.Parse(a[7], c)).normalized, Angle = float.Parse(a[8], c) * Mathf.Deg2Rad, Reach = float.Parse(a[9], c), Seconds = 1f }); continue; }
@@ -97,7 +99,7 @@ namespace FF6TwoDHD
             count = 0; if (movers.Count == 0) return null; float now = Time.unscaledTime; bool begins = born < 0f; if (begins) born = now; Meet();
             foreach (var m in movers)
             {
-                if (m.Spin || m.Pull || m.Moving != null) continue;
+                if (m.Spin || m.Pull || m.Sink || m.Moving != null) continue;
                 float best = m.Swing ? 20f : 60f, up = m.Swing ? 32f : 0f; foreach (var t in tiles) { if (t == null) continue; var at = place(t.transform.position); float d = Mathf.Abs(at.x - m.At.x) + Mathf.Abs(at.y + up - m.At.y);      // a door's tiles have their middle two rows above its step
                     if (d < best) { best = d; m.Moving = t; } }
             }
@@ -121,7 +123,7 @@ namespace FF6TwoDHD
             else if (rests.Count > 0) { clock += Time.unscaledDeltaTime * Soft(power); run = clock; } bool north = player.y < lastY - 0.01f; lastY = player.y;
             foreach (var m in movers)
             {
-                if (m.Spin) continue;
+                if (m.Spin) continue; if (m.Sink) { m.T = Mathf.Abs(m.Reach - m.T) > 0.3f ? m.Reach : Mathf.MoveTowards(m.T, m.Reach, step * 2f); continue; }      // a little smoother than the pictures. It can also be somewhere else all at once, when it comes up in another desert
                 if (m.Swing && begins && Mathf.Abs(player.x - m.At.x) < 10f && player.y > m.At.y - 4f && player.y < m.At.y + 48f) { m.Met = true; m.T = 1f; m.Until = now + 1.1f; }      // somebody has just come out of this door
                 if (!m.Pull && m.Moving != null) { m.On = m.Moving.IsPlaying || m.Moving.GetElapsedFrame() > 0; if (!m.Met) { m.Met = true; m.T = m.On ? 1f : 0f; } }
                 if (m.Pull && m.On && !m.Met) { m.Met = true; if (now - born < 0.35f) m.T = 1f; }
@@ -137,8 +139,8 @@ namespace FF6TwoDHD
             count = shown.Count;
             for (int i = 0; i < count; i++)
             {
-                var m = shown[i]; float k = m.Spin ? 1f : m.Pull ? Swing(m.T) : Soft(m.T), turn = m.Angle * k; if (m.Chain) { k = m.Angle * run % 1f; turn = 0f; } else if (m.Pump) { k = 0.5f - 0.5f * Mathf.Cos((run / m.Seconds + m.Phase) % 1f * Mathf.PI * 2f); turn = 0f; } else if (m.Sway) { float u = run * Mathf.PI * 2f / m.Seconds; turn = m.Angle * (0.7f * Mathf.Sin(u) + 0.3f * Mathf.Sin(u * 2.7f)); } else if (m.Spin) turn = m.Angle * (run % (Mathf.PI * 2f / Mathf.Max(0.01f, Mathf.Abs(m.Angle))));
-                int o = i * 12; var to = toFile(new Vector2(m.Pivot.x, m.Pivot.y)); moves[o] = to.x; moves[o + 1] = to.y; moves[o + 2] = m.Pivot.z; moves[o + 3] = m.Part + m.Reach * 0.001f; moves[o + 4] = m.Axis.x; moves[o + 5] = m.Axis.y; moves[o + 6] = m.Axis.z; moves[o + 7] = turn; moves[o + 8] = m.Shift.x * k; moves[o + 9] = m.Shift.y * k; moves[o + 10] = m.Shift.z * k; moves[o + 11] = m.Swing || m.Spin ? 1f : 0f;
+                var m = shown[i]; float k = m.Spin ? 1f : m.Pull ? Swing(m.T) : m.Sink ? m.T : Soft(m.T), turn = m.Angle * k; if (m.Chain) { k = m.Angle * run % 1f; turn = 0f; } else if (m.Pump) { k = 0.5f - 0.5f * Mathf.Cos((run / m.Seconds + m.Phase) % 1f * Mathf.PI * 2f); turn = 0f; } else if (m.Sway) { float u = run * Mathf.PI * 2f / m.Seconds; turn = m.Angle * (0.7f * Mathf.Sin(u) + 0.3f * Mathf.Sin(u * 2.7f)); } else if (m.Spin) turn = m.Angle * (run % (Mathf.PI * 2f / Mathf.Max(0.01f, Mathf.Abs(m.Angle))));
+                int o = i * 12; var to = toFile(new Vector2(m.Pivot.x, m.Pivot.y)); moves[o] = to.x; moves[o + 1] = to.y; moves[o + 2] = m.Pivot.z; moves[o + 3] = m.Part + (m.Sink ? 0f : m.Reach * 0.001f); moves[o + 4] = m.Axis.x; moves[o + 5] = m.Axis.y; moves[o + 6] = m.Axis.z; moves[o + 7] = turn; moves[o + 8] = m.Shift.x * k; moves[o + 9] = m.Shift.y * k; moves[o + 10] = m.Shift.z * k; moves[o + 11] = m.Swing || m.Spin ? 1f : 0f;
             }
             for (int i = count; i < last; i++) Array.Clear(moves, i * 12, 12); int all = Math.Max(count, last); last = count; count = all;      // a place that is free again has to be handed over once more, empty
             return moves;
@@ -222,10 +224,37 @@ namespace FF6TwoDHD
         /// <summary>Most of the game's drawings are only called "Default_00", so a gate can also be known by the size of its picture, such as 48x48.</summary>
         static bool Is(Sprite s, string name) => s.name.Contains(name) || (s.texture != null && s.texture.name.Contains(name)) || $"{s.rect.width:F0}x{s.rect.height:F0}" == name;
 
+        /// <summary>The number in the name of a picture: 7 in "Hidding_07(Clone)". 0 when the name begins in another way.</summary>
+        static int Number(string name, string pose) { int n = 0; if (name.StartsWith(pose)) for (int i = pose.Length; i < name.Length && char.IsDigit(name[i]); i++) n = n * 10 + name[i] - '0'; return n; }
+
+        /// <summary>The game's own dust around a castle that dives is a flat picture that hangs in the air. While it is there, clouds of sand well up around the 3D walls instead. True: this was such a dust.</summary>
+        public bool Stir(float x, float y)
+        {
+            foreach (var m in movers) if (m.Sink && Mathf.Abs(x - m.At.x) + Mathf.Abs(y - m.At.y) < 24f) { float now = Time.unscaledTime; if (now > m.Until + 0.2f) m.From = now; m.Until = now; return true; }
+            return false;
+        }
+        /// <summary>Does something here stir up sand?</summary>
+        public bool Dives { get { foreach (var m in movers) if (m.Sink) return true; return false; } }
+        /// <summary>The clouds of sand for Fx.Smoke: the place, and a number for each cloud plus its age from 0 to 1. Returns how many.</summary>
+        public int Sand(float[] to, Func<Vector2, Vector2> toFile, Func<Vector2, float> ground)
+        {
+            const float Life = 1.25f; int n = 0; float now = Time.unscaledTime;
+            foreach (var m in movers)
+            {
+                if (!m.Sink || now > m.Until + Life) continue;
+                for (int i = 0; i < 16 && n < 16; i++)
+                {
+                    float u = now / Life + i / 16f; int round = (int)u; float age = u - round, born = now - age * Life, a = (i * 0.618034f + round * 0.37f) * Mathf.PI * 2f; if (born < m.From || born > m.Until) continue;
+                    var at = new Vector2(m.At.x + Mathf.Cos(a) * 23f, m.At.y + 1f + Mathf.Sin(a) * 15f); var f = toFile(at); int k = n++ * 4; to[k] = f.x; to[k + 1] = f.y; to[k + 2] = ground(at); to[k + 3] = 1 + (i * 7 + round * 3) % 29 + Mathf.Min(age, 0.999f);
+                }
+            }
+            return n;
+        }
+
         /// <summary>Is this visible drawing, which stands there on the original map, a gate that we have in 3D?</summary>
         public bool IsGate(SpriteRenderer r, Vector2 at)
         {
-            foreach (var p in parts) if (p.Gate && Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y) < 34f && Is(r.sprite, p.Name)) { p.Done = false; return true; }
+            foreach (var p in parts) if (p.Gate && Mathf.Abs(p.X - at.x) + Mathf.Abs(p.Y - at.y) < 34f && Is(r.sprite, p.Name)) { p.Done = false; foreach (var m in movers) if (m.Sink && m.Part == p.Before) m.Reach = Mathf.Clamp01(Number(r.sprite.name, m.Pose) / m.Seconds); return true; }
             return false;
         }
 

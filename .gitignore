@@ -18,5 +18,6 @@ captures/
 !docs/south_*.jpg
 !docs/port_*.jpg
 !docs/lodge_*.jpg
+!docs/world_*.jpg
 # notes and folders of one PC
 local/

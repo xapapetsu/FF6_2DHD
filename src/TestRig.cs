@@ -127,7 +127,7 @@ namespace FF6TwoDHD
             if (march != null) { if (march.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; } march.Sharpen(tilt ? Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12) : 0); }
             if (stage != null && stage.Tick()) { Plugin.L.LogInfo($"Read in {Time.unscaledTime - askedAt:F2} s."); fxLog = Time.unscaledTime + 4f; frames = Time.frameCount; framesFrom = Time.unscaledTime; }
             if (world != null && world.Castle != null) { world.Castle.Hero(player == null ? null : player.transform); world.Castle.Follow(tilt && world.Ready, OnMap); }
-            LookAhead();
+            LookAhead(); try { overworld.Tick(fieldMap, tilt && world != null, Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12)); } catch (Exception e) { overworld.Failed(e); }
             if (player != null && Time.unscaledTime >= nextSprites) { nextSprites = Time.unscaledTime + 0.25f; long from = Cost.Start(); FollowMap(); if (tilt && Time.unscaledTime >= nextSoft && crowd.Puffs.Count > 0) { nextSoft = Time.unscaledTime + 1f; SoftSmoke(); } Cost.Stop("watching the map", from); }
             if (player != null && !reported && Time.unscaledTime > foundAt + 3f) { reported = true; Report(); }
 
@@ -235,7 +235,7 @@ namespace FF6TwoDHD
         }
 
         // The game keeps its coloured sheets ready and switches them on when a flash or a fade begins.
-        readonly List<Transform> sheets = new List<Transform>(); float nextSheets, shownAt;
+        readonly Overworld overworld = new Overworld(); Vector3 middle; readonly List<Transform> sheets = new List<Transform>(); float nextSheets, shownAt;
         void FindSheet(FieldMap fm, float now)
         {
             if (now >= nextSheets || sheets.Exists(q => q == null))
@@ -292,7 +292,7 @@ namespace FF6TwoDHD
             if (fieldMain == null) return; var o = fieldMain.transform.position; float left = world.Sx - world.W * 0.5f - o.x, top = world.H * 0.5f + world.Sy - o.y; int n = 0;
             foreach (var t in crowd.Puffs)
             {
-                if (t == null || !t.gameObject.activeInHierarchy || (world.Castle != null && world.Castle.Owns(t))) continue; var p = t.position; float x = p.x - left, y = top - p.y; bool shown = true; Vector3 to;
+                if (t == null || !t.gameObject.activeInHierarchy || (world.Castle != null && world.Castle.Owns(t))) continue; var p = t.position; float x = p.x - left, y = top - p.y; bool shown = true; Vector3 to; if (world.Parts != null && world.Parts.Stir(x, y)) continue;
                 if (world.Smoke == null || !world.Smoke.Find(x, y, out shown, out to)) { shown = true; var g = GroundAt(p.x + o.x, p.y + o.y, false); to = new Vector3(x, y - g.north, g.up + 6f); }
                 if (!shown || Mathf.Abs(to.x + left) > 420f || Mathf.Abs(top - to.y) > 420f) continue;
                 posed.Add(new Pose { t = t, pos = t.localPosition, rot = t.localRotation, scale = t.localScale });
@@ -300,7 +300,7 @@ namespace FF6TwoDHD
                 t.gameObject.layer = 0; raised.Add(t.gameObject);
                 if (n < 16 && t.gameObject.activeInHierarchy) { int i = n++ * 4; smokes[i] = to.x - world.Ox; smokes[i + 1] = world.Oy - to.y; smokes[i + 2] = to.z; smokes[i + 3] = Mathf.Max(t.GetComponent<MeshRenderer>().bounds.extents.x, 1f); }
             }
-            if (world.Castle != null) n = world.Castle.Fires(smokes, q => new Vector2(q.x - world.Ox, world.Oy - q.y)); GetFx()?.Smoke(smokes, n);
+            if (world.Castle != null) n = world.Castle.Fires(smokes, q => new Vector2(q.x - world.Ox, world.Oy - q.y)); else if (world.Parts != null && world.Parts.Dives) n = world.Parts.Sand(smokes, q => new Vector2(q.x - world.Ox, world.Oy - q.y), q => world.Land == null ? 0f : world.Land.At(q.x, q.y, false).up); GetFx()?.Smoke(smokes, n);
         }
 
         readonly Dictionary<int, (float up, bool front)> seats = new Dictionary<int, (float, bool)>(); readonly HashSet<int> mounts = new HashSet<int>(); const float Tallest = 18.5f;      // the machines are taller than that, the birds are not
@@ -364,7 +364,7 @@ namespace FF6TwoDHD
             foreach (var (t, shadow, root, r) in crowd.There)
             {
                 if (shadow) continue; if (world != null && world.Ready && IsSave(r)) { gone.Add(r.GetInstanceID()); savePoints.Add((t.position, t.position.z < UpperZ)); continue; } if (things && Sparkles(r)) { var m = OnMap(t.position + o); char s = world.Smoke.At(m.x, m.y); if (s == '-') { gone.Add(r.GetInstanceID()); continue; } if (s == '=') plain.Add(r.GetInstanceID()); }      // things the 3D place has itself, such as a boulder, and things that do not shine
-                if (world != null && world.Ready && (world.View != null && world.View.Waits(root) || world.Ride != null && world.Ride.Beyond((root == null ? t : root).position.y - c.y))) { gone.Add(r.GetInstanceID()); continue; }      /* asked for the feet, so that a bird and its rider always stay together */ if (world != null && world.Ready && world.Castle != null && world.Castle.Is(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || crowd.Signs.Contains(r.GetInstanceID()) || crowd.Riders.ContainsKey(r.GetInstanceID())) continue;
+                if (world != null && world.Ready && (world.View != null && world.View.Waits(root) || world.Ride != null && world.Ride.Beyond((root == null ? t : root).position.y - c.y))) { gone.Add(r.GetInstanceID()); continue; }      /* asked for the feet, so that a bird and its rider always stay together */ if (world != null && world.Ready && world.Castle != null && world.Castle.Is(root)) { gone.Add(r.GetInstanceID()); continue; } if (gates && root != player.transform && world.Parts.IsGate(r, OnMap(t.position + o))) { gone.Add(r.GetInstanceID()); continue; } faces.Add(r); if (lights) { int l = world.Parts.Light(r); if (l > 0) { stars[r.GetInstanceID()] = l; continue; } } if (gates && world.Parts.HasGlows && world.Parts.Glows(r, OnMap(t.position + o))) { shining.Add(r.GetInstanceID()); continue; } if (root == null || mine || Sparkles(r) || crowd.Signs.Contains(r.GetInstanceID()) || crowd.Riders.ContainsKey(r.GetInstanceID())) continue;
                 var at = t.position; float dx = Mathf.Abs(at.x - c.x), dy = Mathf.Abs(at.y - c.y); if (dx > 170f || dy > 110f || r.color.a < 0.05f) continue;
                 if (root == player.transform) { mine = true; leadRoot = root; leadAt = at; }
                 else if (dx + dy < best) { best = dx + dy; leadRoot = root; leadAt = at; }
@@ -399,32 +399,32 @@ namespace FF6TwoDHD
             try
             {
                 if (march != null && tilt && cam.name == March.Eye) { if (fieldMain == null) FindFieldMain(); if (fieldMain != null) try { marched = true; march.Before(cam, fx, fieldMain.transform.position.y); } catch (Exception e) { Plugin.L.LogError("march: " + e); try { march.After(cam, fx); march.Drop(fx); } catch { } march = null; marched = false; } return; }
-                if (!Wanted(cam)) return;
+                bool far = overworld.On && cam.name == March.Eye; if (!Wanted(cam) && !far) return;      // far: the game's camera for the world map
                 if (cam.name == "CameraTileMap" && setups < 40)
                 {
                     var now = (cam.cullingMask, cam.transform.position, cam.orthographicSize, cam.targetTexture == null ? "screen" : $"{cam.targetTexture.name} {cam.targetTexture.width}x{cam.targetTexture.height}");
                     if (!now.Equals(setup)) { setup = now; setups++; Plugin.L.LogInfo($"Map camera: mask 0x{now.Item1:X}, position {now.Item2}, size {now.Item3}, picture {now.Item4}, field at {(fieldMain == null ? "?" : fieldMain.transform.position.ToString())}"); }
                 }
                 if (!OnField(cam)) return;
-                bool own = tilt && world != null && world.Ready, land = own || (tilt && terrain != null);
+                bool own = tilt && world != null && world.Ready, land = own || (tilt && terrain != null), main = far || cam.name == "CameraTileMap"; if (far && (!own || cam.targetTexture == null || cam.targetTexture.depth == 0)) return; if (far) BirdPicture.Whole(cam);
                 PlaceBlock(land);
                 if (!tilt) return;
                 if (cam.name == "CameraTileMap") { Memory.Hide(fieldMap != null && fieldMap.fieldController != null ? fieldMap.fieldController.filterManager : null); var rt = cam.targetTexture; if (rt != null && rt.name == MapPicture && rt.width < 320 * Mathf.Clamp(Plugin.ResolutionScale.Value, 1, 12)) coarse = true; }      // the game makes a new, small picture after a loaded save or a visit to the world map
-                if (land || stage != null) { long from = Cost.Start(); crowd.Look(); Cost.Stop("people", from); }
+                if (land || stage != null) { long from = Cost.Start(); crowd.Look(); if (far) { if (fieldMain == null) FindFieldMain(); if (fieldMain == null) return; overworld.Lay(crowd.There, fieldMain.transform.position); } Cost.Stop("people", from); }
                 if (stage != null) { try { stage.Before(cam, fx, crowd.All); staged = cam.name == "CameraTileMap"; } catch (Exception e) { StageFailed(e); } }
-                if (painted) return; if (land) LookAround(cam.transform.position);
+                if (painted) return; var mid = middle = far ? new Vector3(0f, 0f, -50f) : cam.transform.position; if (land) LookAround(mid);
                 int id = cam.GetInstanceID();
                 if (saved.ContainsKey(id)) return;
                 saved[id] = new Saved { sort = cam.transparencySortMode, axis = cam.transparencySortAxis, mask = cam.cullingMask, terrain = land };
 
-                if (own && world.Ride != null) { if (fieldMain == null) FindFieldMain(); if (fieldMain != null) { world.Ride.Go(fieldMap != null ? fieldMap.fieldController : null, cam.transform.position.x + fieldMain.transform.position.x - world.Base + world.W * 0.5f); world.Sx = world.Base - world.Ride.At; } }      // the land moves, and with it the place where everybody is on the map
+                if (own && world.Ride != null) { if (fieldMain == null) FindFieldMain(); if (fieldMain != null) { world.Ride.Go(fieldMap != null ? fieldMap.fieldController : null, mid.x + fieldMain.transform.position.x - world.Base + world.W * 0.5f); world.Sx = world.Base - world.Ride.At; } }      // the land moves, and with it the place where everybody is on the map
                 View away = own && world.View != null && world.View.Moves ? world.View : null; if (away != null && fieldMain == null) FindFieldMain(); if (fieldMain == null) away = null;
-                if (away != null) { away.Look(OnMap(cam.transform.position + fieldMain.transform.position).y / Tile - 0.5f); world.Pitch = away.Pitch; world.Tall = away.Tall; }
+                if (away != null) { away.Look(OnMap(mid + fieldMain.transform.position).y / Tile - 0.5f); world.Pitch = away.Pitch; world.Tall = away.Tall; }
                 float wide = 0f; Vector3 wideAt = default; if (own && world.Castle != null && away != null) { wide = world.Castle.Away(out wideAt, out float wp, out float wt); world.Pitch = Mathf.Lerp(world.Pitch, wp, wide); world.Tall = Mathf.Lerp(world.Tall, wt, wide); }
                 float fov = own ? world.Fov : Mathf.Clamp(Plugin.Fov.Value, 5f, 90f);
                 float half = own ? world.Tall * 0.5f : cam.orthographicSize / Mathf.Max(0.2f, land ? Plugin.LandZoom.Value : Plugin.Zoom.Value);
-                float dist = half / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad), far = dist * (away != null ? away.Far : 4f);
-                var c = cam.transform.position; bool falling = own && calm && fieldMain != null && Time.unscaledTime - fellTime < 1.2f;
+                float dist = half / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad), depth = dist * (away != null ? away.Far : 4f);
+                var c = mid; bool falling = own && calm && fieldMain != null && Time.unscaledTime - fellTime < 1.2f;
                 if (falling) { var o = fieldMain.transform.position; c = new Vector3(calmAt.x - o.x, calmAt.y - o.y, c.z); }      // somebody falls into a hole: the camera stays at its edge
                 else if (own) { Climb(c); calm = fieldMain != null; if (calm) { var o = fieldMain.transform.position; calmAt = new Vector2(c.x + o.x, c.y + o.y); } }
                 else calm = false;
@@ -434,18 +434,18 @@ namespace FF6TwoDHD
                 var view = Matrix4x4.Scale(new Vector3(1, 1, -1)) * Matrix4x4.TRS(pivot - fwd * dist, rot, Vector3.one).inverse;
                 if (!land) view = view * (Matrix4x4.Translate(new Vector3(0, 0, GroundZ)) * Matrix4x4.Scale(new Vector3(1, 1, Flatten)) * Matrix4x4.Translate(new Vector3(0, 0, -GroundZ)));
                 cam.worldToCameraMatrix = view;
-                cam.projectionMatrix = Matrix4x4.Perspective(fov, cam.aspect, dist * 0.2f, far);
+                cam.projectionMatrix = Matrix4x4.Perspective(fov, cam.aspect, dist * 0.2f, depth);
                 cam.transparencySortMode = TransparencySortMode.CustomAxis;
                 cam.transparencySortAxis = land ? fwd : new Vector3(0, 0, 1);
                 if (land)
                 {
                     cam.cullingMask &= ~((1 << GameMapLayer) | (1 << UpperMapLayer) | (1 << CeilingLayer));     // all flat layers, or see-through ones would float in the air
-                    if (cam.name == "CameraTileMap")
+                    if (main)
                     {
-                        fxNear = dist * 0.2f; fxFar = far; fxFocus = dist;
+                        fxNear = dist * 0.2f; fxFar = depth; fxFocus = dist;
                         if (falling) fxFocus = calmFocus; else if (away != null) { }
                         else if (leadRoot != null || leadHeld) { var s = own ? LeadHeight() : default; fxFocus = dist + Vector3.Dot(new Vector3(leadAt.x, leadAt.y + s.north, GroundZ - s.up - leadUp) - pivot, fwd); if (own && world.Castle != null && fieldMain != null) { var o = fieldMain.transform.position; var eye = pivot - fwd * dist; var w = OnMap(new Vector3(leadAt.x + o.x, leadAt.y + s.north + o.y, 0f)); var e = OnMap(new Vector3(eye.x + o.x, eye.y + o.y, 0f)); fxFocus *= 1f - world.Castle.Covered(new Vector3(w.x, w.y, s.up + leadUp + 14f), new Vector3(e.x, e.y, GroundZ - eye.z)); } }
-                        calmFocus = fxFocus; ShowLand(true); long stand = Cost.Start(); StandUp(fwd, pivot - fwd * dist); Cost.Stop("standing people up", stand); cam.cullingMask &= ~(1 << SheetLayer); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); long start = Cost.Start(); StartWorld(cam, view, pivot - fwd * dist); Cost.Stop("handing over", start); }
+                        calmFocus = fxFocus; ShowLand(true); long stand = Cost.Start(); StandUp(fwd, pivot - fwd * dist); Cost.Stop("standing people up", stand); cam.cullingMask &= ~(1 << SheetLayer); if (own) { cam.cullingMask &= ~(1 << EffectLayer); RaiseSmoke(rot, fwd); long start = Cost.Start(); StartWorld(cam, view, pivot - fwd * dist); Cost.Stop("handing over", start); } if (far) cam.cullingMask = 1;
                     }
                 }
                 if (!announced) { announced = true; Plugin.L.LogInfo($"Tilting '{cam.name}', distance {dist:F1}, 3D landscape {land}, own renderer {own}, drawings {crowd.All.Count}"); }
@@ -630,17 +630,17 @@ namespace FF6TwoDHD
             try { battle.After(cam, fx); } catch (Exception e) { battle.Failed(e, fx); }
             if (marched && cam.name == March.Eye) { marched = false; march?.After(cam, fx); Veil(cam); return; }
             if (staged && cam.name == "CameraTileMap") { staged = false; stage?.After(cam); Veil(cam); }
-            int id = cam.GetInstanceID();
-            if (!saved.TryGetValue(id, out var s)) return;
+            int id = cam.GetInstanceID(); bool far = cam.name == March.Eye;
+            if (!saved.TryGetValue(id, out var s)) { if (far) { overworld.Lift(); if (overworld.On) Veil(cam); } return; }
             saved.Remove(id);
             cam.ResetWorldToCameraMatrix(); cam.ResetProjectionMatrix();
             cam.transparencySortMode = s.sort; cam.transparencySortAxis = s.axis; cam.cullingMask = s.mask;
-            if (cam.name != "CameraTileMap") return; if (!s.terrain) { Veil(cam); return; }
+            if (!far && cam.name != "CameraTileMap") return; if (!s.terrain) { Veil(cam); return; }
             if (world != null && world.Ready) { try { fx?.EndWorld(); } catch (Exception e) { WorldFailed(e); } } else DrawFx(cam);
             foreach (var (r, own) in eyes) if (r != null) r.sprite = own;
             eyes.Clear(); foreach (var p in posed) if (p.t != null) { p.t.localPosition = p.pos; p.t.localRotation = p.rot; p.t.localScale = p.scale; }
             foreach (var g in raised) if (g != null) g.layer = EffectLayer; raised.Clear();
-            posed.Clear();
+            posed.Clear(); if (far) overworld.Lift();
             try { DrawSheet(cam); } catch (Exception e) { Plugin.L.LogError("flash: " + e.Message); sheetBroken = true; }
             Veil(cam);
         }
@@ -668,11 +668,11 @@ namespace FF6TwoDHD
                 float tx = world.Ox - world.W * 0.5f - o.x + world.Sx, ty = world.H * 0.5f - world.Oy - o.y + world.Sy;
                 var place = Matrix4x4.identity; place.m03 = tx; place.m13 = ty; place.m22 = -1f; place.m23 = GroundZ;
                 Vector3 Back(Vector3 v) => new Vector3(v.x - tx, v.y - ty, GroundZ - v.z);
-                nearby.Clear();
+                nearby.Clear(); float reach = Mathf.Max(1f, world.Tall / 240f);
                 foreach (var r in faces)
                 {
                     if (r == null || !r.enabled || r.sprite == null || !r.gameObject.activeInHierarchy) continue;
-                    var at = r.transform.position; float dx = Mathf.Abs(at.x - eye.x), dy = Mathf.Abs(at.y - cam.transform.position.y); if (dx < 270f && dy < 230f) nearby.Add((dx + dy, r));
+                    var at = r.transform.position; float dx = Mathf.Abs(at.x - eye.x), dy = Mathf.Abs(at.y - middle.y); if (dx < 270f * reach && dy < 230f * reach) nearby.Add((dx + dy, r));
                 }
                 nearby.Sort((a, b) => a.far.CompareTo(b.far)); int n = Mathf.Min(32, nearby.Count);
                 for (int i = 0; i < n; i++)
@@ -875,7 +875,7 @@ namespace FF6TwoDHD
             Part("standing", () =>
             {
                 if (playerSprite == null) return; var q = playerSprite.sprite; var t = playerSprite.transform;
-                b.AppendLine($"sprite '{q.name}' rect {q.rect} pivot {q.pivot} units {q.pixelsPerUnit} parent '{(t.parent == null ? "none" : t.parent.name)}' scale {t.localScale}; footprints {(prints == null ? -1 : prints.Count)}");
+                b.AppendLine($"sprite '{q.name}' rect {q.rect} pivot {q.pivot} units {q.pixelsPerUnit} parent '{(t.parent == null ? "none" : t.parent.name)}' scale {t.localScale}; footprints {(prints == null ? -1 : prints.Count)}"); Overworld.Report(b, t);
             });
             Part("battle", () =>
             {

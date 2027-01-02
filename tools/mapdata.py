@@ -28,7 +28,7 @@ class Map:
             objs = ub.objects(d)
             for k, pid in ub.container(objs).items():
                 cid, b = objs[pid]
-                if cid == 49 and f'/{name}/' in k: r = ub.Reader(b); r.text(); s.files[k.split('/')[-1]] = r.raw()
+                if cid == 49 and k.split('/')[-2:-1] == [name]: r = ub.Reader(b); r.text(); s.files[k.split('/')[-1]] = r.raw()
                 if cid == 28: sheets[os.path.basename(k)[:-4]] = s._tex(b, inner)
         t = json.loads(s.files['tilemap.json'].decode('utf-8-sig')); s.w, s.h = t['width'], t['height']
         s.layers = flat(t); s.sets = t['tilesets']; s.sheet = sheets.get(t['tilesets'][0]['name']) or sheets[os.path.splitext(t['tilesets'][0]['image'])[0]]

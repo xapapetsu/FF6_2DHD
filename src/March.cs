@@ -21,7 +21,7 @@ namespace FF6TwoDHD
         readonly string[] drawn = new string[3];
         struct Pose { public Transform t; public Vector3 pos, scale; public Quaternion rot; }
         readonly float[] head = new float[7], people = new float[32 * 8]; readonly List<SpriteRenderer> found = new List<SpriteRenderer>(); readonly List<(SpriteRenderer r, Vector3 seen)> walkers = new List<(SpriteRenderer, Vector3)>(); readonly List<Pose> posed = new List<Pose>();
-        readonly Task<int> loading; readonly float gait; bool failed, told; int frame = -1; float at, rate, lastGoal, nextSearch; RenderTexture picture; int wasW, wasH, wasDepth;
+        readonly Task<int> loading; readonly float gait; bool failed, told; int frame = -1; float at, rate, lastGoal, nextSearch; readonly BirdPicture picture = new BirdPicture();
         int mask; TransparencySortMode sort; Vector3 axis;
         public readonly string Name; public bool Ready { get; private set; } public bool Loading => !Ready && !failed;
 
@@ -43,13 +43,7 @@ namespace FF6TwoDHD
         }
 
         /// <summary>The game draws this scene in half the size of a modern screen. scale: how many times 320x180 it should be, 0 = as the game had it.</summary>
-        public void Sharpen(int scale)
-        {
-            if (scale <= 0) { if (picture != null) { picture.Release(); picture.width = wasW; picture.height = wasH; picture.depth = wasDepth; picture.Create(); } picture = null; return; }
-            if (!Ready || picture != null) return; foreach (var c in UCamera.allCameras) if (c != null && c.name == Eye && c.targetTexture != null) picture = c.targetTexture; if (picture == null) return;
-            wasW = picture.width; wasH = picture.height; wasDepth = picture.depth; int w = Math.Max(wasW, 320 * scale); if (w == wasW && wasDepth >= 24) return;
-            picture.Release(); picture.width = w; picture.height = w * wasH / wasW; picture.depth = 24; picture.Create(); Plugin.L.LogInfo($"Picture of the march: {wasW}x{wasH} -> {picture.width}x{picture.height}, depth {wasDepth} -> {picture.depth}");
-        }
+        public void Sharpen(int scale) { if (scale <= 0 || Ready) picture.Sharpen(scale); }
 
         void Search(UCamera cam)
         {
@@ -103,7 +97,7 @@ namespace FF6TwoDHD
         /// <summary>For the report.</summary>
         public void Report(System.Text.StringBuilder b)
         {
-            b.AppendLine($"march in 3D: {Name}, ready {Ready}, {at:F0} units on the way, {rate:F1} a second, {found.Count} figures, {walkers.Count} drawings, picture {(picture == null ? "none" : picture.width + "x" + picture.height)}");
+            b.AppendLine($"march in 3D: {Name}, ready {Ready}, {at:F0} units on the way, {rate:F1} a second, {found.Count} figures, {walkers.Count} drawings, picture {picture.Size}");
             foreach (var r in UObject.FindObjectsOfType<SpriteRenderer>())
             {
                 if (r == null || r.sprite == null || r.gameObject.layer != 0 || !r.gameObject.activeInHierarchy || Mathf.Abs(r.bounds.center.x - 5000f) > 400f) continue; string path = r.gameObject.name; int n = 0; for (var u = r.transform.parent; u != null && n < 6; u = u.parent, n++) path = u.gameObject.name + "/" + path;
