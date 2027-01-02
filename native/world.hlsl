@@ -29,6 +29,7 @@
 #define BURIED 0.
 #define EARTH false
 #define MOUNT false
+#define LAIR false
 #define MEADOW false
 #define WATER -999.
 #define EVE 0.
@@ -54,6 +55,7 @@
 #define HALL false
 #define EARTH false
 #define MOUNT false
+#define LAIR false
 #define MEADOW true
 #define WATER Live[3].w
 #define WOODS (abs(WATER + 99) < .5)                            // the same country, but a clearing in the woods without any water, see lodge_scene.py: roofs of clay, and ShaftB says where a chimney smokes
@@ -80,6 +82,7 @@
 #define HALL (Count.w < .5 && !FIGHT && Live[1].w < 0)     // under a roof, but made of iron: a machine hall, see hall_scene.py
 #define EARTH (Count.w < .5 && !FIGHT && Live[2].w > 1.5)    // a cave in warm brown rock where a spring rises, see south_kit.py.  What is ice elsewhere is water there
 #define MOUNT (Count.w < .5 && !FIGHT && Live[2].w > 2.5)    // the caves of Mount Kolts: the same brown rock as outside, and trodden earth underfoot, see koltscave_parts.py
+#define LAIR (Count.w < .5 && !FIGHT && Live[2].w > 3.5)     // the same rock where people live: slate underfoot, and wood that is drawn as finely as in the houses, see hide_parts.py
 #define MEADOW (OUT && !FIGHT && Live[2].w > 1.5)         // a green hollow between brown cliffs instead of snow, see hollow_levels.py: material 5 is turf there, 15 is grass and leaves that move in the wind
 #define WATER Live[3].w                                        // how high that water stands, far below everything where there is none
 #define FIRES (FIGHT && Mov[0].w > 0)                        // a battlefield that burns.  Nothing moves there on its own, so Mov holds up to 24 fires, the furthest first, two rows each: the middle of the foot + half width, height + a number of its own
@@ -178,7 +181,7 @@ float grain(float3 p, float3 n, float4 st, out float3 tint)
     float3 d = way == 1 ? float3(1, 0, 0) : way == 2 ? float3(0, 1, 0) : way == 3 ? float3(0, 0, 1) : way == 4 ? float3(.7071, 0, .7071) : way == 5 ? float3(.7071, 0, -.7071) : way == 6 ? float3(0, .7071, .7071) : float3(0, .7071, -.7071);
     float3 e = way == 1 || way == 4 || way == 5 ? float3(0, 1, 0) : float3(1, 0, 0), f = cross(d, e), q = p - n * .12; float2 mid = float2(a >> 3, b & 31), c = floor(float2(dot(q, e), dot(q, f)) * 2) * .5 + .25, at = c - mid; at -= floor(at / 32 + .5) * 32;
     float l = floor(dot(q, d) * 2) * .5 + .25, id = hash(float3(mid, st.x * 255)), id2 = hash(float3(mid.yx + 41, st.x * 131 + 7)); float3 side = cross(n, d); float2 s = float2(dot(side, e), dot(side, f)); float across = length(s); s /= max(across, .01);
-    bool laid = COSY && n.z > .7 && abs(p.z - st.w * 255 + 120) < 2.5;                                            // a floor of boards: calmer pixels, and every board its own shade, as every slab of stone has
+    bool laid = (COSY || LAIR) && n.z > .7 && abs(p.z - st.w * 255 + 120) < 2.5;                                            // a floor of boards: calmer pixels, and every board its own shade, as every slab of stone has
     float cell = floor(l / 54 + id * 7), luck = hash(float3(cell, id * 91, 3)); float2 k = float2(l - (cell + .25 + .5 * frac(luck * 17) - id * 7) * 54, dot(at, s) - (frac(luck * 53) - .5) * 4); float knot = luck > (laid ? .84 : .72) && across > .5 ? length(k * float2(.55, 1)) : 9;
     float ring = frac((length(at - float2(cos(id2 * 6.283), sin(id2 * 6.283)) * (3 + 8 * id) + 1.5 * perlin(float3(l * .04, id * 40, 1))) + l * (frac(id2 * 7) - .5) * .09 + 1.7 * exp(-knot * knot * .30)) / (1.7 + 1.1 * frac(id * 13)));
     float t = 3.8 + (laid ? .35 : 0) + (fbm(float3(l * .20, c * .46) + id * 23, 3) - .5) * (laid ? 5 : 7.3) + (fbm(float3(l * .05, c * .12) + id2 * 31, 2) - .5) * 4 + (st.x - .5) * 2.35 + (id - .5) * (laid ? 2.6 : .8) + worn * .8 - (ring > .62 ? .9 : 0);
@@ -353,7 +356,7 @@ float3 skin(float3 p, float3 n, float4 st, int kind)
     bool leaf = FIGHT && kind > 18; float moss = 0; if (leaf) kind = 17; else if (FIGHT && kind > 16) { kind = 18 - kind; float worn = st.y > .496; moss = (st.y - .5 * worn) * 2; st.y = worn; }      // how much moss lies here shares a number with the worn edges
     float ground = st.w > .998 ? 0 : st.w * 255 - 120, sunk = st.w > .998 ? 1 : lerp(1, .03, saturate((ground - 16 - p.z) / 80));        // height of the floor nearby: in a cave the rock goes dark high above it and far below it
     float3 q = floor(p * 2) * .5 + .25; float v = 0;
-    [branch] if (HOME && (kind == 2 || COSY))                                                                    // wood in every house, and everything in the rooms of the harbour town
+    [branch] if ((HOME && (kind == 2 || COSY)) || (LAIR && kind == 2))                                                                    // wood in every house, and everything in the rooms of the harbour town
     {
         float t, up = p.z - ground; float3 tint = 1; [branch] if (kind == 2) t = grain(p, n, st, tint);
         else if (kind == 7)                                                                                      // old limewash: laid on with a trowel, smoke and damp on it, many shoulders against it, fine cracks
@@ -363,7 +366,7 @@ float3 skin(float3 p, float3 n, float4 st, int kind)
         }
         else t = (fbm(q * .42, 3) * .62 + fbm(q * .07 + 31, 2) * .34 + st.x * .20 + st.y * .07 + st.z * .13 - .44) / .085 + 1;      // the same pixels as on every stone of Narshe
         t = max(floor(t), 0); int b = kind < 2 ? kind : kind > 4 && kind < 8 ? kind - 3 : kind == 9 ? 5 : -1; if (!COSY || kind == 2) b = -1; [branch] if (CABIN) { if (kind == 6) return BLOOM[clamp((int)(st.x * 4 + st.y * 1.4 + hash(q) * 1.2), 0, 5)]; if (kind == 1) tint = float3(1.27, .98, .56); }
-        return (b < 0 ? SHADE(RAMP, kind, t) : SHADE(HAVEN, b + (PaneH.w < -2.5 ? 6 : 0), t)) * tint * (COSY ? lerp(1, .12, saturate((up - 30) / 44)) : REGAL ? lerp(1, .20, saturate((up - 62) / 34)) : lerp(1, .22, saturate((up - 44) / 24)));      // between the rooms it is black, and high up the walls it gets dark
+        return (b < 0 ? SHADE(RAMP, kind, t) : SHADE(HAVEN, b + (PaneH.w < -2.5 ? 6 : 0), t)) * tint * (LAIR ? sunk : COSY ? lerp(1, .12, saturate((up - 30) / 44)) : REGAL ? lerp(1, .20, saturate((up - 62) / 34)) : lerp(1, .22, saturate((up - 44) / 24)));      // between the rooms it is black, and high up the walls it gets dark
     }
     v = fbm(q * .42, 3) * .62 + fbm(q * .07 + 31, 2) * .34 + st.x * .20 + st.y * .07 + st.z * .13;
     [branch] if (REGAL) { int a = v < .44 ? 0 : min(1 + (int)((v - .44) / .085), 5), b = kind < 2 ? kind : kind == 5 ? 2 : kind == 6 ? 3 : kind == 9 ? 4 : kind == 12 ? 5 : -1; return (b < 0 ? RAMP[kind * 6 + a] : ROYAL[b * 6 + a]) * lerp(1, .20, saturate((p.z - ground - 62) / 34)); }      // higher halls: the dark begins further up
@@ -384,7 +387,7 @@ float3 skin(float3 p, float3 n, float4 st, int kind)
     }
     [branch] if (EARTH && (kind < 2 || kind == 9))
     {
-        [branch] if (MOUNT && kind < 2) { c = CAVERN[kind * 6 + k]; if (kind == 0) { if (fbm(q * .9 + 11, 0) * fbm(q * .12 + 5, 1) > .50) c = lerp(c, float3(.205, .185, .100), .5); c *= lerp(1, .15, smoothstep(0, 1, saturate((p.z - ground - 26) / 62))); } return c * sunk; }
+        [branch] if (MOUNT && kind < 2) { c = CAVERN[kind * 6 + k]; if (LAIR) c = kind == 1 ? EARTHEN[6 + k] : lerp(c, EARTHEN[k], .55); if (kind == 0) { float o = fbm(q * .9 + 11, 0) * fbm(q * .12 + 5, 1); if (LAIR ? o > .46 : o > .50) c = lerp(c, LAIR ? float3(.40, .235, .105) : float3(.205, .185, .100), .5); c *= lerp(1, .15, smoothstep(0, 1, saturate((p.z - ground - 26) / 62))); } return c * sunk; }
         c = EARTHEN[(kind == 9 ? 12 : kind * 6) + k]; if (kind == 0) { float o = fbm(q * .9 + 11, 0) * fbm(q * .12 + 5, 1); if (o > .44 - .10 * st.y) c = lerp(c, float3(.47, .245, .098), .80); c *= lerp(1, .15, smoothstep(0, 1, saturate((p.z - ground - 22) / 58))); }
         return c * sunk;
     }
@@ -595,7 +598,7 @@ float3 light(float3 p, float3 n, float wrap, int me, float turn)
     [loop] for (int i = 0; i < (int)Count.x; i++)
     {
         float3 d = Lamp[i].xyz - p; float r2 = dot(d, d), far = FIGHT ? 315 : 190; if (r2 > far * far) continue; float3 l = d / sqrt(r2); float c = saturate((dot(n, l) + wrap) / (1 + wrap)); if (c <= 0) continue;
-        float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; if (OUT && !FIGHT && !FORGE && !DESERT) e /= 1 + e * .85; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? FORGE || HALL ? float3(1, .06, .025) : MOUNT ? float3(.98, .92, .80) : EARTH ? float3(.56, .78, 1) : float3(.34, .66, 1) : HALL && Live[i].y < .5 ? float3(1, .70, .40) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
+        float e = Lamp[i].w / (4 * PI * PI * max(r2, HOME || LAIR ? 240 : FIGHT ? 420 : 4)) * c * (FIGHT ? smoothstep(315, 220, sqrt(r2)) : smoothstep(190, 120, sqrt(r2))); if (e < .003) continue; if (LAIR) e /= 1 + e * 1.3; else if (OUT && !FIGHT && !FORGE && !DESERT) e /= 1 + e * .85; float b = body(p, Lamp[i].xyz, me); if (b < .01) continue; sum += (FIGHT && i >= (int)More.z ? (i > Count.x - More.y ? sun(float3(.56, .68, 1)) : float3(.24, .70, 1)) : Live[i].z > .5 ? FORGE || HALL ? float3(1, .06, .025) : MOUNT ? (LAIR ? float3(.66, .82, 1) : float3(.98, .92, .80)) : EARTH ? float3(.56, .78, 1) : float3(.34, .66, 1) : HALL && Live[i].y < .5 ? float3(1, .70, .40) : float3(1, .50, .20)) * e * b * dark(p, n, i, turn, wrap > 0 ? 7 : 1);
     }
     [branch] if (!FIGHT && Save[0].w > 0) sum += circle(p, n);
     [branch] if (!FIGHT && Lens.x > .5) { [loop] for (int g = 0; g < (int)Count.y; g++) if (Look[g].w < -2.5) { float3 to, e = star(g, p, to); if (me >= 0 && Look[g].z < -8.5) { float3 v = Who[g].xyz - p; e *= max(dot(v, v), 90) / max(dot(v, v), 560); } /* whoever stands in a lit doorway does not burn out */ float c = saturate((dot(n, to) + wrap) / (1 + wrap)); if (c * e.b > .002) sum += e * c * body(p, p + to * 40, me); } }
@@ -675,7 +678,7 @@ float4 vsDepth(float3 p : POSITION, float4 n : NORMAL, float4 st : COLOR) : SV_P
 #endif
     if (kind == 4 && i.st.z > .2 && i.st.z < .4) { float2 g = floor(float2(i.w.x, i.w.z + i.w.y) * 2) * .5; return float4(lerp(float3(.055, .115, .29), float3(.085, .095, .115), max(GLOOM, MURK)) * (.75 + .55 * perlin(float3(g * .21, 5)) + 1.3 * i.st.x) * lerp(1, .22, EVE) + lerp(float3(.34, .30, .16), float3(.115, .12, .10), MURK) * SUNNY, 1); } if (kind == 4 && !OUT && !HOME && !HALL && !(i.st.z > .998 && abs(i.st.y - .051) < .004)) return float4(float3(1, .36, .075) * 7, 1);      // in a cave only what glow() marked is an open fire
     if (kind == 4 && (FORGE || HALL) && i.st.y > .9) return float4(i.st.z > .5 ? float3(2.3, .07, .03) * (.30 + .70 * smoothstep(-.2, .5, sin(Eye.w * 2.1 + i.st.x * 9))) : float3(3.4, 1.9, 1.05) * (.4 + i.st.x), 1);      // warning lamps that swell and fade, and round lamps of milky glass
-    if (kind == 4 && i.st.z > .5 && i.st.y < .1) return float4(embers(i.w, i.st.xyz) * (HOME ? .8 : 1) * lerp(1, .30, BURIED), 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1) * lerp(1, .45, BURIED), 1); } float3 n = normalize(i.up); float turn = hash(float3(i.p.xy, 3)) * 6.283;
+    if (kind == 4 && i.st.z > .5 && i.st.y < .1) return float4(embers(i.w, i.st.xyz) * (HOME ? .8 : LAIR ? .55 : 1) * lerp(1, .30, BURIED), 1); if (kind == 4) { float2 g = floor(i.w.xz * 2) * .5; return float4(float3(1, .36 + .10 * i.st.y, .075 + .06 * i.st.y) * (.6 + 6.4 * i.st.x) * (LAIR ? .5 : 1) * (i.st.z > .5 ? .72 + .45 * perlin(float3(g * .16, 3)) : 1) * lerp(1, .45, BURIED), 1); } float3 n = normalize(i.up); float turn = hash(float3(i.p.xy, 3)) * 6.283;
     float foot = 1; [loop] for (int k = 0; k < (int)Count.y; k++) { float2 d = i.w.xy - Who[k].xy; if (abs(i.w.z - Who[k].z) < 5.4 && Look[k].w > 0) foot *= 1 - (FIGHT ? .80 : .62) * exp(-dot(d, d) / (Who[k].w * Who[k].w * .55)); }      // people press a soft shadow into the floor
     [branch] if (OUT && !FIGHT && !MEADOW && Pane[1].x > 0 && kind == 5 && n.z > .4 && (!RIDE || (abs(i.w.x - Eye.x) < 512 && i.w.y - Eye.y < 800)))                                                                    // footprints: small hollows in the snow, see snow.h
     {
@@ -1077,7 +1080,7 @@ IceSkin psIceSkin(IO i)
         [loop] for (int k = 0; k < (int)Count.x; k++)
         {
             float3 d = Lamp[k].xyz - w; float r2 = dot(d, d); if (r2 > 190 * 190) continue; float a = sqrt(r2); float3 l = d / a; float p = Lamp[k].w / (4 * PI * PI * max(r2, 800)) * smoothstep(190, 120, a); if (p < .003) continue; p *= dark(w + float3(0, 0, 1), float3(0, 0, 1), k, turn, 4);
-            float3 tint = Live[k].z > .5 ? float3(.56, .78, 1) : float3(1, .50, .20); soft += tint * p; float g = saturate(dot(r, l)); shine += tint * p * (pow(g, 24) * .8 + pow(g, 190) * 7);
+            float3 tint = Live[k].z > .5 ? float3(.56, .78, 1) : float3(1, .50, .20); soft += tint * p; float g = saturate(dot(r, l)); shine += tint * p * (pow(g, 24) * .8 + pow(g, 190) * 7) * (LAIR && Live[k].z > .5 ? .10 : 1);      // day that comes in from afar has no lamp one could see in the water
         }
         float F = .09 + .80 * pow(1 - nv, 4); float3 mirror = float3(.010, .012, .022) + soft * .05, m = reflect(-v, normalize(n * float3(.55, .55, 1))); float got = 0, best = 900; float2 to = 0;
         [loop] for (int g = 0; g < (int)Count.y; g++)

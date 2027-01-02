@@ -20,5 +20,6 @@ captures/
 !docs/lodge_*.jpg
 !docs/world_*.jpg
 !docs/kolts_*.jpg
+!docs/hide_*.jpg
 # notes and folders of one PC
 local/

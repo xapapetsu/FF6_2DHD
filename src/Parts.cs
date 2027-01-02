@@ -127,9 +127,9 @@ namespace FF6TwoDHD
                 if (m.Swing && begins && Mathf.Abs(player.x - m.At.x) < 10f && player.y > m.At.y - 4f && player.y < m.At.y + 48f) { m.Met = true; m.T = 1f; m.Until = now + 1.1f; }      // somebody has just come out of this door
                 if (!m.Pull && m.Moving != null) { m.On = m.Moving.IsPlaying || m.Moving.GetElapsedFrame() > 0; if (!m.Met) { m.Met = true; m.T = m.On ? 1f : 0f; } }
                 if (m.Pull && m.On && !m.Met) { m.Met = true; if (now - born < 0.35f) m.T = 1f; }
-                if (m.Swing && north && Mathf.Abs(player.x - m.At.x) < 10f && player.y < m.At.y + 22f && player.y > m.At.y - 12f) m.Until = now + 0.6f;                      // or goes in
+                if (m.Swing && north && Mathf.Abs(player.x - m.At.x) < 10f && player.y < m.At.y + 27f && player.y > m.At.y - 12f) m.Until = now + 0.6f;                      // or goes in
                 if (m.Swing && Steps.Tell != null && (m.On || m.T > 0f)) Steps.Tell($"door,{Time.frameCount},{now:F3},{m.At.x:F0},{m.At.y:F0},{m.On},{m.T:F2},{player.y:F1}");
-                m.T = Mathf.MoveTowards(m.T, m.On || now < m.Until ? 1f : 0f, step / (m.Swing && !m.On ? m.Seconds * 2f : m.Seconds));
+                bool opens = m.On || now < m.Until; m.T = Mathf.MoveTowards(m.T, opens ? 1f : 0f, step / (!m.Swing ? m.Seconds : opens ? m.Seconds * 0.55f : m.Seconds * 2f));      // a door is wide open before somebody is in it, and falls shut slowly
                 if (m.Swing && m.T > 0f) Open.Add((new Vector3(m.At.x, m.Pivot.y, m.Pivot.z), Soft(m.T)));
             }
             // What slides or is pulled keeps its place in the list. The rest is filled up with open doors and with the wheels around the player.

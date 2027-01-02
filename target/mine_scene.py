@@ -69,12 +69,16 @@ def floor():
     if EARTHY_:                                                                                                      # rock behind the rock, so that no gap between two stones opens into nothing
         u, v = np.meshgrid(np.arange(-88, COLS*16+88, 4), np.arange(-88, ROWS*16+88+globals().get('FRONT', 0), 4)); k = at('inrock', u, v) > 5; k = k[:-1, :-1] & k[1:, :-1] & k[:-1, 1:] & k[1:, 1:] & (at('far', u, v)[1:, 1:] < 130) & ~over_ways(u, v)[1:, 1:]; q = np.stack([u-OX, OY-v, at('low', u, v)-4.], 2); G.name('bottom'); sheet(q[:, ::-1], STONE, k[:, ::-1], .2); G.name('floor')
     for a, b, z, u in zip(x, y, at('ground', x, y), at('offunder', x, y)):
-        if EARTHY_ and R.random() > .07: continue                                                                    # only here and there a flat stone
+        if EARTHY_ and 'SLABS' not in globals() and R.random() > .07: continue                                       # only here and there a flat stone
         r = min(R.uniform(2.7, 3.8), u/1.12)
         if r < 1.1: continue
         t, k, s = FLAT[R.integers(0, len(FLAT))]; p.put((t, k, s), P(a, b, z+R.uniform(-.35, .22)-r*.42), r, .05, COBBLE); q = p.t[-1]; q[..., 2] = np.minimum(q[..., 2], z+.42); p.s[-1][:, 0] = R.random()
     for t, k, s in zip(p.t, p.k, p.s): c = t.mean((0, 1)); G.part = 5*int(in_hole(c[0]+OX, OY-c[1])); G.add(t, k, s); G.part = 0
     xs, ys = [np.arange(-80, n*16+80, 2 if EARTHY_ else 4) for n in (COLS, ROWS)]; u, v = np.meshgrid(xs, ys); k = at('land', u, v).astype(bool) | (at('inrock', u, v) < SKIRT) & ~at('under', u, v).astype(bool) & (at('offdeep', u, v) > 6); k = k[:-1, :-1] & k[1:, :-1] & k[:-1, 1:] & k[1:, 1:]; h_ = in_hole(u, v); h_ = h_[:-1, :-1] | h_[1:, :-1] | h_[:-1, 1:] | h_[1:, 1:]; q = np.stack([u-OX, OY-v, at('ground', u, v)-1.15], 2); earth(u, v, at('ground', u, v)-.16*np.clip(at('inrock', u, v), 0, 9)**1.6*(at('offdeep', u, v) < 9), k | (lambda w: w[:-1, :-1] & w[1:, :-1] & w[:-1, 1:] & w[1:, 1:])((at('inrock', u, v) < 6.5) & ~at('under', u, v).astype(bool))) if EARTHY_ else sheet(q, COBBLE, k & ~h_, .1); G.part = 5; sheet(q, COBBLE, k & h_, .1); G.part = 0; pit(FLAT); k = at('offdeep', u, v) < 20; k = k[:-1, :-1] & k[1:, :-1] & k[:-1, 1:] & k[1:, 1:]; G.name('bottom'); sheet(np.stack([u-OX, OY-v, 0*u+BOTTOM], 2), STONE, k, .1); print('floor stones', len(p.t))
+    if 'SLABS' in globals():                                                                                         # under a floor of boards the stone stays down
+        for a, b, c, d, f in BOARDS:
+            top = float(ground(f, (a+c)/2, (b+d)/2))
+            for t in G.t: u, v = t[..., 0]+OX, OY-t[..., 1]; t[..., 2] = np.where((u > a+.4) & (u < c-.4) & (v > b+.4) & (v < d-.4), np.minimum(t[..., 2], top-1.4), t[..., 2])
 
 # ---- who stands where, as boxes on the right height
 SET = {(c, r) for c, r, *_ in json.load(open(out+'/lanes.json'))}; KIND = {q: lane(*q) for q in SET}; LOW, TOP_, SLOPE = 1.15, 28.5, math.tan(math.radians(16)); BOX = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (1, 5, 7, 3), (0, 2, 6, 4)]
@@ -124,7 +128,7 @@ def stones():
                 if r < 2.2: continue
                 top = t-k*10.5*big+(R.normal(0, .8)+(R.uniform(2, 7) if R.random() < .16 and dd > 3 else 0) if not lp and k == 0 else R.normal(0, 1)*(k > 0)); an = np.arange(8)*math.pi/4; top = min(top, float(at('cap', a+np.r_[0, np.cos(an)*r*1.1], b+np.r_[0, np.sin(an)*r*1.1]).min())); j = R.integers(0, 3); BIG.put(FAMS[j][1][R.integers(0, 14)], P(a, b, top-r*FAMS[j][0]), r, .09)
     faces()
-    x, y = spread(3.4); e = at('inrock', x, y); d = np.where(e > 0, 99, at('offrock', x, y)); z = at('ground', x, y); g = gap(x, y); ok = (d < 40) & ~at('under', x, y).astype(bool) & (g > 1) & (at('offdeep', x, y) > 9)       # rubble gathered at the foot of the walls
+    x, y = spread(3.4); e = at('inrock', x, y); d = np.where(e > 0, 99, at('offrock', x, y)); z = at('ground', x, y); g = gap(x, y); ok = (d < 40) & ~at('under', x, y).astype(bool) & (g > 1) & (at('offdeep', x, y) > 9) & ~np.any([(x > a) & (x < c) & (y > b) & (y < e) for a, b, c, e in globals().get('SWEPT', [])]+[np.zeros(x.shape, bool)], axis=0)       # rubble gathered at the foot of the walls
     for a, b, c, q in zip(x[ok], y[ok], z[ok], d[ok]):
         if q > .4 and R.random() < .55*math.exp(-q/4.)+.010: BIG.put(BARE[R.integers(0, len(BARE))], P(a, b, c-.35), R.uniform(.7, 2.5)*(1 if q < 7 else .55), .5)
     door_stones(FAMS)

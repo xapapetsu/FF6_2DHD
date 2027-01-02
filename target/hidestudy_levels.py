@@ -1,0 +1,7 @@
+"""The study of their leader (Map_20081_5, map 71), see hide_ground.py.  Bookcases that somebody has carried into a mountain, a table to read at.  Steps lead up to a quiet place at the back, a way down to the river begins in the front."""
+from hide_ground import *
+DAIS = 12.
+globals().update(room('Map_20081_5', 39, 36, 20, 20, [0., DAIS], where=[(1, 48, 30, 53, 41)], stairs=[(50, 40.95, 42.1, DAIS, 0.)], stony=[0], boards=[(46, 44, 47, 46, 0, 'ws'), (47, 44, 50, 48.95, 0, 'ws'), (51, 44, 56, 46.95, 0)],
+    outs={'hall': (42, 44.94, 0., .60, 0.), 'river': (50, 53.94, 0., .60, 0.)}, indoors=['hall', 'river'], hidden=[(42, 45), (50, 54)], chests=[(55, 48)], nook=[(53., 41., 56., 43., 0), (48., 45., 49., 47., 0), (56, 46.9, 57, 48, 0), (54, 49, 55, 50, 0), (52, 44, 56, 47, 0)],
+    fires=[(54.1, 41.1, 27, -3.6e4)], flames=[(53, 39)], furniture=[('crates', 53.5, 41.75, 2, .05), ('crates', 54.5, 42.5, 2, -.07), ('reading table', 48.5, 46.4), ('chair', 48.5, 45.4, 's'), ('chair', 47.55, 46.5, 'e'), ('chair', 54.45, 49.5, 'w'), ('armour', 56.45, 47.6), ('bookcase', 52.05, 45.95, 53.95), ('bookcase', 54.05, 46.95, 55.95), ('scrolls', 41.1, 42.6)],
+    swept=[(52, 44, 56, 47), (48, 45, 49, 47)], spikes=[(44.4, 46.6, 2, 18), (47.3, 42.4, 3, 20), (57.4, 50.6, 2, 16)], cast=[('terra_up', 50, 39), ('locke_front', 51, 50), ('terra_front', 52, 47), ('locke_up', 49, 52), ('terra_front', 43, 44)]))

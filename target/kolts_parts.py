@@ -16,8 +16,8 @@ def mouth(name, x, y, z, w, h, lit, CAVE_DEEP, lid, seed):
     reseed(seed); G.name('mouths'); up_ = np.linspace(-.05, .66, 8)[:-1]; a = np.linspace(-1, 1, 15); across, up = np.concatenate([np.full(7, -1.), a, np.full(7, 1.)]), np.concatenate([up_, arch(a), up_[::-1]]); rows = []
     for v, k in ((-2.6, 1.14), *((-3-i*(CAVE_DEEP-3)/11, 1.10-.012*i+.05*math.sin(i*1.9+seed)) for i in range(1, 12))):       # the walls, from behind the first frame on
         rough = (fbm(np.full(len(across), v*.13)+up*2.2, across*2+up*3+seed, 210)-.5)*6.5; bend = 9*max(-v-26, 0)/30*(1 if seed % 2 else -1); rows.append(np.stack([x-OX+bend+across*w*k+rough*np.sign(across)*np.clip(1.15-up*.5, 0, 1), np.full(len(across), OY-y-v), z+up*h*(.94+.05*k)+rough*.5*(up > .5)], 1))
-    q = np.stack(rows)[:, ::-1]; sheet(q[:7], STONE, tone=.34); sheet(q[6:], IRON, tone=0); e = q[-1]; c = np.array([e[:, 0].mean(), OY-y+CAVE_DEEP, z+h*.4]); G.add(np.stack([np.repeat(c[None], len(e)-1, 0), e[:-1], e[1:]], 1), IRON, (0, 0, 0))
-    g, v = np.meshgrid(np.linspace(-1.35, 1.35, 23), np.linspace(9, -CAVE_DEEP, 40)); bend = 9*np.maximum(-v-26, 0)/30*(1 if seed % 2 else -1); f = np.stack([x-OX+bend+g*w, OY-y-v, z-.55-.75*np.maximum(v+.5-5.5*fbm(g*w*.16+seed, v*0+seed, 223), 0)-9*np.maximum(np.abs(g)-.92-.30*(fbm(v*.17+seed, g*0+seed+g, 224)-.5), 0)*(v > -2)+1.5*(fbm(g*3+seed, v*.16, 220)-.5)+2.6*np.maximum(np.abs(g)-.72, 0)*(v < 2)], 2); sheet(f[:27], EARTH_, tone=.35); sheet(f[26:], IRON, tone=0)
+    q = np.stack(rows)[:, ::-1]; deep_ = (STONE, .2) if lit == 2 else (IRON, 0); sheet(q[:7], STONE, tone=.34); sheet(q[6:], deep_[0], tone=deep_[1]); e = q[-1]; c = np.array([e[:, 0].mean(), OY-y+CAVE_DEEP, z+h*.4]); G.add(np.stack([np.repeat(c[None], len(e)-1, 0), e[:-1], e[1:]], 1), IRON, (0, 0, 0))
+    g, v = np.meshgrid(np.linspace(-1.35, 1.35, 23), np.linspace(9, -CAVE_DEEP, 40)); bend = 9*np.maximum(-v-26, 0)/30*(1 if seed % 2 else -1); f = np.stack([x-OX+bend+g*w, OY-y-v, z-.55-.75*np.maximum(v+.5-5.5*fbm(g*w*.16+seed, v*0+seed, 223), 0)-9*np.maximum(np.abs(g)-.92-.30*(fbm(v*.17+seed, g*0+seed+g, 224)-.5), 0)*(v > -2)+1.5*(fbm(g*3+seed, v*.16, 220)-.5)+2.6*np.maximum(np.abs(g)-.72, 0)*(v < 2)], 2); sheet(f[:27], EARTH_, tone=.35); sheet(f[26:], EARTH_ if lit == 2 else IRON, tone=.35 if lit == 2 else 0)
     boxes(P(x, y-9-CAVE_DEEP/2, z+h+3.2), I3, (w+12, CAVE_DEEP/2, 3.), STONE, 1.5, .3); [boxes(P(x+s*(w+11), y-10-CAVE_DEEP/2, z+h/2), I3, (4.5, CAVE_DEEP/2, h/2+5), STONE, 1.5, .25) for s in (-1, 1)]      # the living rock around it, behind the loose blocks
     W_, d0, d1, z0, z1 = w+10., 3., -CAVE_DEEP-3, z-5., z+h+(16 if lid > 99 else 2); wall = lambda *q, kind=STONE, tone=.16: sheet(np.stack([np.linspace(P(*q[0]), P(*q[1]), 9), np.linspace(P(*q[3]), P(*q[2]), 9)]), kind, tone=tone)      # and behind the shell, so that no gap between the blocks shows the sky
     wall((x-W_, y+22, z-15), (x+W_, y+22, z-15), (x+W_, y+d0, z0), (x-W_, y+d0, z0), tone=.3); wall((x-W_, y+d0, z0), (x+W_, y+d0, z0), (x+W_, y+d1, z0), (x-W_, y+d1, z0)); wall((x-W_, y+d1, z0), (x+W_, y+d1, z0), (x+W_, y+d1, z1), (x-W_, y+d1, z1), kind=IRON, tone=0); wall((x-W_, y-7, z0), (x-W_, y+d1, z0), (x-W_, y+d1, z1), (x-W_, y-7, z1)); wall((x+W_, y+d1, z0), (x+W_, y-7, z0), (x+W_, y-7, z1), (x+W_, y+d1, z1))
@@ -25,6 +25,7 @@ def mouth(name, x, y, z, w, h, lit, CAVE_DEEP, lid, seed):
         s = R.choice((-1, 1)); r = R.uniform(.7, 2.3); p = Pile(); p.put(BARE[R.integers(0, len(BARE))], P(x+s*w*R.uniform(.80, 1.02), y+R.uniform(-30, 5), z-.5), r, .5); G.add(p.t[0], p.k[0], p.s[0])
     frame(x, y, z, w, h, [-3.5, -25.] if lit or w > 15 else [-3.5])
     snug(x, y, z, w, h, lid, lambda a, b: float(at('offall', a, b)), [(c*16+8, r_*16+11) for c, r_ in BOXES])
+    if lit == 2: lamps.append((P(x+(w*.3 if seed % 2 else -w*.3), y-CAVE_DEEP+7, z+h*.35), -6.5e3)); return                                # only the glow of a fire further in
     if lit: lantern(P(x+(w*.26 if seed % 2 else -w*.26), y-11, z+h*.80-11.), 2.1e4, 10.)                                      # somebody has left a light for whoever comes after: the way goes on here
 # ---- the bridge: four ropes with boards between the lower two, hung from two crossed pairs of posts on each side.  It sags, and the hand ropes come down to the walker's hip in the middle
 def bridge(mid, y, z, stakes=None, **_):
@@ -108,6 +109,9 @@ def bushes():
         z = float(at('ground', x, y)); drop = z-float(at('surface', x, y+14))
         if drop < 11 or fbm(np.array(x*.03), np.array(y*.03), 641) < .45: continue
         strand(x, y+6, z+.8, min(R.uniform(8, 30), drop+6)); n += 1
+    for i in globals().get('VEILS', []):                                                                                     # and over an opening that is not meant to be seen: long at the sides, short where one goes in
+        x, y, z, w, h = CAVES[i][1:6]
+        for u in np.linspace(-w-9, w+9, 34): u += R.uniform(-.8, .8); strand(x+u, y+R.uniform(2.5, 5.5), z+h+R.uniform(5, 13), R.uniform(.8, 1.15)*(13+27*min(abs(u)/w, 1.1)**2.2))
     GROWN.done(); print('bushes', len(put), 'creepers', n)
 def valley():                                                                                                        # the woods far below, half lost in the haze, and some on the foot of the mountain
     G.name('valley'); reseed(9); W = feet(); X0, Y0, X1, Y1 = AREA; put = []; cells = {}; gy, gx = np.gradient(soft(at('surface', *np.meshgrid(np.arange(X0, X1), np.arange(Y0, Y1))).astype(float), 3)); n = [0, 0]

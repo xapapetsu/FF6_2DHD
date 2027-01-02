@@ -35,6 +35,7 @@ def ledge(x0, y0, x1, y1, a, b):                                                
         x, y = x0+d[0]*L*i/(n-1), y0+d[1]*L*i/(n-1)+R.uniform(-.6, .6); z = [float(at('ground', x+s*d[1]*7, y-s*d[0]*7)) for s in (-1, 1)]; top, low = max(z)+R.uniform(a, b)*(1 if i % 3 else .72), min(z)
         while top > low+2: q = FAMILIES[0][1][R.integers(0, 16)]; r = R.uniform(4.3, 5.4)+.09*b; p = Pile(); t = q[0]*((.8, 1, 1.25) if abs(d[1]) > .5 else (1, .8, 1.1)); p.put((t, *q[1:]), P(x+R.uniform(-.5, .5), y, top-r*t[..., 2].max()), r, .05); G.add(p.t[0], p.k[0], p.s[0]); top -= R.uniform(5.5, 7)
 class Down(Out):
+    def __init__(s, n): super().__init__(n); s.gate += globals().get('LONG', {}).get(n, 0)                              # where the rock closes over the steps: further out when somebody arrives far down on them
     def inside(s, x, y, z): return super().inside(x, y, z) & ((y < s.gate+40) | (z > s.z+(.669*(y-s.gate+4))/.743) & (z > 30))      # the passage ends where nobody sees it any more; from there on there is rock again
     def cover(s, low):                                                                                               # rock over the passage, as far as anybody can see, and in one piece with the rock beside it
         had = len(BIG.t); super().cover(low); far_ = s.gate+44
@@ -44,7 +45,7 @@ class Down(Out):
         for y in np.arange(s.gate+6, s.gate+160, 5.2):
             for u in np.arange(-27, 28, 7.): t = low[R.integers(0, len(low))]; r = R.uniform(5.5, 7.5); y_ = y+R.uniform(-1.5, 1.5); BIG.put(t, P(s.x+u+R.uniform(-1.5, 1.5), y_, top(y_-r)-R.uniform(.2, 2.6)-r*t[0][..., 2].max()), r, .06)
     def build(s):
-        x, W_, n, d = s.x, 11.+s.wide, 12, 8.4; h = s.s*d; zg = s.zz(s.gate); G.name('way out')
+        x, W_, n, d = s.x, 11.+s.wide, 12+round((s.gate-s.y-58)/8.4), 8.4; h = s.s*d; zg = s.zz(s.gate); G.name('way out')
         for j in range(n):
             y, z = s.y+(j+.5)*d, s.z-(j+.5)*h; e = -W_-1
             while e < W_+.5: f = e+R.uniform(7, 12); f = W_+1 if f > W_-4 else f; boxes(P(x+(e+f)/2, y, z-3+R.uniform(-.15, .1)), I3, ((f-e)/2+.1, d/2+.5, 3.), COBBLE, .5, R.uniform(.35, .7)); e = f
